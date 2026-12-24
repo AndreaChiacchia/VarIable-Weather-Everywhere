@@ -19,8 +19,15 @@ This mod fixes that, without making you play further into the story. The weather
 * **Unsettled spells** take the rest. This is the mod's own weather, never plain sun. Within a
   spell it moves around freely, not in a line: clouds → overcast → thunder → rain → storm → rain →
   overcast → storm... Nearby changes are likelier, but anything can follow anything. Some
-  unsettled spells are **storm systems** that stay on the stormy end (rain, thunder,
-  thunderstorms, tropical storms, a rare hurricane).
+  unsettled spells are **storm systems** that stay on the stormy end (rain, heavy rain, thunder,
+  thunder and lightning, thunderstorms, tropical storms, a rare hurricane).
+* **The day has a shape.** The time of day weighs each weather. Mist gathers towards dawn and
+  thins by day, fog forms overnight and is gone by mid-morning (10 o'clock), heat haze hangs
+  over the midday hours. Thunderstorms build through the afternoon and fade overnight; showers
+  favour the morning and the afternoon, and heavy rain comes in the afternoon. And a storm has
+  to build: out of a light sky (sun, mist, haze, low cloud or overcast) thunder and worse never
+  drop straight away. Clouds thicken, or rain starts first, and the storm follows. (Loading
+  partway into a storm can still land on any weather.)
 * A spell lasts **10 to 90 minutes of play** (about 35 on average). Within an unsettled spell a
   weather usually lasts 4 to 12 minutes (`variance = high`), now and then up to about 45, storms
   most of all. A fair spell is always followed by an unsettled one, and one stretch of rain and
@@ -31,8 +38,9 @@ This mod fixes that, without making you play further into the story. The weather
   of building up from clear skies. The very first time, it starts partway through a spell, so
   you may load straight into a storm.
 * Every change is a transition the game runs itself, over a minute or so, and the result is held
-  just before it ends, so nothing snaps (only loading in is instant). Thunder and storms add
-  lightning flashes now and then.
+  just before it ends, so nothing snaps (only loading in is instant). Thundery weathers add
+  lightning flashes, each at its own pace: now and then in plain thunder, closer together in
+  thunder and lightning, and close and steady in a thunderstorm, a tropical storm or a hurricane.
 * **Rain that falls.** Under larp most of the game's rain weathers bring the clouds but no rain,
   because the precipitation presets they point at are dry. The mod gives each of them the game's
   own rainy preset of its kind (drizzle, rain, shower, thunderstorm, hurricane), so rain weather
@@ -47,11 +55,12 @@ to arrive. Before the rain fix, a tour of the rain and storm types (development 
 found that only the tropical storm and the hurricane put real rain on the player: rain, heavy
 rain and thunder brought clouds and nothing else.
 
-Over 3,000 simulated hours of play at `variance = high` (`cargo run --release --example simulate`),
-the time comes out as: fair 40%, overcast 11%, dark overcast 8.5%, rain 8%, clouds 6.5%,
-showers 6%, thunder 5%, thunderstorms 5%, drizzle 5%, tropical storms 2%, mist and fog 3%,
-hurricanes 0.3%. So the mod's own rain and storms take about a third of the time (plus whatever
-rain the fair spells bring); with `fair_share = 0`, about two thirds.
+Over 30,000 simulated hours of play at `variance = high` (`cargo run --release --example simulate
+-- high 30000`), the time comes out as: fair 40%, overcast 10.5%, dark overcast 8%, rain 6.5%,
+clouds 6.5%, showers 6%, drizzle 4.5%, heavy rain 4%, thunder 3%, thunderstorms 3%, thunder and
+lightning 2%, mist and fog 3%, tropical storms 1.5%, heat haze 1.5%, hurricanes 0.1%. So the
+mod's own rain and storms take about a third of the time (plus whatever rain the fair spells
+bring); with `fair_share = 0`, about two thirds.
 
 ## Install
 
@@ -188,7 +197,8 @@ Spells are timed on the mod's own clock: play time from the game timer, counted 
 (not in menus, on loading screens or while paused) and saved with the spell and weather to
 `VarIableWeather.state`. The game's own date and clock aren't used for timing, because they jump
 whenever a save, a checkpoint or a mission sets them, and run at different speeds through the
-day. A fair spell lets go and,
+day. Only the hour of day is read, to weigh the weather by time of day and to know when the fog
+has burnt off. A fair spell lets go and,
 with `SET_SEASON_AND_CYCLE` (the command the game's own season script uses), keeps the game on the
 season of the chapter the save has reached (from the game's story flags, read with the read-only
 `IS_STORY_FLAG_SET`), as the game's own season script would. Missions are recognised by the

@@ -31,13 +31,19 @@ pub mod hash {
     pub const CLEAR: u32 = 0x36A8_3D84;
     pub const MISTY: u32 = 0x5974_E8E5;
     pub const FOG: u32 = 0xD61B_DE01;
+    /// `am_haze`: the thick hot air of a still afternoon.
+    pub const HAZE: u32 = 0x1FE6_D881;
     pub const CLOUDS: u32 = 0x30FD_AF5C;
     pub const OVERCAST: u32 = 0xBB89_8D2D;
     pub const DARK_OVERCAST: u32 = 0x19D4_F1D9;
     pub const DRIZZLE: u32 = 0x995C_7F44;
     pub const SHOWER: u32 = 0xE726_79D5;
     pub const RAIN: u32 = 0x54A6_9840;
+    /// `am_heavyrain`: rain coming down in sheets.
+    pub const HEAVY_RAIN: u32 = 0xC989_B7CA;
     pub const THUNDER: u32 = 0xB677_829F;
+    /// `am_thunder_lightning`: thunder with lightning flashes, short of a full thunderstorm.
+    pub const THUNDER_LIGHTNING: u32 = 0xD321_9601;
     pub const THUNDERSTORM: u32 = 0x7C1C_4A13;
     pub const HURRICANE: u32 = 0x320D_0951;
     /// `am_tropical_storm`: the game's own type, no generic name maps to it. In the tour it put
@@ -54,31 +60,37 @@ pub enum Kind {
     Clear,
     Misty,
     Fog,
+    Haze,
     Clouds,
     Overcast,
     DarkOvercast,
     Drizzle,
     Shower,
     Rain,
+    HeavyRain,
     Thunder,
+    ThunderLightning,
     Thunderstorm,
     TropicalStorm,
     Hurricane,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 17] = [
         Kind::Sunny,
         Kind::Clear,
         Kind::Misty,
         Kind::Fog,
+        Kind::Haze,
         Kind::Clouds,
         Kind::Overcast,
         Kind::DarkOvercast,
         Kind::Drizzle,
         Kind::Shower,
         Kind::Rain,
+        Kind::HeavyRain,
         Kind::Thunder,
+        Kind::ThunderLightning,
         Kind::Thunderstorm,
         Kind::TropicalStorm,
         Kind::Hurricane,
@@ -90,13 +102,16 @@ impl Kind {
             Kind::Clear => hash::CLEAR,
             Kind::Misty => hash::MISTY,
             Kind::Fog => hash::FOG,
+            Kind::Haze => hash::HAZE,
             Kind::Clouds => hash::CLOUDS,
             Kind::Overcast => hash::OVERCAST,
             Kind::DarkOvercast => hash::DARK_OVERCAST,
             Kind::Drizzle => hash::DRIZZLE,
             Kind::Shower => hash::SHOWER,
             Kind::Rain => hash::RAIN,
+            Kind::HeavyRain => hash::HEAVY_RAIN,
             Kind::Thunder => hash::THUNDER,
+            Kind::ThunderLightning => hash::THUNDER_LIGHTNING,
             Kind::Thunderstorm => hash::THUNDERSTORM,
             Kind::TropicalStorm => hash::TROPICAL_STORM,
             Kind::Hurricane => hash::HURRICANE,
@@ -113,13 +128,16 @@ impl Kind {
             Kind::Clear => "Clear",
             Kind::Misty => "Misty",
             Kind::Fog => "Fog",
+            Kind::Haze => "Heat haze",
             Kind::Clouds => "Clouds",
             Kind::Overcast => "Overcast",
             Kind::DarkOvercast => "Dark overcast",
             Kind::Drizzle => "Drizzle",
             Kind::Shower => "Shower",
             Kind::Rain => "Rain",
+            Kind::HeavyRain => "Heavy rain",
             Kind::Thunder => "Thunder",
+            Kind::ThunderLightning => "Thunder and lightning",
             Kind::Thunderstorm => "Thunderstorm",
             Kind::TropicalStorm => "Tropical storm",
             Kind::Hurricane => "Hurricane",
@@ -142,7 +160,9 @@ impl Kind {
             Kind::Drizzle
                 | Kind::Shower
                 | Kind::Rain
+                | Kind::HeavyRain
                 | Kind::Thunder
+                | Kind::ThunderLightning
                 | Kind::Thunderstorm
                 | Kind::TropicalStorm
                 | Kind::Hurricane
@@ -150,19 +170,24 @@ impl Kind {
     }
 
     pub const fn is_stormy(self) -> bool {
-        matches!(self, Kind::Thunder | Kind::Thunderstorm | Kind::TropicalStorm | Kind::Hurricane)
+        matches!(
+            self,
+            Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm | Kind::TropicalStorm | Kind::Hurricane
+        )
     }
 
-    /// How rough it is, 0 (fair) to 9 (hurricane): nearby levels are likelier next.
+    /// How rough it is, 0 (fair) to 9 (hurricane): nearby levels are likelier next. Cousins share
+    /// a level: heat haze with mist and clouds, heavy rain with rain, thunder and lightning with
+    /// thunder.
     pub const fn level(self) -> i32 {
         match self {
             Kind::Sunny | Kind::Clear => 0,
-            Kind::Misty | Kind::Fog | Kind::Clouds => 1,
+            Kind::Misty | Kind::Fog | Kind::Haze | Kind::Clouds => 1,
             Kind::Overcast => 2,
             Kind::DarkOvercast | Kind::Drizzle => 3,
             Kind::Shower => 4,
-            Kind::Rain => 5,
-            Kind::Thunder => 6,
+            Kind::Rain | Kind::HeavyRain => 5,
+            Kind::Thunder | Kind::ThunderLightning => 6,
             Kind::Thunderstorm => 7,
             Kind::TropicalStorm => 8,
             Kind::Hurricane => 9,
@@ -333,6 +358,77 @@ pub const fn foggy_hour(hour: u32) -> bool {
     hour >= 22 || hour <= 7
 }
 
+/// The sun has burnt the fog off (10:00 on): fog held into the morning ends.
+pub const fn fog_burns(hour: u32) -> bool {
+    hour >= 10 && hour <= 21
+}
+
+/// How often lightning flashes in a thundery weather (real ms): the least wait, then the spread
+/// of the random part. A plain thunder rumbles every half minute or so; a thunderstorm keeps it
+/// up, and a tropical storm or a hurricane is close behind.
+pub const fn flash_gap(k: Kind) -> (u64, u64) {
+    match k {
+        Kind::Thunder => (18_000, 40_000),
+        Kind::ThunderLightning => (10_000, 24_000),
+        Kind::Thunderstorm => (5_000, 14_000),
+        Kind::TropicalStorm => (7_000, 20_000),
+        Kind::Hurricane => (5_000, 16_000),
+        _ => (8_000, 32_000),
+    }
+}
+
+/// How the hour of the day weighs a weather, in percent of its table weight: the shape of a hot
+/// day on the coast. Mist gathers towards dawn and thins by day, fog burns off after sunrise,
+/// heat haze hangs over the midday hours, thunderstorms build through the afternoon and fade
+/// overnight, showers favour the morning and the afternoon.
+fn hour_percent(k: Kind, hour: u32) -> u64 {
+    use Kind::*;
+    match k {
+        Misty => match hour {
+            4..=8 => 160,
+            9..=21 => 30,
+            _ => 110,
+        },
+        Fog => match hour {
+            4..=7 => 180,
+            _ if foggy_hour(hour) => 100,
+            _ => 0,
+        },
+        Haze => match hour {
+            10..=17 => 180,
+            7..=9 => 80,
+            _ => 30,
+        },
+        Clouds => {
+            if (5..=10).contains(&hour) {
+                120
+            } else {
+                100
+            }
+        }
+        Drizzle | Shower => match hour {
+            5..=9 => 140,
+            13..=18 => 120,
+            0..=4 | 22..=23 => 80,
+            _ => 100,
+        },
+        HeavyRain => {
+            if (13..=18).contains(&hour) {
+                130
+            } else {
+                100
+            }
+        }
+        Thunder | ThunderLightning | Thunderstorm => match hour {
+            13..=18 => 300,
+            11..=12 | 19..=21 => 160,
+            6..=10 => 60,
+            _ => 30,
+        },
+        Rain | Overcast | DarkOvercast | TropicalStorm | Hurricane | Sunny | Clear => 100,
+    }
+}
+
 /// The kind of spell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SpellKind {
@@ -356,38 +452,44 @@ impl SpellKind {
 
 /// How likely each weather is in a spell, before the step from the current one.
 fn spell_weight(spell: SpellKind, k: Kind, hour: u32, hurricanes: bool) -> u64 {
-    use Kind::*;
-    let night = foggy_hour(hour);
-    match spell {
+    let base = match spell {
         SpellKind::Fair => 0,
         SpellKind::Mixed => match k {
-            Sunny | Clear => 0,
-            Clouds => 14,
-            Overcast => 16,
-            DarkOvercast => 12,
-            Misty => if night { 8 } else { 2 },
-            Fog => if night { 6 } else { 0 },
-            Drizzle => 10,
-            Shower => 12,
-            Rain => 14,
-            Thunder => 10,
-            Thunderstorm => 11,
-            TropicalStorm => 3,
-            Hurricane => 0,
+            Kind::Sunny | Kind::Clear => 0,
+            Kind::Clouds => 14,
+            Kind::Overcast => 16,
+            Kind::DarkOvercast => 12,
+            Kind::Misty => 8,
+            Kind::Fog => 6,
+            Kind::Haze => 4,
+            Kind::Drizzle => 10,
+            Kind::Shower => 12,
+            Kind::Rain => 14,
+            Kind::HeavyRain => 5,
+            Kind::Thunder => 10,
+            Kind::ThunderLightning => 6,
+            Kind::Thunderstorm => 11,
+            Kind::TropicalStorm => 4,
+            Kind::Hurricane => 0,
         },
         SpellKind::StormSystem => match k {
-            Sunny | Clear | Misty | Fog | Clouds => 0,
-            Overcast => 5,
-            DarkOvercast => 12,
-            Drizzle => 4,
-            Shower => 10,
-            Rain => 22,
-            Thunder => 14,
-            Thunderstorm => 22,
-            TropicalStorm => 14,
-            Hurricane => if hurricanes { 3 } else { 0 },
+            Kind::Sunny | Kind::Clear | Kind::Misty | Kind::Fog | Kind::Clouds | Kind::Haze => 0,
+            Kind::Overcast => 5,
+            Kind::DarkOvercast => 12,
+            Kind::Drizzle => 4,
+            Kind::Shower => 10,
+            Kind::Rain => 22,
+            Kind::HeavyRain => 18,
+            Kind::Thunder => 14,
+            Kind::ThunderLightning => 12,
+            Kind::Thunderstorm => 22,
+            Kind::TropicalStorm => 16,
+            Kind::Hurricane => if hurricanes { 3 } else { 0 },
         },
-    }
+    };
+    // Scaled by the hour of the day, rounded to the nearest: the lightest weights left (4 at
+    // 30%) still come to 1.
+    (base * hour_percent(k, hour) + 50) / 100
 }
 
 /// How the step from one weather to another weighs: close levels likelier, but any can happen.
@@ -401,9 +503,25 @@ fn step_weight(from: Kind, to: Kind) -> u64 {
     }
 }
 
+/// A storm builds: out of a light sky (fair, mist, haze, clouds, overcast) thunder and worse
+/// never come straight away. Clouds thicken or rain starts first, and the storm follows.
+/// (Coming in partway, [`pick_any`], can still land on any weather.)
+const fn develops(from: Kind, to: Kind) -> bool {
+    !(from.level() <= 2 && to.level() >= 6)
+}
+
 /// Rain or worse: what counts towards a stormy stretch.
 pub const fn is_stormy_stretch(k: Kind) -> bool {
-    matches!(k, Kind::Rain | Kind::Thunder | Kind::Thunderstorm | Kind::TropicalStorm | Kind::Hurricane)
+    matches!(
+        k,
+        Kind::Rain
+            | Kind::HeavyRain
+            | Kind::Thunder
+            | Kind::ThunderLightning
+            | Kind::Thunderstorm
+            | Kind::TropicalStorm
+            | Kind::Hurricane
+    )
 }
 
 /// The next weather in a spell, never the same as `from`, only from `available`.
@@ -424,7 +542,7 @@ pub fn pick_next_calm(
     let table: Vec<(Kind, u64)> = available
         .iter()
         .copied()
-        .filter(|&k| k != from && !(calm && is_stormy_stretch(k)))
+        .filter(|&k| k != from && !(calm && is_stormy_stretch(k)) && develops(from, k))
         .map(|k| (k, spell_weight(spell, k, hour, hurricanes) * step_weight(from, k)))
         .collect();
     rng.pick(&table).or_else(|| {
@@ -478,7 +596,7 @@ impl Tuning {
     /// Weather minutes one weather lasts inside an unsettled spell.
     pub fn weather_minutes(&self, k: Kind, spell: SpellKind, rng: &mut Rng) -> u64 {
         let (lo, hi) = self.variance.usual_minutes();
-        let long_pct = match (spell, k.is_stormy() || k == Kind::Rain) {
+        let long_pct = match (spell, is_stormy_stretch(k)) {
             (SpellKind::StormSystem, true) => 15,
             (_, true) => 8,
             _ => 5,
@@ -876,11 +994,16 @@ impl Engine {
         let from = self.held.or(self.current).or_else(|| Kind::from_hash(l.shown())).unwrap_or(Kind::Sunny);
         let first = if from.is_fair() && !self.rng.chance(30) {
             let night = foggy_hour(l.hour);
-            let build: Vec<(Kind, u64)> =
-                [(Kind::Clouds, 5), (Kind::Overcast, 4), (Kind::DarkOvercast, 2), (Kind::Misty, if night { 2 } else { 0 })]
-                    .into_iter()
-                    .filter(|(k, _)| self.available.contains(k) && spell_weight(kind, *k, l.hour, true) > 0)
-                    .collect();
+            let build: Vec<(Kind, u64)> = [
+                (Kind::Clouds, 5),
+                (Kind::Overcast, 4),
+                (Kind::DarkOvercast, 2),
+                (Kind::Misty, if night { 2 } else { 0 }),
+                (Kind::Haze, if night { 0 } else { 1 }),
+            ]
+            .into_iter()
+            .filter(|&(k, _)| self.available.contains(&k) && spell_weight(kind, k, l.hour, true) > 0)
+            .collect();
             self.rng.pick(&build)
         } else {
             None
@@ -1092,10 +1215,29 @@ impl Engine {
         }
         if self.held.is_none() {
             let k = self.current.unwrap_or(Kind::Clouds);
+            if snap {
+                // Coming in on the weather already running (a save loaded): it is there at once,
+                // on the time it was saved with, and no draw of the rng is spent on it, so the
+                // weathers after it come out as they would have without the restart.
+                self.blend = None;
+                self.held = Some(k);
+                self.changes += 1;
+                if is_stormy_stretch(k) {
+                    self.stormy_since.get_or_insert(l.clock_min);
+                } else {
+                    self.stormy_since = None;
+                }
+                return Act::Hold(k);
+            }
             let end = self.current_end_min;
-            let act = self.change_to(k, l, snap);
+            let act = self.change_to(k, l, false);
             self.current_end_min = end.max(l.clock_min + 1);
             return act;
+        }
+
+        // The sun burns the fog off: fog still hanging about at 10 o'clock is done.
+        if self.current == Some(Kind::Fog) && fog_burns(l.hour) {
+            self.current_end_min = self.current_end_min.min(l.clock_min);
         }
 
         // The weather's time is up: the next.
@@ -1213,6 +1355,12 @@ mod tests {
         assert_eq!(joaat("thunderstorm"), hash::THUNDERSTORM);
         assert_eq!(joaat("hurricane"), hash::HURRICANE);
         assert_eq!(joaat("rain"), hash::RAIN);
+        assert_eq!(joaat("am_haze"), hash::HAZE);
+        assert_eq!(joaat("am_heavyrain"), hash::HEAVY_RAIN);
+        assert_eq!(joaat("am_thunder_lightning"), hash::THUNDER_LIGHTNING);
+        assert_eq!(hash_name(hash::HAZE), "am_haze");
+        assert_eq!(hash_name(hash::HEAVY_RAIN), "am_heavyrain");
+        assert_eq!(hash_name(hash::THUNDER_LIGHTNING), "am_thunder_lightning");
     }
 
     #[test]
@@ -1429,6 +1577,88 @@ mod tests {
             let k = pick_next(SpellKind::Mixed, Kind::Clouds, 13, true, &Kind::ALL, &mut rng).unwrap();
             assert_ne!(k, Kind::Fog);
         }
+    }
+
+    #[test]
+    fn the_day_weighs_the_weather() {
+        let w = |k, h| spell_weight(SpellKind::Mixed, k, h, true);
+        let thunder = |h: u32| [Kind::Thunder, Kind::ThunderLightning, Kind::Thunderstorm].iter().map(|&k| w(k, h)).sum::<u64>();
+        // Thunderstorms build in the afternoon and all but die away overnight.
+        assert!(thunder(16) >= 4 * thunder(4), "16h {} against 4h {}", thunder(16), thunder(4));
+        assert!(thunder(14) > thunder(10) && thunder(10) >= thunder(2));
+        // Fog only forms at night and dawn, heaviest just before sunrise; mist thins by day.
+        for h in 10..=21 {
+            assert_eq!(w(Kind::Fog, h), 0, "fog at {h}h");
+            assert!(w(Kind::Misty, h) < w(Kind::Misty, 6));
+        }
+        assert!(w(Kind::Fog, 6) > w(Kind::Fog, 23));
+        // Heat haze hangs about at midday, hardly at all overnight.
+        assert!(w(Kind::Haze, 14) >= 4 * w(Kind::Haze, 2));
+        // Showers favour the morning and the afternoon over the small hours; heavy rain the afternoon.
+        assert!(w(Kind::Shower, 7) > w(Kind::Shower, 2));
+        assert!(w(Kind::Shower, 16) > w(Kind::Shower, 2));
+        assert!(w(Kind::HeavyRain, 16) > w(Kind::HeavyRain, 2));
+    }
+
+    #[test]
+    fn a_storm_builds_from_clouds_not_out_of_a_light_sky() {
+        let mut rng = Rng::new(15);
+        for spell in [SpellKind::Mixed, SpellKind::StormSystem] {
+            for from in [Kind::Sunny, Kind::Clear, Kind::Misty, Kind::Fog, Kind::Haze, Kind::Clouds, Kind::Overcast] {
+                for hour in 0..24 {
+                    for _ in 0..50 {
+                        let k = pick_next(spell, from, hour, true, &Kind::ALL, &mut rng).unwrap();
+                        assert!(!k.is_stormy(), "{spell:?} from {from:?} at {hour}h went straight to {k:?}");
+                    }
+                }
+            }
+        }
+        // Once it has clouded over, thunder is back on the table.
+        let mut thundered = false;
+        for _ in 0..500 {
+            let k = pick_next(SpellKind::StormSystem, Kind::DarkOvercast, 16, true, &Kind::ALL, &mut rng).unwrap();
+            if k.is_stormy() {
+                thundered = true;
+            }
+        }
+        assert!(thundered, "no thunder from a dark overcast");
+    }
+
+    #[test]
+    fn fog_burns_off_by_mid_morning() {
+        let mut e = Engine::new(Tuning::new(Variance::High, true, 0, (2880, 2880), false), 16, Kind::ALL.to_vec());
+        e.spell = Some(Spell { kind: SpellKind::Mixed, start_min: 500, end_min: 5000 });
+        e.current = Some(Kind::Fog);
+        e.current_end_min = 4000;
+        e.held = Some(Kind::Fog);
+        let mut l = look(0, 9 * 60 + 50, false, Holder::Us);
+        l.hour = 9;
+        assert_eq!(e.tick(&l), Act::Nothing);
+        assert_eq!(e.current, Some(Kind::Fog));
+        l.now_ms = 1_000;
+        l.clock_min = 10 * 60;
+        l.hour = 10;
+        match e.tick(&l) {
+            Act::Step { from, to, .. } => {
+                assert_eq!(from, Kind::Fog.hash());
+                assert_ne!(to, Kind::Fog);
+                assert!(!to.is_fair());
+            }
+            a => panic!("{a:?}"),
+        }
+    }
+
+    #[test]
+    fn lightning_keeps_pace_with_the_storm() {
+        let pace = |k| {
+            let (least, spread) = flash_gap(k);
+            least + spread / 2
+        };
+        assert!(pace(Kind::Thunder) > pace(Kind::ThunderLightning));
+        assert!(pace(Kind::ThunderLightning) > pace(Kind::Thunderstorm));
+        assert!(pace(Kind::ThunderLightning) > pace(Kind::TropicalStorm));
+        assert!(pace(Kind::TropicalStorm) > pace(Kind::Thunderstorm));
+        assert!(pace(Kind::Hurricane) >= pace(Kind::Thunderstorm) && pace(Kind::Hurricane) < pace(Kind::TropicalStorm));
     }
 
     #[test]

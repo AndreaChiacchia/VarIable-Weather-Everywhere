@@ -644,23 +644,28 @@ impl Runtime {
         true
     }
 
-    /// Lightning now and then while the mod holds a thundery weather.
+    /// Lightning while the mod holds a thundery weather: now and then in plain thunder, close
+    /// together in a thunderstorm, a tropical storm or a hurricane.
     fn lightning(&mut self, l: &Look) {
-        let stormy = self.weather.as_ref().and_then(|w| w.held).is_some_and(|k| k.is_stormy());
-        if !stormy || l.busy || l.quiet || !self.n.has(id::FORCE_LIGHTNING_FLASH) {
+        let Some(k) = self.weather.as_ref().and_then(|w| w.held).filter(|k| k.is_stormy()) else {
+            self.next_flash = 0;
+            return;
+        };
+        if l.busy || l.quiet || !self.n.has(id::FORCE_LIGHTNING_FLASH) {
             self.next_flash = 0;
             return;
         }
+        let (least, spread) = brain::flash_gap(k);
         if self.next_flash == 0 {
-            self.next_flash = l.now_ms + 5_000 + (l.now_ms.wrapping_mul(2_654_435_761) % 20_000);
+            // The first flash comes sooner than the next ones.
+            self.next_flash = l.now_ms + least / 2 + (l.now_ms.wrapping_mul(2_654_435_761) % spread);
             return;
         }
         if l.now_ms >= self.next_flash {
             // SAFETY: no arguments.
             unsafe { self.n.call(id::FORCE_LIGHTNING_FLASH, &[]) };
             dlog!("lightning");
-            // Every 8 to 40 s.
-            self.next_flash = l.now_ms + 8_000 + (l.now_ms.wrapping_mul(2_654_435_761) % 32_000);
+            self.next_flash = l.now_ms + least + (l.now_ms.wrapping_mul(2_654_435_761) % spread);
         }
     }
 
