@@ -8,6 +8,7 @@
 //! happens in [`runtime`], decided by [`brain`]; what differs between the systems is in [`os`].
 
 pub mod brain;
+pub mod clock;
 pub mod config;
 #[cfg(windows)]
 pub mod dll;

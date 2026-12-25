@@ -20,6 +20,7 @@ fn main() {
     let mut e = Engine::new(tuning, seed, Kind::ALL.to_vec());
 
     let start = 1_000_000i64;
+    let hour_at = |min: i64| ((min / 60) % 24) as u32;
     let (mut now, mut min) = (0u64, start);
     let mut shown: Option<(String, i64)> = None;
     let mut timeline: Vec<(i64, String, i64)> = Vec::new();
@@ -38,9 +39,11 @@ fn main() {
             to: hash::SUNNY,
             blend: 0.0,
             holder,
-            hour: ((min / 60) % 24) as u32,
+            hour: hour_at(min),
         };
         e.tick(&l);
+        // Two hours of play ahead, about a day of the game's.
+        e.plan(&l, 120 * per, |m| hour_at(min + m));
         if let Some(b) = e.blend {
             fades.push(b.len_ms / 1_000);
             now += b.len_ms;

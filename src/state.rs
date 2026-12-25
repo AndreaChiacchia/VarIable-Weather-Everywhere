@@ -1,11 +1,12 @@
 //! `VarIableWeather.state`, beside the DLL: where the weather is (the weather clock, the spell and
-//! the weather in it), so it carries on after the game is restarted. Deleting it starts afresh.
+//! the weather in it) and the plan for what comes, so it carries on after the game is restarted.
+//! Deleting it starts afresh.
 
-use crate::brain::{Kind, Saved, Spell, SpellKind};
+use crate::brain::{Kind, Planned, Saved, Spell, SpellKind};
 use crate::phone::Pace;
 
 /// The weather clock (in weather ms), the engine's saved state and the speed of the game's clock.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub weather_ms: u64,
     pub saved: Saved,
@@ -31,40 +32,72 @@ fn spell_kind(w: &str) -> Option<SpellKind> {
     }
 }
 
+fn spell_words(p: Spell) -> String {
+    format!("{} {} {}", spell_word(p.kind), p.start_min, p.end_min)
+}
+
+fn spell(kind: &str, start: &str, end: &str) -> Option<Spell> {
+    Some(Spell { kind: spell_kind(kind)?, start_min: start.parse().ok()?, end_min: end.parse().ok()? })
+}
+
+fn weather_words(k: Kind, end_min: i64) -> String {
+    format!("{} {end_min}", k.name().replace(' ', "_"))
+}
+
 pub fn to_text(s: &State) -> String {
     let v = &s.saved;
-    let spell = v.spell.map_or("none".to_string(), |p| format!("{} {} {}", spell_word(p.kind), p.start_min, p.end_min));
-    let weather = v.current.map_or("none".to_string(), |k| format!("{} {}", k.name().replace(' ', "_"), v.current_end_min));
+    let spell = v.spell.map_or("none".to_string(), spell_words);
+    let weather = v.current.map_or("none".to_string(), |k| weather_words(k, v.current_end_min));
     let stormy = v.stormy_since.map_or("none".to_string(), |t| t.to_string());
-    let (base, hours) = s.pace.timed();
+    let (rest, hours) = s.pace.figures();
     let hours: Vec<String> = hours.iter().map(|ms| ms.to_string()).collect();
+    let plan = v.planned.iter().map(|p| format!("next = {} {} {}\n", spell_words(p.spell), weather_words(p.weather, p.end_min), p.fade_ms));
     format!(
         "; VarIable Weather Everywhere: where the weather is, so it carries on after a restart.\n\
          ; Written by the mod; delete this file to start the weather afresh.\n\
          clock = {}\nspell = {spell}\nweather = {weather}\nstormy_since = {stormy}\nrng = {}\n\
-         ; How long an in-game minute lasts (ms): the game's own figure, then as timed by hour of day.\n\
-         game_minute = {base} {}\n",
+         ; How long an in-game minute lasts (ms): where not timed, then as timed by hour of day.\n\
+         game_minute = {rest} {}\n\
+         ; The weather planned after that, and the settings it was planned with.\n\
+         settings = {}\n{}",
         s.weather_ms,
         v.rng,
-        hours.join(" ")
+        hours.join(" "),
+        v.settings,
+        plan.collect::<String>()
     )
 }
 
 /// The speed of the game's clock in a state file; one that doesn't read is timed afresh.
 fn pace(words: &[&str]) -> Option<Pace> {
     let ms: Vec<u32> = words.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
-    let (&base, hours) = ms.split_first()?;
-    Some(Pace::known(base, hours.try_into().ok()?))
+    let (&rest, hours) = ms.split_first()?;
+    Some(Pace::known(rest, hours.try_into().ok()?))
+}
+
+/// A weather of the plan, coming at `start_min`.
+fn planned(words: &[&str], start_min: i64) -> Option<Planned> {
+    let &[kind, start, end, weather, end_min, fade_ms] = words else { return None };
+    Some(Planned {
+        spell: spell(kind, start, end)?,
+        weather: Kind::parse(weather)?,
+        start_min,
+        end_min: end_min.parse().ok()?,
+        fade_ms: fade_ms.parse().ok()?,
+    })
 }
 
 /// Reads a state file; `None` if it isn't one (then the weather starts afresh).
 pub fn parse(text: &str) -> Option<State> {
     let mut clock = None;
-    let mut spell = None;
+    let mut now = None;
     let mut weather = None;
     let mut stormy = None;
     let mut rng = None;
     let mut clock_pace = Pace::default();
+    let mut settings = String::new();
+    let mut plan: Vec<Planned> = Vec::new();
+    let mut plan_reads = true;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with(';') {
@@ -75,11 +108,9 @@ pub fn parse(text: &str) -> Option<State> {
         match k.trim() {
             "clock" => clock = Some(v.trim().parse::<u64>().ok()?),
             "spell" => {
-                spell = Some(match words.as_slice() {
+                now = Some(match words.as_slice() {
                     ["none"] => None,
-                    [kind, start, end] => {
-                        Some(Spell { kind: spell_kind(kind)?, start_min: start.parse().ok()?, end_min: end.parse().ok()? })
-                    }
+                    [kind, start, end] => Some(spell(kind, start, end)?),
                     _ => return None,
                 })
             }
@@ -93,13 +124,22 @@ pub fn parse(text: &str) -> Option<State> {
             "stormy_since" => stormy = Some(if v.trim() == "none" { None } else { Some(v.trim().parse::<i64>().ok()?) }),
             "rng" => rng = Some(v.trim().parse::<u64>().ok()?),
             "game_minute" => clock_pace = pace(&words).unwrap_or_default(),
+            "settings" => settings = v.trim().into(),
+            // One that doesn't read ends the plan: the rest is planned afresh.
+            "next" if plan_reads => {
+                let start_min = plan.last().map(|p| p.end_min).or(weather.map(|(_, end)| end));
+                match start_min.and_then(|start| planned(&words, start)) {
+                    Some(p) => plan.push(p),
+                    None => plan_reads = false,
+                }
+            }
             _ => {}
         }
     }
     let (current, current_end_min) = weather?;
     Some(State {
         weather_ms: clock?,
-        saved: Saved { spell: spell?, current, current_end_min, stormy_since: stormy?, rng: rng? },
+        saved: Saved { spell: now?, current, current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, settings },
         pace: clock_pace,
     })
 }
@@ -107,6 +147,33 @@ pub fn parse(text: &str) -> Option<State> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two weathers planned after minute 777.
+    fn plan() -> Vec<Planned> {
+        let spell = Spell { kind: SpellKind::Light, start_min: 900, end_min: 2_000 };
+        let old = Spell { kind: SpellKind::StormSystem, start_min: 5, end_min: 900 };
+        vec![
+            Planned { spell: old, weather: Kind::DarkOvercast, start_min: 777, end_min: 900, fade_ms: 45_678 },
+            Planned { spell, weather: Kind::Sunny, start_min: 900, end_min: 1_300, fade_ms: 240_000 },
+        ]
+    }
+
+    #[test]
+    fn a_plan_that_doesnt_read_ends_there() {
+        let saved = Saved { planned: plan(), settings: "high 1 few 25 20 300 2700 varied 0".into(), ..saved(Some(Kind::Rain)) };
+        let text = to_text(&State { weather_ms: 5, saved, pace: Pace::default() });
+        assert_eq!(parse(&text).unwrap().saved.planned, plan());
+        for (line, left) in [("Sunny 1300", 1), ("Dark_overcast 900", 0)] {
+            for bad in ["Banana 1300", "Sunny", "Sunny x", "Sunny 1300 5"] {
+                let s = parse(&text.replace(line, bad)).unwrap().saved;
+                assert_eq!((s.planned, s.current), (plan()[..left].to_vec(), Some(Kind::Rain)), "{bad}");
+            }
+        }
+    }
+
+    fn saved(current: Option<Kind>) -> Saved {
+        Saved { spell: None, current, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), settings: String::new() }
+    }
 
     #[test]
     fn round_trips() {
@@ -122,7 +189,14 @@ mod tests {
         ] {
             let s = State {
                 weather_ms: 123_456_789,
-                saved: Saved { spell, current, current_end_min: 777, stormy_since: stormy, rng: u64::MAX - 3 },
+                saved: Saved {
+                    spell,
+                    stormy_since: stormy,
+                    rng: u64::MAX - 3,
+                    planned: if current.is_some() { plan() } else { Vec::new() },
+                    settings: "high 1 normal 25 20 300 2700 varied 0".into(),
+                    ..saved(current)
+                },
                 pace: Pace::known(5_000, std::array::from_fn(|h| h as u32 * 300)),
             };
             let mut back = parse(&to_text(&s)).unwrap();
@@ -136,8 +210,8 @@ mod tests {
     #[test]
     fn every_weather_is_read_back() {
         for k in Kind::ALL {
-            let saved = Saved { spell: None, current: Some(k), current_end_min: 9, stormy_since: None, rng: 1 };
-            assert_eq!(parse(&to_text(&State { weather_ms: 5, saved, pace: Pace::default() })).map(|s| s.saved.current), Some(Some(k)));
+            let state = State { weather_ms: 5, saved: saved(Some(k)), pace: Pace::default() };
+            assert_eq!(parse(&to_text(&state)).map(|s| s.saved.current), Some(Some(k)));
         }
     }
 

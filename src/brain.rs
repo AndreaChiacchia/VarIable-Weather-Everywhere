@@ -17,9 +17,14 @@
 //! ([`develops`]): sun goes to clouds or overcast, not straight to rain, a storm builds from
 //! clouds or rain, and the sun comes back out of clouds or a passing shower, not out of a storm.
 //!
-//! Everything is timed on the **weather clock**: the mod's own count of play time, at
-//! [`WEATHER_MINUTES_PER_REAL_MINUTE`] weather minutes per real minute of play (a weather "hour"
-//! is two real minutes). It never goes back: loading a save, a mission setting the time or a
+//! The weathers are drawn a day of the game's ahead, as a **plan** ([`Engine::plan`]), and the
+//! engine follows it. The phone's forecast, the schedule file and a night's sleep all go by the plan,
+//! so what they tell is what comes. A mission can hold it up: afterwards the weather goes back to
+//! the plan, by way of another weather if the mission's sky asks for it.
+//!
+//! Everything is timed on the **weather clock** ([`crate::clock`]): it goes with the game's own, at
+//! about [`WEATHER_MINUTES_PER_REAL_MINUTE`] weather minutes per real minute of play (a weather
+//! "hour" is two real minutes). It never goes back: loading a save, a mission setting the time or a
 //! restart of the game (the clock is saved) don't start the weather over.
 //!
 //! Spells last 10 to 90 real minutes by default (both kinds drawn alike, so the time share follows
@@ -32,6 +37,8 @@
 //! The weather kinds, their hashes and the mission handling follow the VIper community Weather
 //! Fix (GPL-3.0-or-later); its chapter 1 season pair is the one the game's own season script uses
 //! (found by the authors of a PS5 "Weather fix" patch: ZiZc3, TaPiOn-, idarius).
+
+use std::collections::VecDeque;
 
 /// Weather type name hashes (joaat), as the game's data names them.
 pub mod hash {
@@ -803,8 +810,8 @@ pub fn pick_next_calm(
         .collect();
     rng.pick(&table).or_else(|| {
         // A storm system has nothing calm enough: overcast is.
-        calm.then(|| [Kind::DarkOvercast, Kind::Overcast, Kind::Clouds].into_iter().find(|k| available.contains(k) && *k != from))
-            .flatten()
+        let calmer = [Kind::DarkOvercast, Kind::Overcast, Kind::Clouds].into_iter();
+        calm.then(|| calmer.filter(|&k| k != from && develops(from, k)).find(|k| available.contains(k))).flatten()
     })
 }
 
@@ -876,12 +883,37 @@ impl Tuning {
             return rng.between(lo, hi);
         }
         // Half of the weather's time at most: the rest of it shows the weather itself.
-        let minute_ms = 60_000 / WEATHER_MINUTES_PER_REAL_MINUTE / if self.fast { 2 } else { 1 };
-        let hi = hi.min(left_min.saturating_mul(minute_ms) / 2).max(lo);
+        let hi = hi.min(left_min.saturating_mul(self.minute_ms()) / 2).max(lo);
         // Two draws averaged, on a scale of ratios: the middle likeliest, both ends rare, and as
         // often half the usual length as twice it.
         let x = (rng.below(1_001) + rng.below(1_001)) as f64 / 2_000.0;
         (lo as f64 * (hi as f64 / lo as f64).powf(x)).round() as u64
+    }
+
+    /// A fade drawn before, for a weather with only `left_min` weather minutes left after all.
+    fn fade_within(&self, fade_ms: u64, left_min: u64) -> u64 {
+        match self.fades {
+            Fades::Even => fade_ms,
+            Fades::Varied => fade_ms.min(left_min.saturating_mul(self.minute_ms()) / 2).max(self.blend_ms().0),
+        }
+    }
+
+    /// Real ms a weather minute lasts.
+    const fn minute_ms(&self) -> u64 {
+        60_000 / WEATHER_MINUTES_PER_REAL_MINUTE / if self.fast { 2 } else { 1 }
+    }
+
+    /// The settings in words: a plan drawn with others is drawn again.
+    pub fn words(&self) -> String {
+        let Tuning { variance, mix, fair_share, light_share, spell_min: (least, most), fades, fast } = self;
+        format!(
+            "{} {} {} {fair_share} {light_share} {least} {most} {} {}",
+            variance.name(),
+            mix.hurricanes as u8,
+            mix.sunny.name(),
+            fades.name(),
+            *fast as u8
+        )
     }
 
     /// Weather minutes a spell lasts: anything from the minimum to the maximum, the shorter end
@@ -1015,7 +1047,7 @@ impl MissionFlag {
 pub struct Look {
     /// Real ms (the game timer: stops while the game is paused). Times blends.
     pub now_ms: u64,
-    /// The weather clock (weather minutes of play; never goes back). Times spells and weathers.
+    /// The weather clock (weather minutes; never goes back). Times spells and weathers.
     pub clock_min: i64,
     /// A story mission runs: the mission owns the weather.
     pub busy: bool,
@@ -1067,6 +1099,51 @@ pub struct Spell {
     pub end_min: i64,
 }
 
+/// A weather of the plan: all that was drawn for it. Times are on the weather clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Planned {
+    pub spell: Spell,
+    pub weather: Kind,
+    /// When the change to it starts, and when the one after it does.
+    pub start_min: i64,
+    pub end_min: i64,
+    /// How long the change to it takes (real ms).
+    pub fade_ms: u64,
+}
+
+/// When a weather is drawn for: the weather clock, and the hour of the day it is then.
+#[derive(Clone, Copy, Debug)]
+struct At {
+    min: i64,
+    hour: u32,
+}
+
+/// Fog, and the early morning mist of a fair spell: the sun burns them off ([`fog_burns`]).
+fn burns_off(k: Kind, spell: SpellKind) -> bool {
+    k == Kind::Fog || (k == Kind::Misty && spell == SpellKind::Fair)
+}
+
+/// When the stretch of rain and storms began that `k`, coming at `min`, is part of; `since` is what
+/// it was before.
+fn stormy_since(since: Option<i64>, k: Kind, min: i64) -> Option<i64> {
+    is_stormy_stretch(k).then(|| since.unwrap_or(min))
+}
+
+/// `spell`, begun by `min`: where its first weather comes sooner than planned, so does the spell,
+/// for all of its weathers in `rest`.
+fn starting_by(spell: Spell, min: i64, rest: &mut VecDeque<Planned>) -> Spell {
+    let early = Spell { start_min: spell.start_min.min(min), ..spell };
+    for p in rest.iter_mut().take_while(|p| p.spell.start_min == spell.start_min) {
+        p.spell.start_min = early.start_min;
+    }
+    early
+}
+
+/// A stretch of rain and storms has run its two days (or close): the next weather is calmer.
+fn too_stormy(since: Option<i64>, min: i64) -> bool {
+    since.is_some_and(|since| min - since >= MAX_STORMY_MIN - MIN_TAIL_MIN)
+}
+
 /// Why the engine is not changing the weather.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Idle {
@@ -1095,6 +1172,8 @@ pub const WEATHER_MINUTES_PER_REAL_MINUTE: u64 = 30;
 pub const MAX_STORMY_MIN: i64 = 48 * 60;
 /// A weather that would end this close to its spell's end runs to the end instead (weather minutes).
 pub const MIN_TAIL_MIN: i64 = 60;
+/// The most weathers planned at once. A day of the game's has 15 to 50.
+pub const MOST_PLANNED: usize = 300;
 
 /// A forced weather blends in over this long (real ms).
 pub const FORCED_BLEND_MS: u64 = 15_000;
@@ -1106,7 +1185,9 @@ pub const SKIP_BLEND_MS: u64 = 15_000;
 /// A clock this far behind the last look: a save was loaded (or the clock was set back).
 pub const CLOCK_BACK_MIN: i64 = 30;
 
-/// The weather engine.
+/// The weather engine. It plans the weather ahead ([`Engine::plan`]) and then follows the plan, so
+/// what the phone was told is what comes. Whatever holds it up (a mission, a dark screen, a load)
+/// it goes back to the plan afterwards.
 #[derive(Clone, Debug)]
 pub struct Engine {
     pub tuning: Tuning,
@@ -1115,15 +1196,19 @@ pub struct Engine {
     pub on: bool,
     pub idle: Idle,
     pub spell: Option<Spell>,
-    /// The spell's weather, and when (in-game minute) it changes.
+    /// The spell's weather, when (weather clock) it changes, and how long the change to it takes.
     pub current: Option<Kind>,
     pub current_end_min: i64,
+    fade_ms: u64,
+    /// The weathers after it, in order. They follow on from each other, but for the first after a
+    /// change that wasn't planned: [`Engine::plan`] mends that.
+    pub planned: VecDeque<Planned>,
     /// The weather it holds now (after a blend finished).
     pub held: Option<Kind>,
     pub blend: Option<Blend>,
     settle_until: Option<u64>,
     last_clock: Option<i64>,
-    /// When the current stretch of rain and storms began (in-game minute).
+    /// When the current stretch of rain and storms began (weather clock).
     stormy_since: Option<i64>,
     pub changes: u32,
     pub spells: u32,
@@ -1138,13 +1223,16 @@ pub struct Engine {
 }
 
 /// What carries the weather over a restart of the game (with the weather clock it was on).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Saved {
     pub spell: Option<Spell>,
     pub current: Option<Kind>,
     pub current_end_min: i64,
     pub stormy_since: Option<i64>,
     pub rng: u64,
+    pub planned: Vec<Planned>,
+    /// The settings the plan was drawn with ([`Tuning::words`]).
+    pub settings: String,
 }
 
 impl Engine {
@@ -1158,6 +1246,8 @@ impl Engine {
             spell: None,
             current: None,
             current_end_min: 0,
+            fade_ms: 0,
+            planned: VecDeque::new(),
             held: None,
             blend: None,
             settle_until: None,
@@ -1185,12 +1275,15 @@ impl Engine {
             current_end_min: self.current_end_min,
             stormy_since: self.stormy_since,
             rng: self.rng.state(),
+            planned: self.planned.iter().copied().collect(),
+            settings: self.tuning.words(),
         }
     }
 
     /// Carries on from `s` (saved on the same weather clock, now at `clock_min`). A spell that
     /// doesn't fit the settings now (a fair or light one with no share, one longer than allowed, a
-    /// weather this game lacks) is dropped: a new one starts. `true` if the spell carries on.
+    /// weather this game lacks) is dropped: a new one starts. So is a plan drawn with other settings,
+    /// but for the weather now. `true` if the spell carries on.
     pub fn restore(&mut self, s: Saved, clock_min: i64) -> bool {
         self.rng = Rng::resume(s.rng);
         let Some(mut spell) = s.spell else { return false };
@@ -1214,6 +1307,10 @@ impl Engine {
         self.current_end_min = s.current_end_min.clamp(clock_min + 1, spell.end_min);
         self.stormy_since = s.stormy_since.filter(|&t| t <= clock_min);
         self.last_clock = Some(clock_min);
+        if s.settings == self.tuning.words() {
+            let there = |p: &Planned| self.available.contains(&p.weather) && p.start_min < p.end_min;
+            self.planned = s.planned.into_iter().take(MOST_PLANNED).take_while(there).collect();
+        }
         true
     }
 
@@ -1230,11 +1327,6 @@ impl Engine {
     /// Weather minutes until the weather changes.
     pub fn weather_left(&self, l: &Look) -> Option<i64> {
         self.current.map(|_| self.current_end_min - l.clock_min)
-    }
-
-    /// A stretch of rain and storms has run its two days (or close): the next weather is calmer.
-    fn too_stormy(&self, l: &Look) -> bool {
-        self.stormy_since.is_some_and(|since| l.clock_min - since >= MAX_STORMY_MIN - MIN_TAIL_MIN)
     }
 
     /// Watches our blend: the game seen on its way to our weather, and whether it has left that
@@ -1254,7 +1346,8 @@ impl Engine {
         }
     }
 
-    fn ours(&self) -> bool {
+    /// Whether a weather of the mod's is up, or on its way.
+    pub fn is_up(&self) -> bool {
         self.held.is_some() || self.blend.is_some()
     }
 
@@ -1278,84 +1371,185 @@ impl Engine {
         }
     }
 
-    /// The weathers of the next `minutes` of the weather clock, in order, the first one from now
-    /// on. A copy of the engine plays on by itself ([`Engine::play_on`]), so the weather goes that
-    /// way unless something else changes it (a mission, a load, a development key). Nothing here
-    /// changes.
-    pub fn ahead(&self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Vec<Coming> {
-        let mut out: Vec<Coming> = Vec::new();
-        self.clone().play_on(l, minutes, minute_ms, hour_after, |now| {
-            if out.last().is_none_or(|c| c.weather != now.weather) {
-                out.push(now);
+    /// Plans on to `minutes` of the weather clock from now, at least: every weather after the one
+    /// now, each drawn out of the one before it for the hour of day it comes at (`hour_after` gives
+    /// the hour so many minutes from now). What is planned stays; only weathers that can't come any
+    /// more give way (see [`Engine::next_after`]).
+    pub fn plan(&mut self, l: &Look, minutes: i64, hour_after: impl Fn(i64) -> u32) {
+        let (Some(mut spell), Some(mut from)) = (self.spell, self.current) else { return };
+        if !self.on || self.forced.is_some() {
+            return self.planned.clear();
+        }
+        let hour_at = |min: i64| hour_after((min - l.clock_min).max(0));
+        // The sun burns the fog off before its time is up.
+        let burnt = |k, spell, start: i64, end: i64| {
+            let ends = burns_off(k, spell).then(|| (start.max(l.clock_min)..end).find(|&m| fog_burns(hour_at(m))));
+            ends.flatten().map_or(end, |m| m.max(start + 1))
+        };
+        self.current_end_min = burnt(from, spell.kind, l.clock_min, self.current_end_min);
+        let (mut end, mut since) = (self.current_end_min, self.stormy_since);
+        let mut rest = std::mem::take(&mut self.planned);
+        let mut plan = VecDeque::with_capacity(rest.len() + 1);
+        while plan.len() < MOST_PLANNED && (!rest.is_empty() || end <= l.clock_min + minutes) {
+            let at = At { min: end, hour: hour_at(end) };
+            let Some(mut p) = self.next_after(Some(spell), from, since, at, false, &mut rest) else { break };
+            p.end_min = burnt(p.weather, p.spell.kind, p.start_min, p.end_min);
+            plan.push_back(p);
+            (spell, from, end, since) = (p.spell, p.weather, p.end_min, stormy_since(since, p.weather, p.start_min));
+        }
+        self.planned = plan;
+    }
+
+    /// The weather that comes at `at`, out of `from` (with `dry`, none with rain). `rest` is the plan
+    /// from there on; what comes of it leaves it.
+    ///
+    /// It is the plan's weather for then. If that one can't come out of `from` (a mission left another
+    /// sky) or at that hour (a loaded save has another), a short one leads back to the plan, so that
+    /// the rest of the plan still comes when it was told. Beyond the plan, it is drawn.
+    fn next_after(
+        &mut self,
+        mut spell: Option<Spell>,
+        from: Kind,
+        mut since: Option<i64>,
+        at: At,
+        dry: bool,
+        rest: &mut VecDeque<Planned>,
+    ) -> Option<Planned> {
+        let (least, most) = self.tuning.variance.usual_minutes();
+        // Gone by meanwhile, or nearly: then the next one comes a little sooner.
+        while let Some(&p) = rest.front() {
+            let nearly = p.start_min < at.min && p.end_min - at.min < least as i64 / 2 && rest.len() > 1;
+            if p.end_min > at.min && !nearly {
+                break;
             }
-        });
+            (spell, since) = (Some(p.spell), stormy_since(since, p.weather, p.start_min));
+            rest.pop_front();
+        }
+        let calm = too_stormy(since, at.min);
+        let running = spell.filter(|s| at.min < s.end_min);
+        let Some(&p) = rest.front() else {
+            let (spell, first) = match running {
+                Some(s) => (s, None),
+                None => {
+                    let kind = self.draw_spell_kind(spell.map(|s| s.kind));
+                    let s = self.draw_spell(kind, at.min, false);
+                    (s, self.clouds_first(kind, from, at.hour))
+                }
+            };
+            let k = first.or_else(|| self.draw_next(spell.kind, from, at.hour, calm, dry, None))?;
+            return Some(self.draw_weather(spell, k, at.min, since, false));
+        };
+        let can_come = (p.weather == from || develops(from, p.weather))
+            && !(dry && p.weather.is_wet())
+            && !(calm && is_stormy_stretch(p.weather))
+            && !(burns_off(p.weather, p.spell.kind) && fog_burns(at.hour));
+        if !can_come {
+            let goal = rest.iter().find(|q| q.end_min > at.min + most as i64).unwrap_or(&p).weather;
+            let spell = running.unwrap_or_else(|| starting_by(p.spell, at.min, rest));
+            let k = self.draw_next(spell.kind, from, at.hour, calm, dry, Some(goal))?;
+            return Some(self.draw_weather(spell, k, at.min, since, true));
+        }
+        rest.pop_front();
+        let mut p = Planned { spell: starting_by(p.spell, at.min, rest), start_min: at.min, ..p };
+        if let Some(since) = stormy_since(since, p.weather, at.min) {
+            p.end_min = p.end_min.min(since + MAX_STORMY_MIN);
+        }
+        p.fade_ms = self.tuning.fade_within(p.fade_ms, (p.end_min - at.min) as u64);
+        Some(p)
+    }
+
+    /// Moves on to the weather that comes at `at`. Whether there is one.
+    fn move_on(&mut self, from: Kind, at: At, dry: bool) -> bool {
+        let mut rest = std::mem::take(&mut self.planned);
+        let next = self.next_after(self.spell, from, self.stormy_since, at, dry, &mut rest);
+        self.planned = rest;
+        if let Some(p) = next {
+            self.turn_to(p);
+        }
+        next.is_some()
+    }
+
+    /// Makes `p` the weather now. Showing it is for the caller.
+    fn turn_to(&mut self, p: Planned) {
+        let of = |s: Spell| (s.kind, s.start_min);
+        self.spells += (self.spell.map(of) != Some(of(p.spell))) as u32;
+        self.spell = Some(p.spell);
+        self.current = Some(p.weather);
+        self.current_end_min = p.end_min;
+        self.fade_ms = p.fade_ms;
+        self.stormy_since = stormy_since(self.stormy_since, p.weather, p.start_min);
+    }
+
+    /// The weathers of the next `minutes` of the weather clock, in order, the first one from now on,
+    /// each from halfway through the change to it: the plan. In a mission it is as if that ended now.
+    /// `minute_ms` is how long a minute of the weather clock lasts (real ms), `hour_after` gives the
+    /// hour of day so many minutes from now. Nothing here changes.
+    pub fn ahead(&self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Vec<Coming> {
+        let mut e = self.clone();
+        let mut out: Vec<Coming> = Vec::new();
+        let mut tell = |from_min: i64, weather: Option<u32>, spell: Option<SpellKind>| {
+            if from_min <= l.clock_min + minutes && out.last().is_none_or(|c| c.weather != weather) {
+                out.push(Coming { from_min, weather, spell });
+            }
+        };
+        let mut at = Look { busy: false, quiet: false, ..*l };
+        if !e.is_up() {
+            e.tick(&at);
+            if let Some(until) = e.settle_until {
+                tell(at.clock_min, None, None);
+                at.clock_min += until.saturating_sub(l.now_ms).div_ceil(minute_ms) as i64;
+                (at.now_ms, at.hour) = (until, hour_after(at.clock_min - l.clock_min));
+                e.tick(&at);
+            }
+        }
+        let gone = at.clock_min - l.clock_min;
+        e.plan(&at, minutes - gone, |m| hour_after(gone + m));
+        tell(at.clock_min, e.showing(at.now_ms), e.spell_kind());
+        if let Some(b) = e.blend {
+            let half = (b.start_ms + b.len_ms / 2).saturating_sub(at.now_ms);
+            tell(at.clock_min + half.div_ceil(minute_ms) as i64, Some(b.to.hash()), e.spell_kind());
+        }
+        for p in &e.planned {
+            let half = (p.fade_ms / 2).div_ceil(minute_ms) as i64;
+            tell(p.start_min + half, Some(p.weather.hash()), Some(p.spell.kind));
+        }
+        if e.forced.is_none() {
+            // Further than it plans.
+            tell(e.planned.back().map_or(e.current_end_min, |p| p.end_min), None, None);
+        }
         out
     }
 
-    /// Plays on by itself from `l` for `minutes` of the weather clock, a tick each, with nothing in
-    /// the way; `minute_ms` is how long such a minute lasts (real ms) and `hour_after` gives the
-    /// hour of day so many minutes from now. `each` gets every minute with the weather of ours
-    /// it shows ([`Engine::showing`]). Every draw comes from the engine's own rng, so real play from
-    /// `l` on brings the same weathers. The game isn't told: what it shows and its timer are where
-    /// they were, and a change left running is timed on a timer that went along.
-    pub fn play_on(
-        &mut self,
-        l: &Look,
-        minutes: i64,
-        minute_ms: u64,
-        hour_after: impl Fn(i64) -> u32,
-        mut each: impl FnMut(Coming),
-    ) {
-        let mut sky = (l.from, l.to, l.blend);
-        for m in 0..=minutes {
-            let now_ms = l.now_ms + m as u64 * minute_ms;
-            if let Some(b) = self.blend {
-                let t = now_ms.saturating_sub(b.start_ms) as f32 / b.len_ms as f32;
-                sky = (b.from, b.to.hash(), t.clamp(0.0, 1.0));
-            } else if let Some(k) = self.held {
-                sky = (k.hash(), k.hash(), 0.0);
-            }
-            self.tick(&Look {
-                now_ms,
-                clock_min: l.clock_min + m,
-                busy: false,
-                quiet: false,
-                from: sky.0,
-                to: sky.1,
-                blend: sky.2,
-                holder: if self.held.is_some() { Holder::Us } else { Holder::Nobody },
-                hour: hour_after(m),
-            });
-            each(Coming { from_min: l.clock_min + m, weather: self.showing(now_ms), spell: self.spell_kind() });
+    /// Time was skipped (the player slept): the weather goes on by `minutes` of its clock, to where
+    /// the plan has it then. That weather is there at once while the screen is dark, else blended to
+    /// quickly. For an engine that is running; the weather clock has to go on by as much before the
+    /// next tick.
+    pub fn skip(&mut self, l: &Look, minutes: i64, hour_after: impl Fn(i64) -> u32) -> Act {
+        if self.forced.is_some() {
+            return Act::Nothing;
         }
-    }
-
-    /// Time was skipped (the player slept): the weather goes on by `minutes` of its clock, just as
-    /// [`Engine::ahead`] tells it with the same arguments. The one it comes to is there at once
-    /// while the screen is dark, else blended to quickly. For an engine that is running; the weather
-    /// clock has to go on by as much before the next tick.
-    pub fn skip(&mut self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Act {
-        let (held, blend) = (self.held, self.blend);
         // The dark screen is the skip's own: no spell starts partway through for it.
         self.snap = false;
-        self.play_on(l, minutes, minute_ms, hour_after, |_| {});
-        // A change left running is timed on a game timer that never got there: it is done.
-        if let Some(b) = self.blend.take() {
-            self.held = Some(b.to);
+        let to = l.clock_min + minutes;
+        while to >= self.current_end_min {
+            self.plan(l, minutes, &hour_after);
+            if self.planned.is_empty() {
+                break;
+            }
+            while let Some(p) = self.planned.pop_front_if(|p| p.start_min <= to) {
+                self.turn_to(p);
+            }
         }
-        let Some(k) = self.held else { return Act::Nothing };
-        if blend.is_none() && held == Some(k) {
+        let Some(k) = self.current else { return Act::Nothing };
+        if self.blend.is_none() && self.held == Some(k) || self.blend.is_some_and(|b| b.to == k) && !l.quiet {
             return Act::Nothing;
         }
         if l.quiet {
+            (self.held, self.blend) = (Some(k), None);
+            self.changes += 1;
             return Act::Hold(k);
         }
         // From what the game still shows and holds.
-        self.held = held;
-        if blend.is_some_and(|b| b.to == k) {
-            self.blend = blend;
-            return Act::Nothing;
-        }
         let from = l.shown();
         self.blend = Some(Blend { from, to: k, start_ms: l.now_ms, len_ms: SKIP_BLEND_MS, seen: false });
         Act::Step { from, to: k, t: 0.0, len_ms: SKIP_BLEND_MS }
@@ -1369,7 +1563,7 @@ impl Engine {
 
     /// Lets go of the weather; whether a hold of ours has to be released.
     fn let_go(&mut self, l: &Look) -> bool {
-        let ours = self.ours();
+        let ours = self.is_up();
         self.held = None;
         self.blend = None;
         ours && matches!(l.holder, Holder::Us | Holder::Unknown)
@@ -1406,102 +1600,97 @@ impl Engine {
         if light > 0 && self.rng.below(fair + light) >= fair { SpellKind::Light } else { SpellKind::Fair }
     }
 
-    /// The next weather in a spell of `kind`, out of `from`; with `dry`, one without rain.
-    fn draw_next(&mut self, kind: SpellKind, from: Kind, l: &Look, dry: bool) -> Option<Kind> {
-        let calm = dry || self.too_stormy(l);
-        let available: Vec<Kind> = self.available.iter().copied().filter(|k| !(dry && k.is_wet())).collect();
-        pick_next_calm(kind, from, l.hour, self.tuning.mix, &available, calm, &mut self.rng)
+    /// The next weather in a spell of `kind`, out of `from`; with `calm`, no rain or storms to speak
+    /// of, with `dry`, none at all. With a `goal`, one that this can come out of, if there is any.
+    fn draw_next(&mut self, kind: SpellKind, from: Kind, hour: u32, calm: bool, dry: bool, goal: Option<Kind>) -> Option<Kind> {
+        let leads = |k: Kind| goal.is_none_or(|goal| develops(k, goal));
+        let all: Vec<Kind> = self.available.iter().copied().filter(|k| !(dry && k.is_wet())).collect();
+        let there: Vec<Kind> = all.iter().copied().filter(|&k| leads(k)).collect();
+        let mut pick = |of: &[Kind]| pick_next_calm(kind, from, hour, self.tuning.mix, of, calm || dry, &mut self.rng);
+        pick(&there).or_else(|| pick(&all))
     }
 
-    /// Starts a spell of `kind` now. With `snap` (coming in), somewhere in its course: its first
-    /// weather from anywhere in its range, there at once. `after_mission`: the sky is one a mission
-    /// left (see [`no_rain_yet`]).
-    fn begin_spell(&mut self, kind: SpellKind, l: &Look, snap: bool, after_mission: bool) -> Act {
-        let len = self.tuning.spell_minutes(&mut self.rng) as i64;
-        let into = if snap { self.rng.below(len as u64 * 2 / 3) as i64 } else { 0 };
-        self.spell = Some(Spell { kind, start_min: l.clock_min - into, end_min: l.clock_min - into + len });
-        self.spells += 1;
-        if snap {
-            if let Some(k) = pick_any(kind, l.hour, self.tuning.mix, &self.available, &mut self.rng) {
-                return self.change_to(k, l, true);
-            }
+    /// A spell of `kind` from `min` on; `partway`: some of it is gone already.
+    fn draw_spell(&mut self, kind: SpellKind, min: i64, partway: bool) -> Spell {
+        let len = self.tuning.spell_minutes(&mut self.rng);
+        let into = if partway { self.rng.below(len * 2 / 3) } else { 0 };
+        let start_min = min - into as i64;
+        Spell { kind, start_min, end_min: start_min + len as i64 }
+    }
+
+    /// Going unsettled out of fair weather, clouds usually build first.
+    fn clouds_first(&mut self, kind: SpellKind, from: Kind, hour: u32) -> Option<Kind> {
+        if kind.is_bright() || !from.is_fair() || self.rng.chance(30) {
+            return None;
         }
-        // Out of the weather we hold, else out of the sky there is: after a mission that is the
-        // mission's, whatever the last spell had before it.
-        let from = self.held.or_else(|| Kind::of_sky(l.shown())).unwrap_or(Kind::Sunny);
-        // Going unsettled out of fair weather, clouds usually build first.
-        let first = if !kind.is_bright() && from.is_fair() && !self.rng.chance(30) {
-            let night = foggy_hour(l.hour);
-            let build: Vec<(Kind, u64)> = [
-                (Kind::ScatteredClouds, 2),
-                (Kind::Clouds, 4),
-                (Kind::MixedSky, 2),
-                (Kind::LightOvercast, 2),
-                (Kind::Overcast, 4),
-                (Kind::MixedHeavy, 4),
-                (Kind::Misty, if night { 2 } else { 0 }),
-                (Kind::Haze, if night { 0 } else { 1 }),
-            ]
-            .into_iter()
-            .filter(|&(k, _)| self.available.contains(&k) && spell_weight(kind, k, l.hour, self.tuning.mix) > 0)
-            .collect();
-            self.rng.pick(&build)
+        let night = foggy_hour(hour);
+        let build: Vec<(Kind, u64)> = [
+            (Kind::ScatteredClouds, 2),
+            (Kind::Clouds, 4),
+            (Kind::MixedSky, 2),
+            (Kind::LightOvercast, 2),
+            (Kind::Overcast, 4),
+            (Kind::MixedHeavy, 4),
+            (Kind::Misty, if night { 2 } else { 0 }),
+            (Kind::Haze, if night { 0 } else { 1 }),
+        ]
+        .into_iter()
+        .filter(|&(k, _)| self.available.contains(&k) && spell_weight(kind, k, hour, self.tuning.mix) > 0)
+        .collect();
+        self.rng.pick(&build)
+    }
+
+    /// `k` as the spell's weather from `min` on, for a time drawn now and with a fade that fits it.
+    /// `passing`: a short one, on the way back to the plan.
+    fn draw_weather(&mut self, mut spell: Spell, k: Kind, min: i64, since: Option<i64>, passing: bool) -> Planned {
+        let mut end = min;
+        if passing {
+            let (lo, hi) = self.tuning.variance.usual_minutes();
+            end += self.rng.between(lo, (lo + hi) / 2) as i64;
+            spell.end_min = spell.end_min.max(end);
         } else {
-            None
-        };
-        let dry = after_mission && no_rain_yet(from);
-        let first = first.or_else(|| self.draw_next(kind, from, l, dry));
-        match first {
-            Some(k) => self.change_to(k, l, false),
-            None => Act::Nothing,
-        }
-    }
-
-    /// Blends to `k` (with `snap`, holds it at once) and times how long it lasts.
-    fn change_to(&mut self, k: Kind, l: &Look, snap: bool) -> Act {
-        self.time_weather(k, l);
-        if snap {
-            self.blend = None;
-            self.held = Some(k);
-            self.changes += 1;
-            return Act::Hold(k);
-        }
-        self.blend_to(k, l)
-    }
-
-    /// Makes `k` the spell's weather, for a time drawn now.
-    fn time_weather(&mut self, k: Kind, l: &Look) {
-        let spell = self.spell.map_or(SpellKind::Mixed, |s| s.kind);
-        let mins = self.tuning.weather_minutes(k, spell, &mut self.rng) as i64;
-        let mut end = l.clock_min + mins;
-        if let Some(s) = self.spell.as_mut() {
+            end += self.tuning.weather_minutes(k, spell.kind, &mut self.rng) as i64;
             // No scrap of a weather at the end of a spell: one ending within the last hour runs to
             // the end; with less than an hour left, the spell runs on an hour.
-            if s.end_min - l.clock_min < MIN_TAIL_MIN {
-                s.end_min = l.clock_min + MIN_TAIL_MIN;
-            }
-            if s.end_min - end < MIN_TAIL_MIN {
-                end = s.end_min;
+            spell.end_min = spell.end_min.max(min + MIN_TAIL_MIN);
+            if spell.end_min - end < MIN_TAIL_MIN {
+                end = spell.end_min;
             }
         }
         // Rain and storms: one stretch lasts two days at most.
-        if is_stormy_stretch(k) {
-            let since = *self.stormy_since.get_or_insert(l.clock_min);
+        if let Some(since) = stormy_since(since, k, min) {
             end = end.min(since + MAX_STORMY_MIN);
-        } else {
-            self.stormy_since = None;
         }
-        self.current = Some(k);
-        self.current_end_min = end.max(l.clock_min + 1);
+        let end_min = end.max(min + 1);
+        let fade_ms = self.tuning.fade_ms((end_min - min) as u64, &mut self.rng).max(1);
+        Planned { spell, weather: k, start_min: min, end_min, fade_ms }
     }
 
-    /// Starts the blend to `k`, the spell's weather until `current_end_min`.
-    fn blend_to(&mut self, k: Kind, l: &Look) -> Act {
+    /// Changes to `k` now, out of turn (a development key): what comes after is planned afresh.
+    fn change_to(&mut self, spell: Spell, k: Kind, l: &Look) -> Act {
+        self.planned.clear();
+        let p = self.draw_weather(spell, k, l.clock_min, self.stormy_since, false);
+        self.turn_to(p);
+        self.blend_in(l)
+    }
+
+    /// Starts the blend to the weather now, unless it is up already.
+    fn blend_in(&mut self, l: &Look) -> Act {
+        let Some(k) = self.current else { return Act::Nothing };
+        if self.held == Some(k) && self.blend.is_none() {
+            return Act::Nothing;
+        }
         let from = self.held.map(Kind::hash).unwrap_or_else(|| l.shown());
-        let left = (self.current_end_min - l.clock_min).max(0) as u64;
-        let len = self.tuning.fade_ms(left, &mut self.rng).max(1);
-        self.blend = Some(Blend { from, to: k, start_ms: l.now_ms, len_ms: len, seen: false });
-        Act::Step { from, to: k, t: 0.0, len_ms: len }
+        self.blend = Some(Blend { from, to: k, start_ms: l.now_ms, len_ms: self.fade_ms, seen: false });
+        Act::Step { from, to: k, t: 0.0, len_ms: self.fade_ms }
+    }
+
+    /// Holds the weather now at once.
+    fn snap_in(&mut self) -> Act {
+        let Some(k) = self.current else { return Act::Nothing };
+        (self.held, self.blend) = (Some(k), None);
+        self.changes += 1;
+        Act::Hold(k)
     }
 
     /// Switches the engine off (it lets go) or on again.
@@ -1510,6 +1699,7 @@ impl Engine {
         if on {
             self.idle = Idle::Running;
             self.spell = None; // a fresh spell at the next tick
+            self.planned.clear();
             Act::Nothing
         } else {
             self.idle = Idle::Off;
@@ -1523,16 +1713,12 @@ impl Engine {
             return Act::Nothing;
         }
         self.settle_until = None;
-        match self.spell {
-            Some(s) => {
-                let from = self.current.unwrap_or(Kind::Clouds);
-                let calm = self.too_stormy(l);
-                match pick_next_calm(s.kind, from, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng) {
-                    Some(k) => self.change_to(k, l, false),
-                    None => Act::Nothing,
-                }
-            }
-            None => self.begin_spell(SpellKind::Mixed, l, false, false),
+        let spell = self.spell.unwrap_or_else(|| self.draw_spell(SpellKind::Mixed, l.clock_min, false));
+        let from = self.current.unwrap_or(Kind::Clouds);
+        let calm = too_stormy(self.stormy_since, l.clock_min);
+        match self.draw_next(spell.kind, from, l.hour, calm, false, None) {
+            Some(k) => self.change_to(spell, k, l),
+            None => Act::Nothing,
         }
     }
 
@@ -1542,10 +1728,8 @@ impl Engine {
             return Act::Nothing;
         }
         self.settle_until = None;
-        let len = self.tuning.spell_minutes(&mut self.rng) as i64;
-        self.spell = Some(Spell { kind: SpellKind::StormSystem, start_min: l.clock_min, end_min: l.clock_min + len });
-        self.spells += 1;
-        self.change_to(k, l, false)
+        let spell = self.draw_spell(SpellKind::StormSystem, l.clock_min, false);
+        self.change_to(spell, k, l)
     }
 
     /// Development: end the spell now; the next is of the other sort (fair or light <-> unsettled).
@@ -1559,7 +1743,14 @@ impl Engine {
             }
             _ => self.draw_bright(),
         };
-        self.begin_spell(kind, l, false, false)
+        let spell = self.draw_spell(kind, l.clock_min, false);
+        let from = self.held.or_else(|| Kind::of_sky(l.shown())).unwrap_or(Kind::Sunny);
+        let calm = too_stormy(self.stormy_since, l.clock_min);
+        let first = self.clouds_first(kind, from, l.hour).or_else(|| self.draw_next(kind, from, l.hour, calm, false, None));
+        match first {
+            Some(k) => self.change_to(spell, k, l),
+            None => Act::Nothing,
+        }
     }
 
     /// One tick.
@@ -1576,6 +1767,7 @@ impl Engine {
                 self.held = None;
                 self.blend = None;
                 self.stormy_since = None;
+                self.planned.clear();
             }
         }
         self.last_clock = Some(l.clock_min);
@@ -1640,13 +1832,25 @@ impl Engine {
             return Act::Step { from, to: k, t: 0.0, len_ms: len };
         }
 
-        // A new spell when there is none or it is over.
-        let spell = match self.spell {
-            Some(s) if l.clock_min < s.end_min => s,
-            prev => {
-                let kind = self.draw_spell_kind(prev.map(|s| s.kind));
-                return self.begin_spell(kind, l, snap, after_mission);
+        let at = At { min: l.clock_min, hour: l.hour };
+        // The sky there is, where none of our weathers is up, and whether rain has to wait: right after
+        // a mission it does, over a clear or cloudy sky the mission left (see [`no_rain_yet`]).
+        let sky = Kind::of_sky(l.shown()).unwrap_or(Kind::Sunny);
+        let dry = after_mission && no_rain_yet(sky);
+        // The first spell. Coming in, it is there at once, somewhere in its course.
+        let Some(spell) = self.spell else {
+            self.planned.clear();
+            if snap {
+                let kind = self.draw_spell_kind(None);
+                let spell = self.draw_spell(kind, l.clock_min, true);
+                if let Some(k) = pick_any(kind, l.hour, self.tuning.mix, &self.available, &mut self.rng) {
+                    let p = self.draw_weather(spell, k, l.clock_min, None, false);
+                    self.turn_to(p);
+                    return self.snap_in();
+                }
             }
+            let from = self.held.unwrap_or(sky);
+            return if self.move_on(from, at, dry && self.held.is_none()) { self.blend_in(l) } else { Act::Nothing };
         };
         // A blend in progress: a step, or done and held.
         self.watch_blend(l);
@@ -1661,62 +1865,43 @@ impl Engine {
             return Act::Step { from: b.from, to: b.to, t: t.clamp(0.0, 1.0), len_ms: b.len_ms };
         }
 
-        // Our hold is gone (a load, a mission's weather): blend back to the spell's weather.
+        // Our hold is gone (a load, a mission's weather): back to the spell's weather.
         if self.held.is_some() && matches!(l.holder, Holder::Nobody | Holder::Other) {
             self.held = None;
         }
-        if self.held.is_none() {
-            let k = self.current.unwrap_or(Kind::Clouds);
-            if snap {
-                // Coming in on the weather already running (a save loaded): it is there at once,
-                // on the time it was saved with, and no draw of the rng is spent on it, so the
-                // weathers after it come out as they would have without the restart.
-                self.blend = None;
-                self.held = Some(k);
-                self.changes += 1;
-                if is_stormy_stretch(k) {
-                    self.stormy_since.get_or_insert(l.clock_min);
-                } else {
-                    self.stormy_since = None;
-                }
-                return Act::Hold(k);
-            }
-            // The sky is someone else's now (a mission's, mostly). A weather that can't come
-            // straight out of it (a storm over a clear sky) doesn't: the spell goes on from there.
-            // Nor does the rain from before a mission, over a clear or cloudy sky the mission left.
-            let sky = Kind::of_sky(l.shown()).unwrap_or(Kind::Sunny);
-            let dry = after_mission && no_rain_yet(sky);
-            if sky != k && (!develops(sky, k) || (dry && k.is_wet())) {
-                if let Some(next) = self.draw_next(spell.kind, sky, l, dry) {
-                    return self.change_to(next, l, false);
-                }
-            }
-            let end = self.current_end_min;
-            self.time_weather(k, l);
-            self.current_end_min = end.max(l.clock_min + 1);
-            return self.blend_to(k, l);
-        }
-
-        // The sun burns the fog off: fog still hanging about at 10 o'clock is done, and so is the
-        // early morning mist of a fair spell.
-        let burns = match self.current {
-            Some(Kind::Fog) => true,
-            Some(Kind::Misty) => spell.kind == SpellKind::Fair,
-            _ => false,
-        };
-        if burns && fog_burns(l.hour) {
+        let k = self.current.unwrap_or(Kind::Clouds);
+        // Fog still hanging about at 10 o'clock is done.
+        if burns_off(k, spell.kind) && fog_burns(l.hour) {
             self.current_end_min = self.current_end_min.min(l.clock_min);
         }
-
         // The weather's time is up: the next.
-        if l.clock_min >= self.current_end_min {
-            let from = self.current.unwrap_or(Kind::Clouds);
-            let calm = self.too_stormy(l);
-            if let Some(k) = pick_next_calm(spell.kind, from, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng) {
-                return self.change_to(k, l, false);
-            }
+        let over = l.clock_min >= self.current_end_min;
+        if self.held.is_some() {
+            return if over && self.move_on(k, at, false) { self.blend_in(l) } else { Act::Nothing };
         }
-        Act::Nothing
+        if snap {
+            // Coming in on the weather already running (a save loaded): it is there at once.
+            if over {
+                self.move_on(k, at, false);
+            }
+            return self.snap_in();
+        }
+        // The sky is someone else's now (a mission's, mostly). A weather that can't come straight out
+        // of it (a storm over a clear sky) doesn't: another leads back to it.
+        if !over {
+            let left = (self.current_end_min - l.clock_min) as u64;
+            self.fade_ms = match self.fade_ms {
+                0 => self.tuning.fade_ms(left, &mut self.rng).max(1), // not known: from before a restart
+                ms => self.tuning.fade_within(ms, left),
+            };
+            if sky == k || develops(sky, k) && !(dry && k.is_wet()) {
+                return self.blend_in(l);
+            }
+            let (start_min, end_min) = (l.clock_min - 1, self.current_end_min);
+            self.planned.push_front(Planned { spell, weather: k, start_min, end_min, fade_ms: self.fade_ms });
+        }
+        self.move_on(sky, at, dry);
+        self.blend_in(l)
     }
 }
 
@@ -2583,12 +2768,13 @@ mod tests {
         let (mut e, l) = after_a_mission(SpellKind::StormSystem, 1, 900, hash::SUNNY);
         // The screen is still faded when the engine would take over.
         assert_eq!(e.tick(&Look { quiet: true, ..l }), Act::Nothing);
-        assert!(matches!(e.tick(&Look { now_ms: l.now_ms + 10, ..l }), Act::Step { to: Kind::Overcast, .. }));
+        let Act::Step { to, .. } = e.tick(&Look { now_ms: l.now_ms + 10, ..l }) else { panic!("{e:?}") };
+        assert!(!to.is_wet(), "{to:?}");
         // A load later on is there at once again.
         let len = e.blend.unwrap().len_ms;
-        assert_eq!(e.tick(&Look { now_ms: l.now_ms + 10 + len, ..l }), Act::Hold(Kind::Overcast));
+        assert_eq!(e.tick(&Look { now_ms: l.now_ms + 10 + len, ..l }), Act::Hold(to));
         assert_eq!(e.tick(&Look { now_ms: l.now_ms + 20 + len, quiet: true, ..l }), Act::Nothing);
-        assert_eq!(e.tick(&Look { now_ms: l.now_ms + 30 + len, ..l }), Act::Hold(Kind::Overcast));
+        assert_eq!(e.tick(&Look { now_ms: l.now_ms + 30 + len, ..l }), Act::Hold(to));
     }
 
     #[test]
@@ -2858,7 +3044,7 @@ mod tests {
         let saved = e.saved();
         // The game restarts: a new engine carries on from the saved weather at once.
         let mut f = Engine::new(Tuning::new(Variance::High, true, 0, (2880, 2880), false), 99, Kind::ALL.to_vec());
-        assert!(f.restore(saved, 600));
+        assert!(f.restore(saved.clone(), 600));
         f.snap_next();
         assert_eq!(f.tick(&look(0, 600, false, Holder::Nobody)), Act::Hold(saved.current.unwrap()));
         assert_eq!(f.spell, saved.spell);
@@ -2876,7 +3062,15 @@ mod tests {
     #[test]
     fn a_saved_spell_that_no_longer_fits_is_dropped() {
         let spell = |kind| Some(Spell { kind, start_min: 0, end_min: 1_000 });
-        let saved = |kind, current| Saved { spell: spell(kind), current, current_end_min: 500, stormy_since: None, rng: 5 };
+        let saved = |kind, current| Saved {
+            spell: spell(kind),
+            current,
+            current_end_min: 500,
+            stormy_since: None,
+            rng: 5,
+            planned: Vec::new(),
+            settings: String::new(),
+        };
         let engine = |share| Engine::new(Tuning::new(Variance::High, true, share, (240, 480), false), 1, Kind::ALL.to_vec());
         assert!(!engine(0).restore(saved(SpellKind::Fair, Some(Kind::Sunny)), 100));
         // A fair spell without a weather, from before those were the mod's own.
@@ -2985,6 +3179,9 @@ mod tests {
         assert_eq!(holder_of(Some(5), None, Some(3)), Holder::Other);
     }
 
+    /// How far ahead the tests plan: a day of the game's and a little more.
+    const PLANNED: i64 = 3_750;
+
     /// The weathers `e` shows from `l` on, minute by minute, played with a tick every `step` ms.
     fn play_finely(e: &mut Engine, l: &Look, minutes: i64, step: u64) -> Vec<Option<u32>> {
         const MINUTE_MS: u64 = 2_000;
@@ -2995,6 +3192,7 @@ mod tests {
             let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
             let at = Look { now_ms: l.now_ms + ms, clock_min, from, to, holder, hour: hour_at(clock_min), busy: false, ..*l };
             e.tick(&at);
+            e.plan(&at, PLANNED, |m| hour_at(clock_min + m));
             match (e.blend, e.held) {
                 (Some(b), _) => (from, to) = (b.from, b.to.hash()),
                 (None, Some(k)) => (from, to) = (k.hash(), k.hash()),
@@ -3066,21 +3264,6 @@ mod tests {
     }
 
     #[test]
-    fn an_engine_that_plays_on_ends_up_where_it_was_told() {
-        for seed in 1..=10 {
-            let mut e = Engine::new(shipped(), seed, Kind::ALL.to_vec());
-            e.snap_next();
-            let l = look(0, 1_000, false, Holder::Nobody);
-            e.tick(&l);
-            let told = e.ahead(&l, 1_200, 2_000, |_| 12);
-            let mut last = None;
-            e.play_on(&l, 1_200, 2_000, |_| 12, |now| last = now.weather);
-            assert_eq!(last, told.last().unwrap().weather);
-            assert!(e.spell_left(&Look { clock_min: 2_200, ..l }).unwrap() > 0);
-        }
-    }
-
-    #[test]
     fn telling_ahead_changes_nothing() {
         let mut e = Engine::new(shipped(), 8, Kind::ALL.to_vec());
         e.snap_next();
@@ -3100,6 +3283,7 @@ mod tests {
             let mut e = Engine::new(shipped(), seed, Kind::ALL.to_vec());
             e.snap_next();
             e.tick(&look(0, 1_000, false, Holder::Nobody));
+            e.plan(&look(0, 1_000, false, Holder::Us), PLANNED, |m| hour_at(1_000 + m));
             let l = Look { hour: hour_at(1_001), ..look(2_000, 1_001, true, Holder::Us) };
             e.tick(&l);
             let l = Look { holder: Holder::Nobody, ..l };
@@ -3133,7 +3317,7 @@ mod tests {
             let told = e.ahead(&l, 3_600, 2_000, hour);
             for quiet in [true, false] {
                 let mut slept = e.clone();
-                let act = slept.skip(&Look { quiet, ..l }, minutes, 2_000, hour);
+                let act = slept.skip(&Look { quiet, ..l }, minutes, hour);
                 let after = slept.blend.map_or(slept.held, |b| Some(b.to)).unwrap();
                 // What the forecast had for then, or the weather it was just changing to.
                 let then = told.iter().position(|c| c.from_min > l.clock_min + minutes).unwrap_or(told.len());
@@ -3164,8 +3348,7 @@ mod tests {
                 astray += !right as u32;
             }
         }
-        // Not one waking up within seconds of a draw: that one can fall on the other side of an hour.
-        assert!(astray <= 6, "{astray} of 600");
+        assert_eq!(astray, 0);
         assert!(others > 300 && fades > 20, "{others} {fades}");
     }
 
@@ -3174,7 +3357,7 @@ mod tests {
         for seed in 1..=100 {
             let (mut e, l) = midway(seed);
             let spells = e.spells;
-            e.skip(&Look { quiet: true, ..l }, 900, 2_000, |m| hour_at(l.clock_min + m));
+            e.skip(&Look { quiet: true, ..l }, 900, |m| hour_at(l.clock_min + m));
             let (k, broken) = (e.held.unwrap(), e.blends_broken);
             // Still dark for a while, then awake: the same weather, held, with no spell of its own.
             for i in 1..=100 {
@@ -3194,6 +3377,208 @@ mod tests {
                 }
             }
             assert!(e.spells - spells <= 4 && e.blends_broken == broken);
+        }
+    }
+
+    /// What the engine shows by now, as the game would have it at the next look.
+    fn shown_by(e: &Engine, l: &mut Look) {
+        l.holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+        match (e.blend, e.held) {
+            (Some(b), _) => (l.from, l.to) = (b.from, b.to.hash()),
+            (None, Some(k)) => (l.from, l.to) = (k.hash(), k.hash()),
+            _ => {}
+        }
+    }
+
+    /// What the plan has at a minute of the weather clock.
+    fn planned_at(plan: &[Planned], min: i64) -> Option<Kind> {
+        plan.iter().find(|p| (p.start_min..p.end_min).contains(&min)).map(|p| p.weather)
+    }
+
+    /// The weather now as the plan has it, and the plan.
+    fn whole_plan(e: &Engine, l: &Look) -> Vec<Planned> {
+        let (spell, weather) = (e.spell.unwrap(), e.current.unwrap());
+        let now = Planned { spell, weather, start_min: l.clock_min, end_min: e.current_end_min, fade_ms: e.fade_ms };
+        std::iter::once(now).chain(e.planned.iter().copied()).collect()
+    }
+
+    #[test]
+    fn what_is_planned_comes_as_planned() {
+        for seed in 1..=30 {
+            let (mut e, mut l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let plan = whole_plan(&e, &l);
+            assert!(plan.last().unwrap().end_min > l.clock_min + PLANNED);
+            let mut seen = 0;
+            while l.clock_min < plan[0].start_min + 3_600 {
+                let spells = e.spells;
+                for _ in 0..5 {
+                    l.now_ms += 400;
+                    e.tick(&l);
+                    e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+                    shown_by(&e, &mut l);
+                }
+                assert_eq!(e.current, planned_at(&plan, l.clock_min), "seed {seed}, minute {}", l.clock_min);
+                seen += e.spells - spells;
+                l.clock_min += 1;
+                l.hour = hour_at(l.clock_min);
+            }
+            assert!(seen > 0, "seed {seed}: no spell of the plan came");
+        }
+    }
+
+    #[test]
+    fn the_plan_grows_at_its_end_only() {
+        for seed in 1..=30 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let before = whole_plan(&e, &l);
+            e.plan(&l, 2 * PLANNED, |m| hour_at(l.clock_min + m));
+            assert_eq!(whole_plan(&e, &l)[..before.len()], before);
+            assert!(e.planned.len() + 1 > before.len());
+        }
+    }
+
+    /// What must hold of a plan whatever happened: no gap, every change one that develops, no fog
+    /// under a high sun, and no rain without end.
+    fn sound(e: &Engine, l: &Look, hour: impl Fn(i64) -> u32, what: &str) {
+        let plan = whole_plan(e, l);
+        let mut since = e.stormy_since;
+        for w in plan.windows(2) {
+            assert_eq!(w[0].end_min, w[1].start_min, "{what}: a gap in {plan:?}");
+            assert!(w[0].weather == w[1].weather || develops(w[0].weather, w[1].weather), "{what}: {:?} -> {:?}", w[0], w[1]);
+        }
+        for p in &plan[1..] {
+            assert!(p.end_min > p.start_min && p.fade_ms > 0, "{what}: {p:?}");
+            assert!(p.spell.start_min <= p.start_min && p.end_min - p.spell.end_min <= MIN_TAIL_MIN, "{what}: {p:?}");
+            let foggy = burns_off(p.weather, p.spell.kind);
+            assert!(!foggy || !(p.start_min..p.end_min).any(|m| fog_burns(hour(m))) || p.end_min == p.start_min + 1, "{what}: {p:?}");
+            since = stormy_since(since, p.weather, p.start_min);
+            assert!(since.is_none_or(|s| p.end_min - s <= MAX_STORMY_MIN), "{what}: rain without end, {p:?}");
+        }
+        assert!(plan.last().unwrap().end_min > l.clock_min + PLANNED, "{what}: a short plan");
+    }
+
+    #[test]
+    fn after_a_mission_the_weather_goes_back_to_the_plan() {
+        let (mut missions, mut hours) = (0, Vec::new());
+        for seed in 1..=400u64 {
+            let (mut e, l) = midway(seed);
+            let mut rng = Rng::new(seed);
+            let hour = |min: i64| hour_at(min);
+            e.plan(&l, PLANNED, |m| hour(l.clock_min + m));
+            let plan = whole_plan(&e, &l);
+            // Ten minutes to two hours of play on a mission, that ends with a sky of its own.
+            let sky = Kind::ALL[rng.below(Kind::ALL.len() as u64) as usize];
+            let over = l.clock_min + rng.between(300, 3_600) as i64 / 4;
+            let on = Look { busy: true, holder: Holder::Other, from: sky.hash(), to: sky.hash(), ..l };
+            for min in (l.clock_min..over).step_by(10) {
+                e.tick(&Look { clock_min: min, now_ms: l.now_ms + (min - l.clock_min) as u64 * 2_000, hour: hour(min), ..on });
+            }
+            // Play goes on: minute by minute, a change at a time.
+            let mut l = Look { now_ms: l.now_ms + (over - l.clock_min) as u64 * 2_000, busy: false, holder: Holder::Nobody, ..on };
+            let (mut back, mut last) = (None, sky);
+            for min in over..over + 1_800 {
+                (l.clock_min, l.hour) = (min, hour(min));
+                for _ in 0..4 {
+                    l.now_ms += 500;
+                    e.tick(&l);
+                    e.plan(&l, PLANNED, |m| hour(min + m));
+                    shown_by(&e, &mut l);
+                    if e.is_up() {
+                        sound(&e, &l, hour, &format!("seed {seed}, {sky:?}"));
+                        let k = e.current.unwrap();
+                        assert!(k == last || develops(last, k), "seed {seed}: {last:?} -> {k:?}");
+                        last = k;
+                    }
+                }
+                let same = e.is_up() && e.current == planned_at(&plan, min);
+                back = if same { back.or(Some(min - over)) } else { None };
+            }
+            missions += 1;
+            hours.push(back.unwrap_or(9_999));
+        }
+        hours.sort_unstable();
+        let within = |min: i64| hours.iter().filter(|&&h| h <= min).count() * 100 / missions;
+        // In-game hours: 150 weather minutes each.
+        println!("back on the plan: {}% within an hour, {}% within 4, {}% within 8", within(150), within(600), within(1_200));
+        assert!(within(600) > 90 && within(1_200) > 97, "{hours:?}");
+    }
+
+    #[test]
+    fn the_plan_stays_sound_whatever_happens() {
+        for seed in 1..=60u64 {
+            let mut rng = Rng::new(seed ^ 0xF00D);
+            let v = [Variance::Low, Variance::High, Variance::Extreme][seed as usize % 3];
+            let mut t = Tuning { variance: v, ..shipped() };
+            if seed % 4 == 0 {
+                t = t.with_fades(Fades::Even);
+            }
+            let mut e = Engine::new(t, seed, Kind::ALL.to_vec());
+            e.snap_next();
+            // The hour of day the game's clock is off by, against the weather clock's.
+            let mut off = 0;
+            let mut l = Look { hour: 12, ..look(10_000, 1_000_000, false, Holder::Nobody) };
+            for step in 0..120 {
+                let what = format!("seed {seed}, step {step}");
+                let mission = rng.chance(15);
+                match rng.below(12) {
+                    0 => off = rng.below(24) as i64, // a save from another time of day
+                    1 if e.is_up() => {
+                        let minutes = rng.between(100, 3_000) as i64;
+                        l.quiet = rng.chance(50);
+                        let hour = |min: i64| ((min / 150 + off) % 24) as u32;
+                        e.skip(&l, minutes, |m| hour(l.clock_min + m));
+                        l.clock_min += minutes;
+                    }
+                    2 => {
+                        // A restart of the game.
+                        let mut new = Engine::new(t, 77, Kind::ALL.to_vec());
+                        new.snap_next();
+                        if new.restore(e.saved(), l.clock_min) {
+                            assert_eq!(new.planned, e.planned, "{what}");
+                        }
+                        (e, l.from, l.to) = (new, hash::SUNNY, hash::SUNNY);
+                    }
+                    3 => l.quiet = true,
+                    _ => l.quiet = false,
+                }
+                let hour = |min: i64| ((min / 150 + off) % 24) as u32;
+                if mission {
+                    let sky = Kind::ALL[rng.below(Kind::ALL.len() as u64) as usize].hash();
+                    (l.from, l.to) = (sky, sky);
+                }
+                for _ in 0..rng.between(1, 200) {
+                    l.now_ms += 1_000;
+                    l.clock_min += (l.now_ms % 2_000 == 0) as i64;
+                    l.hour = hour(l.clock_min);
+                    l.busy = mission;
+                    l.holder = if mission { Holder::Other } else if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+                    e.tick(&l);
+                    if mission || l.quiet {
+                        continue;
+                    }
+                    e.plan(&l, PLANNED, |m| hour(l.clock_min + m));
+                    shown_by(&e, &mut l);
+                    if e.is_up() {
+                        sound(&e, &l, hour, &what);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_plan_carries_on_after_a_restart_but_not_with_other_settings() {
+        for seed in 1..=20 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let mut same = Engine::new(e.tuning, 1, Kind::ALL.to_vec());
+            assert!(same.restore(e.saved(), l.clock_min));
+            assert_eq!((&same.planned, same.current, same.current_end_min), (&e.planned, e.current, e.current_end_min));
+            let mut other = Engine::new(Tuning { fair_share: 30, ..e.tuning }, 1, Kind::ALL.to_vec());
+            assert!(other.restore(e.saved(), l.clock_min));
+            assert_eq!((other.planned.len(), other.current), (0, e.current));
         }
     }
 

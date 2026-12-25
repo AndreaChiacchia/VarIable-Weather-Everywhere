@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind};
+use crate::clock::WeatherClock;
 use crate::config::Config;
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
@@ -17,6 +18,8 @@ use crate::{dlog, log, os};
 /// The story-mission controller script: loaded while a story mission runs (VIper's finding).
 const MISSION_CONTROLLER: u32 = 0xB63F_E7D7;
 const MISSION_CHECK_MS: u64 = 500;
+/// While the scripts move the game's clock: was that a mission starting?
+const MISSION_CHECK_SOON_MS: u64 = 100;
 const DATA_CHECK_MS: u64 = 1_000;
 /// How often the rain fix looks at the weather type table (a load makes it again).
 const RAIN_CHECK_MS: u64 = 2_000;
@@ -26,6 +29,8 @@ const SEASON_CHECK_MS: u64 = 10_000;
 const MAX_TICK_GAP_MS: u64 = 2_000;
 /// How often the weather is written to the state file (and at every change).
 const STATE_SAVE_MS: u64 = 15_000;
+/// The weather is planned this much further than the phone's app asks (in-game hours).
+const PLAN_MORE_HOURS: f32 = 1.0;
 /// How often the schedule is written again when nothing in it is new (its times are).
 const SCHEDULE_MS: u64 = 15_000;
 /// The game's own transition runs this much longer than the mod's blend, so the hold lands while
@@ -100,9 +105,13 @@ pub struct Runtime {
     /// The engine's count of blends something else broke off, as last logged.
     blends_broken_logged: u32,
     last_clock_min: Option<i64>,
-    /// The weather clock: weather ms of play (carried over restarts in the state file).
-    weather_ms: u64,
+    /// The weather clock.
+    clock: WeatherClock,
+    /// Play time (ms) since the game started, and the game timer it was last counted at.
+    play_ms: u64,
     last_timer: Option<u64>,
+    /// The minute of the weather clock the weather was last planned at.
+    last_plan: Option<i64>,
     state_path: Option<PathBuf>,
     /// The saved weather, until the engine starts and carries on from it.
     pending: Option<brain::Saved>,
@@ -196,8 +205,10 @@ impl Runtime {
             rain_problem_logged: false,
             blends_broken_logged: 0,
             last_clock_min: None,
-            weather_ms: 0,
+            clock: WeatherClock::default(),
+            play_ms: 0,
             last_timer: None,
+            last_plan: None,
             state_path: None,
             pending: None,
             last_state_save: 0,
@@ -216,7 +227,7 @@ impl Runtime {
     pub fn load_state(&mut self, path: PathBuf) {
         match std::fs::read_to_string(&path).ok().map(|t| state::parse(&t)) {
             Some(Some(s)) => {
-                self.weather_ms = s.weather_ms;
+                self.clock.ms = s.weather_ms;
                 self.pending = Some(s.saved);
                 self.pace = s.pace;
                 log!("weather state found: carrying on where the weather was");
@@ -236,7 +247,7 @@ impl Runtime {
     fn save_state(&mut self, now: u64) {
         self.last_state_save = now.max(1);
         let (Some(path), Some(w)) = (self.state_path.as_ref(), self.weather.as_ref()) else { return };
-        let text = state::to_text(&State { weather_ms: self.weather_ms, saved: w.saved(), pace: self.pace });
+        let text = state::to_text(&State { weather_ms: self.clock.ms, saved: w.saved(), pace: self.pace });
         if !write_whole(path, &text) {
             dlog!("the weather state could not be written to {}", path.display());
         }
@@ -302,18 +313,13 @@ impl Runtime {
         if m >= 60 { format!("{}h{:02}", m / 60, m % 60) } else { format!("{m} min") }
     }
 
-    /// The weather clock: play time, counted from the game timer while the game runs and
-    /// `counting` (in the world: not the menus or a loading screen; a pause adds nothing either),
-    /// carried over restarts. Never goes back.
-    fn weather_clock(&mut self, now_ms: u64, counting: bool) -> i64 {
-        if let Some(prev) = self.last_timer {
-            let d = now_ms.wrapping_sub(prev);
-            if counting && d > 0 && d <= MAX_TICK_GAP_MS {
-                self.weather_ms += d * self.speed();
-            }
-        }
-        self.last_timer = Some(now_ms);
-        (self.weather_ms / 60_000) as i64
+    /// Real ms of play since the last tick, by the game timer: none while not `counting` (the menus,
+    /// a loading or dark screen) or paused.
+    fn played(&mut self, now_ms: u64, counting: bool) -> u64 {
+        let since = self.last_timer.replace(now_ms).map_or(0, |prev| now_ms.wrapping_sub(prev));
+        let played = if counting && since <= MAX_TICK_GAP_MS { since } else { 0 };
+        self.play_ms += played;
+        played
     }
 
     /// What this build allows (before the game's data is loaded). `false`: nothing to do.
@@ -464,7 +470,7 @@ impl Runtime {
             .with_sun(self.cfg.light_share, self.cfg.sunny_breaks)
             .with_fades(self.cfg.fades);
             let mut engine = brain::Engine::new(tuning, self.seed, available);
-            let clock_min = (self.weather_ms / 60_000) as i64;
+            let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 if engine.restore(saved, clock_min) {
                     let spell = engine.spell.unwrap();
@@ -526,7 +532,7 @@ impl Runtime {
 
     /// The game's clock (in-game minutes) as the weather goes by it, and what moved it, once that
     /// is known: until then a move by the scripts is left out.
-    fn watch_clock(&mut self, now: u64) -> (i64, Option<Moved>) {
+    fn watch_clock(&mut self, now: u64, quiet: bool) -> (i64, Option<Moved>) {
         let mut noted = skip::noted();
         let mut game_min = self.game_clock();
         if let Some(more) = skip::noted() {
@@ -542,15 +548,16 @@ impl Runtime {
             // SAFETY: no arguments.
             loading = unsafe { self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) }.unwrap_or(false);
         }
-        let moved = self.skips.tick(noted, now, self.in_mission, loading);
+        let moved = self.skips.tick(noted, now, self.in_mission, loading, quiet);
         (game_min - self.skips.ahead(), moved)
     }
 
     /// The scripts have moved the game's clock, now at `game_min`. If the player skipped the time
-    /// (slept), the weather and its clock go along, to where the forecast had them for this hour.
-    /// Whether they did.
+    /// (slept), the weather and its clock go along, to where the forecast had them for this hour:
+    /// at once if the screen was dark until now. Whether they did.
     fn clock_moved(&mut self, moved: Moved, look: &mut Look, game_min: i64) -> bool {
-        let running = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Running && w.spell.is_some());
+        // (Not before the mod's weather is up: starting the game sets the clock too.)
+        let running = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Running && w.is_up());
         let stays = match moved {
             Moved::Skipped(_) if self.tour.is_some() => return false,
             Moved::Skipped(_) if !running => "the mod doesn't have the weather",
@@ -571,9 +578,10 @@ impl Runtime {
         let (was, pace) = (game_min - m, self.pace);
         let minutes = pace.minutes_ahead(m as f32 / 60.0, was, minute_ms);
         let before = w.current;
-        let act = w.skip(look, minutes, minute_ms, |m| pace.hour_after(was, m, minute_ms));
+        let dark = self.last_look.is_some_and(|(l, _)| l.quiet);
+        let act = w.skip(&Look { quiet: dark, ..*look }, minutes, |m| pace.hour_after(was, m, minute_ms));
         let after = w.current;
-        self.weather_ms += minutes as u64 * 60_000;
+        self.clock.skip(minutes);
         look.clock_min += minutes;
         self.coming = None;
         let name = |k: Option<Kind>| k.map_or("-", Kind::name);
@@ -584,15 +592,29 @@ impl Runtime {
         true
     }
 
-    /// Times the game's clock, for the forecast and for time skipped.
-    fn time_the_clock(&mut self, game_min: i64, counting: bool) {
-        if self.last_look.is_none_or(|(_, was)| was != game_min) {
+    /// The weather clock goes on with the game's (`game_min`), which is timed for it. `counting`:
+    /// play time counts now, `played` ms of it since the last tick.
+    fn run_the_clocks(&mut self, game_min: i64, played: u64, counting: bool) {
+        if self.pace.wants_base() {
             // SAFETY: no arguments.
             if let Some(base) = unsafe { self.n.u32(id::GET_MILLISECONDS_PER_GAME_MINUTE, &[]) } {
                 self.pace.set_base(base);
             }
         }
-        self.pace.watch(game_min, self.weather_ms / self.speed(), counting);
+        if self.weather.is_some() {
+            self.clock.tick(game_min, played, &self.pace, self.speed(), self.mission_busy);
+        }
+        self.pace.watch(game_min, self.play_ms, counting);
+    }
+
+    /// Plans the weather on, to beyond what the phone's app can ask for.
+    fn plan(&mut self, look: &Look, game_min: i64) {
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let minutes = pace.minutes_ahead(MOST_HOURS + PLAN_MORE_HOURS, game_min, minute_ms);
+        if let Some(w) = self.weather.as_mut() {
+            w.plan(look, minutes, |m| pace.hour_after(game_min, m, minute_ms));
+        }
+        self.last_plan = Some(look.clock_min);
     }
 
     fn weather_state(&mut self) -> (u32, u32, f32) {
@@ -616,7 +638,8 @@ impl Runtime {
     }
 
     fn check_mission(&mut self, now: u64) {
-        if now.wrapping_sub(self.last_mission_check) < MISSION_CHECK_MS && self.last_mission_check != 0 {
+        let every = if self.skips.moving() { MISSION_CHECK_SOON_MS } else { MISSION_CHECK_MS };
+        if now.wrapping_sub(self.last_mission_check) < every && self.last_mission_check != 0 {
             return;
         }
         self.last_mission_check = now.max(1);
@@ -1104,7 +1127,7 @@ impl Runtime {
         self.rain_fix(now);
         let quiet = self.quiet();
         let (from, to, blend) = self.weather_state();
-        let (game_min, moved) = self.watch_clock(now);
+        let (game_min, moved) = self.watch_clock(now, quiet);
         if let Some(last) = self.last_clock_min {
             if game_min < last - brain::CLOCK_BACK_MIN && self.weather.is_some() {
                 log!("the game's clock went back {} (a save or checkpoint loaded?): the weather carries on", hours(last - game_min));
@@ -1112,8 +1135,9 @@ impl Runtime {
         }
         self.last_clock_min = Some(game_min);
         let counting = self.data_ready && !quiet;
-        let clock_min = self.weather_clock(now, counting);
-        self.time_the_clock(game_min, counting && !self.skips.moving());
+        let played = self.played(now, counting);
+        self.run_the_clocks(game_min, played, counting && !self.skips.moving());
+        let clock_min = self.clock.min();
         let hour = hour_of(game_min) as u32;
         let mut look = Look { now_ms: now, clock_min, busy: self.mission_busy, quiet, from, to, blend, holder, hour };
         let skipped = moved.is_some_and(|moved| self.clock_moved(moved, &mut look, game_min));
@@ -1194,6 +1218,10 @@ impl Runtime {
             Act::Step { t, .. } => t == 0.0,
             _ => true,
         };
+        // (A dark screen may hide a clock that is not the save's yet.)
+        if !quiet && (changed || self.last_plan != Some(clock_min)) {
+            self.plan(&look, game_min);
+        }
         self.apply(act);
         self.log_spell(&look);
         if changed || now.wrapping_sub(self.last_state_save) >= STATE_SAVE_MS {
