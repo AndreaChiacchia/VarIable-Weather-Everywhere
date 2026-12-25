@@ -1099,6 +1099,8 @@ pub const FORCED_BLEND_MS: u64 = 15_000;
 
 /// After a mission, this long (real ms) before the engine takes the weather again.
 pub const SETTLE_MS: u64 = 20_000;
+/// After time was skipped in plain sight, the weather of then blends in over this long (real ms).
+pub const SKIP_BLEND_MS: u64 = 15_000;
 /// A clock this far behind the last look: a save was loaded (or the clock was set back).
 pub const CLOCK_BACK_MIN: i64 = 30;
 
@@ -1319,6 +1321,37 @@ impl Engine {
             });
             each(l.clock_min + m, self.showing(now_ms));
         }
+    }
+
+    /// Time was skipped (the player slept): the weather goes on by `minutes` of its clock, just as
+    /// [`Engine::ahead`] tells it with the same arguments. The one it comes to is there at once
+    /// while the screen is dark, else blended to quickly. For an engine that is running; the weather
+    /// clock has to go on by as much before the next tick.
+    pub fn skip(&mut self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Act {
+        let (held, blend) = (self.held, self.blend);
+        // The dark screen is the skip's own: no spell starts partway through for it.
+        self.snap = false;
+        self.play_on(l, minutes, minute_ms, hour_after, |_, _| {});
+        // A change left running is timed on a game timer that never got there: it is done.
+        if let Some(b) = self.blend.take() {
+            self.held = Some(b.to);
+        }
+        let Some(k) = self.held else { return Act::Nothing };
+        if blend.is_none() && held == Some(k) {
+            return Act::Nothing;
+        }
+        if l.quiet {
+            return Act::Hold(k);
+        }
+        // From what the game still shows and holds.
+        self.held = held;
+        if blend.is_some_and(|b| b.to == k) {
+            self.blend = blend;
+            return Act::Nothing;
+        }
+        let from = l.shown();
+        self.blend = Some(Blend { from, to: k, start_ms: l.now_ms, len_ms: SKIP_BLEND_MS, seen: false });
+        Act::Step { from, to: k, t: 0.0, len_ms: SKIP_BLEND_MS }
     }
 
     /// Whether the engine holds a weather (one blending in from the cycle is not held yet: then
@@ -1744,9 +1777,12 @@ pub fn season_name(season: u32, cycle: u32) -> &'static str {
     }
 }
 
-/// In-game minutes from the game's date and clock (31-day months: enough to count forward).
+/// In-game minutes from the game's date (its months count from 0) and clock.
 pub fn clock_minutes(year: u32, month: u32, day: u32, hour: u32, minute: u32) -> i64 {
-    ((year as i64 * 12 + month as i64) * 31 + day as i64) * 1440 + hour as i64 * 60 + minute as i64
+    // Days in the calendar, with the year taken from March on: a leap day then comes last.
+    let (y, m) = if month < 2 { (year as i64 - 1, month as i64 + 10) } else { (year as i64, month as i64 - 2) };
+    let days = y * 365 + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (153 * m + 2) / 5 + day as i64;
+    days * 1440 + hour as i64 * 60 + minute as i64
 }
 
 #[cfg(test)]
@@ -2991,27 +3027,32 @@ mod tests {
         n
     }
 
+    /// An engine somewhere in its play, now and then in the middle of a change, and a look then.
+    fn midway(seed: u64) -> (Engine, Look) {
+        let v = [Variance::High, Variance::Extreme, Variance::Low][seed as usize % 3];
+        let t = Tuning { variance: v, spell_min: (300, 2_700), ..shipped() };
+        let mut e = Engine::new(t, seed, Kind::ALL.to_vec());
+        e.snap_next();
+        let start = 1_000_000 + seed as i64 * 977;
+        let mut l = Look { hour: hour_at(start), ..look(50_000, start, false, Holder::Nobody) };
+        e.tick(&l);
+        let into = (seed as i64 * 131) % 900;
+        play_finely(&mut e, &l, into, 400);
+        l = Look { now_ms: l.now_ms + (into as u64 * 2_000 + 400) / 400 * 400, clock_min: start + into, ..l };
+        (l.from, l.to) = match (e.blend, e.held) {
+            (Some(b), _) => (b.from, b.to.hash()),
+            (None, k) => (k.unwrap().hash(), k.unwrap().hash()),
+        };
+        l.hour = hour_at(l.clock_min);
+        l.holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+        (e, l)
+    }
+
     #[test]
     fn the_weathers_told_ahead_are_the_ones_that_come() {
         let mut changes = 0;
         for seed in 1..=40 {
-            let v = [Variance::High, Variance::Extreme, Variance::Low][seed as usize % 3];
-            let t = Tuning { variance: v, spell_min: (300, 2_700), ..shipped() };
-            let mut e = Engine::new(t, seed, Kind::ALL.to_vec());
-            e.snap_next();
-            let start = 1_000_000 + seed as i64 * 977;
-            let mut l = Look { hour: hour_at(start), ..look(50_000, start, false, Holder::Nobody) };
-            e.tick(&l);
-            // From somewhere in the play: now and then in the middle of a change.
-            let into = (seed as i64 * 131) % 900;
-            play_finely(&mut e, &l, into, 400);
-            l = Look { now_ms: l.now_ms + (into as u64 * 2_000 + 400) / 400 * 400, clock_min: start + into, ..l };
-            (l.from, l.to) = match (e.blend, e.held) {
-                (Some(b), _) => (b.from, b.to.hash()),
-                (None, k) => (k.unwrap().hash(), k.unwrap().hash()),
-            };
-            l.hour = hour_at(l.clock_min);
-            l.holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+            let (e, l) = midway(seed);
             changes += told_right(&e, &l, 3_600, &format!("seed {seed}"));
         }
         assert!(changes > 200, "only {changes} weathers");
@@ -3071,5 +3112,92 @@ mod tests {
         let l = look(0, 1_000, false, Holder::Nobody);
         e.tick(&l);
         assert_eq!(e.ahead(&l, 3_600, 2_000, |_| 3), [Coming { from_min: 1_000, weather: Some(hash::HURRICANE) }]);
+    }
+
+    #[test]
+    fn after_a_sleep_comes_the_weather_the_forecast_had() {
+        let (mut others, mut fades, mut astray) = (0, 0, 0);
+        for seed in 1..=300 {
+            let (e, l) = midway(seed);
+            fades += e.blend.is_some() as u32;
+            let hour = |m| hour_at(l.clock_min + m);
+            // Asleep for 4 to 12 in-game hours, in the dark or in plain sight.
+            let minutes = 600 + (seed as i64 * 37) % 1_200;
+            let told = e.ahead(&l, 3_600, 2_000, hour);
+            for quiet in [true, false] {
+                let mut slept = e.clone();
+                let act = slept.skip(&Look { quiet, ..l }, minutes, 2_000, hour);
+                let after = slept.blend.map_or(slept.held, |b| Some(b.to)).unwrap();
+                // What the forecast had for then, or the weather it was just changing to.
+                let then = told.iter().position(|c| c.from_min > l.clock_min + minutes).unwrap_or(told.len());
+                let near = [told.get(then - 1), told.get(then).filter(|c| c.from_min - l.clock_min - minutes <= 60)];
+                assert!(near.iter().flatten().any(|c| c.weather == Some(after.hash())), "seed {seed}: {after:?} {near:?}");
+                let up = e.held.filter(|_| e.blend.is_none());
+                match act {
+                    Act::Nothing => assert!(up == Some(after) || (!quiet && slept.blend == e.blend)),
+                    Act::Hold(k) => assert!(quiet && k == after && slept.blend.is_none()),
+                    Act::Step { from, to, t, len_ms } => {
+                        assert!(!quiet && up != Some(after));
+                        assert_eq!((from, to, t, len_ms), (l.shown(), after, 0.0, SKIP_BLEND_MS));
+                    }
+                    Act::Release => panic!("let go of the weather"),
+                }
+                others += (act != Act::Nothing) as u32;
+                // Awake: what the forecast had for later still comes.
+                let now = Look { clock_min: l.clock_min + minutes, now_ms: l.now_ms + 30, holder: Holder::Us, ..l };
+                let now = match slept.blend {
+                    Some(b) => Look { from: b.from, to: b.to.hash(), ..now },
+                    None => Look { from: after.hash(), to: after.hash(), ..now },
+                };
+                let on = slept.ahead(&now, 3_600 - minutes, 2_000, |m| hour(minutes + m));
+                let right = told
+                    .iter()
+                    .filter(|c| c.from_min > now.clock_min + 60)
+                    .all(|c| on.iter().any(|o| o.weather == c.weather && (o.from_min - c.from_min).abs() <= 60));
+                astray += !right as u32;
+            }
+        }
+        // Not one waking up within seconds of a draw: that one can fall on the other side of an hour.
+        assert!(astray <= 6, "{astray} of 600");
+        assert!(others > 300 && fades > 20, "{others} {fades}");
+    }
+
+    #[test]
+    fn the_weather_slept_through_carries_on_without_a_hitch() {
+        for seed in 1..=100 {
+            let (mut e, l) = midway(seed);
+            let spells = e.spells;
+            e.skip(&Look { quiet: true, ..l }, 900, 2_000, |m| hour_at(l.clock_min + m));
+            let (k, broken) = (e.held.unwrap(), e.blends_broken);
+            // Still dark for a while, then awake: the same weather, held, with no spell of its own.
+            for i in 1..=100 {
+                let l = Look {
+                    now_ms: l.now_ms + i * 30,
+                    clock_min: l.clock_min + 900,
+                    hour: hour_at(l.clock_min + 900),
+                    quiet: i < 50,
+                    from: k.hash(),
+                    to: k.hash(),
+                    ..l
+                };
+                let due = l.clock_min >= e.current_end_min;
+                assert!(e.tick(&l) == Act::Nothing || due, "seed {seed}");
+                if due {
+                    break;
+                }
+            }
+            assert!(e.spells - spells <= 4 && e.blends_broken == broken);
+        }
+    }
+
+    #[test]
+    fn the_games_date_counts_real_days() {
+        let day = |y, m, d| clock_minutes(y, m, d, 0, 0) / 1_440;
+        assert_eq!(clock_minutes(2026, 3, 30, 22, 15) + 9 * 60, clock_minutes(2026, 4, 1, 7, 15));
+        assert_eq!(day(2027, 0, 1) - day(2026, 11, 31), 1);
+        assert_eq!(day(2026, 2, 1) - day(2026, 1, 28), 1);
+        assert_eq!(day(2028, 2, 1) - day(2028, 1, 28), 2);
+        assert_eq!(day(2027, 5, 15) - day(2026, 5, 15), 365);
+        assert_eq!(clock_minutes(2026, 5, 15, 13, 5).rem_euclid(1_440), 13 * 60 + 5);
     }
 }

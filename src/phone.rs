@@ -139,7 +139,8 @@ impl Pace {
     }
 }
 
-fn hour_of(game_min: i64) -> usize {
+/// The hour of day of an in-game minute.
+pub fn hour_of(game_min: i64) -> usize {
     game_min.div_euclid(60).rem_euclid(24) as usize
 }
 

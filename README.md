@@ -68,8 +68,11 @@ fair spell is the same in every chapter. Missions keep their own weather.
   over, the mod fades back to its own, whatever the spell. That includes a weather you hold with a
   menu.
 * **The phone knows.** Under PengVIn the phone's Weather app forecasts the mod's weather: the next
-  five hours and tomorrow (`phone_forecast`). A mission can still change what comes, and so can
-  sleeping or anything else that skips time: the game's clock jumps, the weather doesn't.
+  five hours and tomorrow (`phone_forecast`). A mission can still change what comes.
+* **The weather doesn't wait while you sleep.** Under PengVIn it moves on with the clock, so you
+  sleep through the rain and wake up in the weather the forecast had for that hour (`sleep`). The
+  same goes for anything else that skips time in free roam. Loading a save, or a mission that sets
+  the clock, leaves the weather as it is.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
@@ -159,6 +162,7 @@ folder. The development keys show a short message instead of a beep.
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `rain_fix` | `1` | Rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
+| `sleep` | `1` | The weather moves on while you sleep, or skip time some other way (PengVIn 0.3.1 or newer). `0`: it waits, as it was when you went to bed. |
 | `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm`. |
 | `dev` | `0` | Development mode (below). |
 
@@ -226,8 +230,8 @@ Spells are timed on the mod's own clock: play time from the game timer, counted 
 (not in menus, on loading screens or while paused) and saved with the spell and weather to
 `VarIableWeather.state`. The game's own date and clock aren't used for timing, because they jump
 whenever a save, a checkpoint or a mission sets them, and run at different speeds through the
-day. Only the hour of day is read, to weigh the weather by time of day and to know when the fog
-has burnt off. The season still counts wherever the mod has let go of the weather, so with
+day. Time slept is added to the mod's clock (below). The hour of day is read, to weigh the weather by
+time of day and to know when the fog has burnt off. The season still counts wherever the mod has let go of the weather, so with
 `SET_SEASON_AND_CYCLE` (the command the game's own season script uses) the mod puts the game on the
 season of the chapter the save has reached (from the game's story flags, read with the read-only
 `IS_STORY_FLAG_SET`), as that script would. It does so only while nothing holds the weather: when the
@@ -250,6 +254,15 @@ what the real one will. In-game hours become minutes of play at the speed the ga
 at, hour by hour (kept in `VarIableWeather.state`): the game tells only a base speed, and the clock
 has been seen running slower than that. Until an hour has been timed it goes by the nearest one that has. If the
 command can't be watched, the log says so and the app keeps the game's forecast.
+
+Sleeping makes the game's clock jump, and so do loaded saves and missions. They are told apart by who
+moves the clock: scripts do it with a few commands (`SET_CLOCK_TIME`, `ADD_TO_CLOCK_TIME` and others),
+and a load, as far as the decompiled scripts show, without them. The mod watches those calls too and
+adds up how far each one moved the clock. Once it has rested for half a second, and there was no
+mission and no loading screen, that time was skipped: the weather engine plays it through as the
+forecast does, and comes out in the same weather. On a dark screen that weather is there at once,
+else it fades in over 15 seconds. A move back, or of less than five minutes or more than two days,
+doesn't count. The log has a line for each.
 
 Every call into the game is wrapped in structured exception handling (`src/guard.c`), or under
 PengVIn made through its guarded calls. A command

@@ -5,13 +5,15 @@
 //! The tables below are the part of PengVIn's mod ABI v1 this mod uses. The ABI only ever grows at
 //! the end; what is skipped is kept as reserved space.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::panic::catch_unwind;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
 use crate::phone::Question;
-use crate::{NAME, VERSION, game, hook, log, runtime};
+use crate::{NAME, VERSION, game, hook, log, runtime, skip};
 
 const ABI_VERSION: u32 = 1;
 
@@ -85,13 +87,17 @@ pub struct HostApi {
     mod_dir: Utf8,
 }
 
+type BeforeCall = unsafe extern "C" fn(user: usize, hash: u64, args: *const u64, argc: u32, results: *mut u64) -> bool;
+type AfterCall = unsafe extern "C" fn(user: usize, hash: u64, args: *const u64, argc: u32, results: *const u64);
+
 /// A watch on the scripts' calls of one command (ABI v1.6).
 #[repr(C)]
 struct NativeWatchDesc {
     size: u32,
     hash: u64,
-    pre: Option<unsafe extern "C" fn(usize, u64, *const u64, u32, *mut u64) -> bool>,
-    post: Option<unsafe extern "C" fn(usize, u64, *const u64, u32, *const u64)>,
+    /// `true` would keep the call from the game.
+    pre: Option<BeforeCall>,
+    post: Option<AfterCall>,
     user: usize,
 }
 
@@ -184,24 +190,63 @@ unsafe extern "C" fn forecast_asked(_user: usize, _hash: u64, args: *const u64, 
     }
 }
 
-/// Has the phone's Weather app forecast the mod's weather. Whether it will.
-fn watch_forecast(h: &HostApi) -> bool {
+thread_local! {
+    /// The game's clock (in-game minutes) as a script's command found it.
+    static CLOCK_BEFORE: Cell<Option<i64>> = const { Cell::new(None) };
+}
+
+/// Whether every command that moves the clock is watched. One alone would tell half of a move.
+static CLOCK_WATCHED: AtomicBool = AtomicBool::new(false);
+
+/// The game's clock (in-game minutes), from inside a script's call.
+fn clock_now() -> Option<i64> {
+    let h = host()?;
+    game::clock(|id| {
+        let mut out = [0u64; 4];
+        // SAFETY: on a script's thread; no arguments, and the slots are ours.
+        unsafe { (h.natives.invoke)(id, std::ptr::null(), 0, out.as_mut_ptr(), out.len()) }.then_some(out[0] as u32)
+    })
+}
+
+unsafe extern "C" fn before_clock_moves(_user: usize, _hash: u64, _args: *const u64, _argc: u32, _results: *mut u64) -> bool {
+    if CLOCK_WATCHED.load(Ordering::Relaxed) && !hook::stopped() {
+        CLOCK_BEFORE.set(clock_now());
+    }
+    false
+}
+
+unsafe extern "C" fn clock_moved(_user: usize, _hash: u64, _args: *const u64, _argc: u32, _results: *const u64) {
+    if let Some(before) = CLOCK_BEFORE.take() {
+        if let Some(now) = clock_now() {
+            skip::note(now - before);
+        }
+    }
+}
+
+/// Watches the scripts' calls of command `hash`. Whether the host does it.
+fn watch(h: &HostApi, hash: u64, pre: Option<BeforeCall>, post: Option<AfterCall>) -> bool {
     if (h.size as usize) < NATIVE_WATCH + size_of::<NativeWatchApi>() {
         return false;
     }
     let Some(table) = HOST.get().map(|p| p.0) else { return false };
     // SAFETY: the host's table reaches this far, as its size says.
     let api = unsafe { table.cast::<u8>().add(NATIVE_WATCH).cast::<NativeWatchApi>().read() };
-    let desc = NativeWatchDesc {
-        size: size_of::<NativeWatchDesc>() as u32,
-        hash: game::id::GET_WEATHER_FORECAST,
-        pre: None,
-        post: Some(forecast_asked),
-        user: 0,
-    };
-    // SAFETY: the host copies the request; the callback lives as long as the library, which is
+    let desc = NativeWatchDesc { size: size_of::<NativeWatchDesc>() as u32, hash, pre, post, user: 0 };
+    // SAFETY: the host copies the request; the callbacks live as long as the library, which is
     // never unloaded.
     unsafe { (api.watch)(api.ctx, &desc) != 0 }
+}
+
+/// Has the phone's Weather app forecast the mod's weather. Whether it will.
+fn watch_forecast(h: &HostApi) -> bool {
+    watch(h, game::id::GET_WEATHER_FORECAST, None, Some(forecast_asked))
+}
+
+/// Has the weather go along when the player sleeps. Whether it will.
+fn watch_clock(h: &HostApi) -> bool {
+    let all = game::id::MOVE_THE_CLOCK.iter().all(|&c| watch(h, c, Some(before_clock_moves), Some(clock_moved)));
+    CLOCK_WATCHED.store(all, Ordering::Relaxed);
+    all
 }
 
 fn load(h: &HostApi) -> bool {
@@ -214,6 +259,9 @@ fn load(h: &HostApi) -> bool {
     if let Some(cfg) = crate::settings(&dir) {
         if cfg.phone_forecast && !watch_forecast(h) {
             log!("the phone's Weather app keeps the game's own forecast: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
+        }
+        if cfg.sleep && !watch_clock(h) {
+            log!("the weather waits while you sleep: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
         *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(cfg);
     }

@@ -23,6 +23,8 @@ pub struct Config {
     pub rain_fix: bool,
     /// The phone's Weather app forecasts the mod's weather (PengVIn).
     pub phone_forecast: bool,
+    /// Time skipped by sleeping goes by for the mod's weather too (PengVIn).
+    pub sleep: bool,
     /// One weather all the time instead of spells.
     pub force: Option<Kind>,
     /// Development: fast clock, hotkeys, a detailed log.
@@ -55,6 +57,7 @@ impl Default for Config {
             hurricanes: true,
             rain_fix: true,
             phone_forecast: true,
+            sleep: true,
             force: None,
             dev: false,
             dev_fast: true,
@@ -134,6 +137,11 @@ rain_fix = 1
 ; 1 = the phone's Weather app forecasts the mod's weather: its next hours and tomorrow. Under
 ; PengVIn only. 0 = the game's own forecast, which knows nothing of the mod.
 phone_forecast = 1
+
+; 1 = the weather moves on while you sleep: you wake up in the weather that was coming for that
+; hour. The same for anything else that skips time outside a mission. Under PengVIn only.
+; 0 = the weather waits for you, as it was when you went to bed.
+sleep = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
 ; Thunderstorm, Rain...). It is there as soon as you load in.
@@ -237,6 +245,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
             "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
+            "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
             "force" => {
                 if v.eq_ignore_ascii_case("none") || v.is_empty() || v == "0" {
                     c.force = None;

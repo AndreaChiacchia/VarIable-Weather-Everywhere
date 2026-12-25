@@ -307,6 +307,14 @@ pub mod id {
     pub const GET_CLOCK_DAY_OF_MONTH: u64 = 0x3ABB_7F5A_20D0_2869;
     pub const GET_CLOCK_MONTH: u64 = 0x8615_4E53_D2BB_1703;
     pub const GET_CLOCK_YEAR: u64 = 0x73B5_B745_1EC9_235D;
+    /// The commands that set or move the game's clock (see `skip`). Watched, never called.
+    pub const MOVE_THE_CLOCK: [u64; 5] = [
+        0x04D2_1127_C5AD_3A60, // SET_CLOCK_TIME
+        0xA9D6_BE1D_FD52_CF6D, // SET_CLOCK_DATE
+        0x88FE_2CC9_5483_DAE3, // ADD_TO_CLOCK_TIME
+        0x1772_F4E2_FE7B_8AF5, // ADVANCE_CLOCK_TIME_TO
+        0xB8D9_2EFD_5703_A770, // _SET_CLOCK_TIME_FROM_DAY_FRACTION
+    ];
     pub const GET_CURR_WEATHER_STATE: u64 = 0xCBD0_EB0D_F539_864D;
     pub const SET_CURR_WEATHER_STATE: u64 = 0x5E21_92A2_05C1_C357;
     pub const SET_WEATHER_TYPE: u64 = 0x01F6_A4A5_A6E8_B0E5;
@@ -360,6 +368,13 @@ pub mod id {
         (GET_WEATHER_TYPE_TEMPERATURE, "GET_WEATHER_TYPE_TEMPERATURE"),
         (GET_WEATHER_NAME, "GET_WEATHER_NAME"),
     ];
+}
+
+/// The game's clock in in-game minutes, asked through `ask` (a command without arguments).
+pub fn clock(mut ask: impl FnMut(u64) -> Option<u32>) -> Option<i64> {
+    let (y, mo, d) = (ask(id::GET_CLOCK_YEAR)?, ask(id::GET_CLOCK_MONTH)?, ask(id::GET_CLOCK_DAY_OF_MONTH)?);
+    let (h, mi) = (ask(id::GET_CLOCK_HOURS)?.min(23), ask(id::GET_CLOCK_MINUTES)?.min(59));
+    Some(crate::brain::clock_minutes(y, mo, d, h, mi))
 }
 
 /// One argument slot.
