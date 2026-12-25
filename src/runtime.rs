@@ -37,6 +37,7 @@ const SCHEDULE_MS: u64 = 15_000;
 /// Development tour: the rain and storm types, each blended to and held for a while, with the rain
 /// that reaches the camera measured.
 const TOUR: &[&str] = &[
+    "drizzle", "shower", "rain", "thunderstorm",
     "am_mixed_heavy", "am_drizzle", "am_shower_clear_sp", "am_shower_mixed_sp", "am_shower", "am_rain", "am_heavyrain",
     "am_thunder", "am_thunder_lightning", "am_thunder_storm", "am_tropical_storm", "am_hurricane", "am_rain_su",
     "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au", "am_tropical_storm_au",
@@ -539,9 +540,13 @@ impl Runtime {
     }
 
     /// The rainy ones of `weathers` whose precipitation preset brings no rain, by the game's own
-    /// table: a long rainy spell goes without them. None with the rain fix, which makes them rain.
+    /// table: a long rainy spell goes without them. So it does without one that can't be read, where
+    /// another version of its kind is known to rain. None with the rain fix, which makes them rain.
     fn dry_rain(&self, weathers: impl Iterator<Item = Weather>) -> Vec<Weather> {
-        let Some((table, _)) = self.eng.type_table().filter(|_| !self.cfg.rain_fix) else { return Vec::new() };
+        if self.cfg.rain_fix {
+            return Vec::new();
+        }
+        let table = self.eng.type_table().map_or(0, |(table, _)| table);
         let falls = |w: &Weather| self.index.get(w).and_then(|&i| rain::falls(&GameMem, table, i as usize));
         let (mut dry, mut wet, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
         for w in weathers.filter(|w| w.kind.is_wet()) {
@@ -553,6 +558,13 @@ impl Runtime {
         }
         let names = |list: &[Weather]| if list.is_empty() { "none".into() } else { list.iter().map(|w| w.name()).collect::<Vec<_>>().join(", ") };
         log!("rainy weathers whose preset rains: {}; dry: {}; can't be read: {}", names(&wet), names(&dry), names(&unknown));
+        let unsure = |k: &Kind| !wet.iter().any(|w| w.kind == *k);
+        let long_rain = [Kind::Drizzle, Kind::Shower, Kind::Rain];
+        if long_rain.iter().any(unsure) {
+            let list: Vec<&str> = long_rain.iter().filter(|k| unsure(k)).map(|k| k.name()).collect();
+            log!("no version known to rain: {}; a long rainy spell may bring only the clouds with it", list.join(", "));
+        }
+        dry.extend(unknown.into_iter().filter(|w| wet.iter().any(|r| r.kind == w.kind)));
         dry
     }
 

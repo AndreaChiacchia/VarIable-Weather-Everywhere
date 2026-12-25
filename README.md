@@ -102,7 +102,9 @@ The game's weather drifts across the map: after a change, the new clouds and rai
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
 to arrive. Without the rain fix, a tour of the rain and storm types (development mode, `tour = 1`)
 found that only the tropical storm and the hurricane put real rain on the player: rain, heavy
-rain and thunder brought clouds and nothing else.
+rain and thunder brought clouds and nothing else. That tour had only the game's `am_` types. By the
+game's own type table the general drizzle, shower, rain and thunderstorm do rain, and a long rainy
+spell keeps to versions like those. They haven't been measured in the game yet; the tour has them now.
 
 Over 30,000 simulated hours of play at `variance = high` (`cargo run --release --example simulate
 -- high 30000`), the time comes out as: clear 13%, sunny 13%, clouds 9.5%, overcast 8%, high
@@ -192,7 +194,7 @@ fade back to its own.
 | `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 4 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `seasonal` | `1` | The weathers also come in the game's spring, summer and autumn versions, at random and in any chapter. `0`: the general versions only. |
-| `rain_fix` | `0` | `1`: rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. `0`: the presets are left alone, and a tropical storm and a hurricane may be the only weathers with real rain. |
+| `rain_fix` | `0` | `1`: rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. `0`: the presets are left alone, and only some of the rain weathers rain; the log lists which ones should. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
 | `sleep` | `1` | The weather moves on while you sleep, or skip time some other way (PengVIn 0.3.1 or newer). `0`: it waits, as it was when you went to bed. |
 | `schedule` | `1` | Keep `VarIableWeather.schedule.txt` up to date as you play ([below](#the-schedule)). `0`: no such file. |
@@ -251,7 +253,7 @@ Set `dev = 1` to see it working straight away:
 * With `tour = 1`, it first runs a tour of the game's rain and storm types (`am_rain`,
   `am_thunder_storm`, `am_tropical_storm`...): each is held 45 s while the log measures the rain
   that reaches the camera (the weather engine's rain value LarpCity measured in #5574). Stay
-  outside in free roam for its 17 minutes.
+  outside in free roam for its 21 minutes.
 * The log records every spell and change, the rain at the camera, the game's weather whenever it changes, and a status
   line every 30 seconds.
 
