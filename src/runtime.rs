@@ -4,14 +4,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind, Weather};
+use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, PartOf, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
 use crate::config::Config;
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
-use crate::schedule::{NEAR_MIN, Next, Schedule, Whose};
+use crate::schedule::{NEAR_MIN, Next, Schedule, Seen, Whose};
 use crate::skip::{self, Moved, Skips};
 use crate::state::{self, State};
 use crate::{dlog, log, os};
@@ -118,6 +118,7 @@ pub struct Runtime {
     rain_problem_logged: bool,
     /// The engine's count of blends something else broke off, as last logged.
     blends_broken_logged: u32,
+    mixes_broken_logged: u32,
     last_clock_min: Option<i64>,
     /// The weather clock.
     clock: WeatherClock,
@@ -225,6 +226,7 @@ impl Runtime {
             last_rain_check: 0,
             rain_problem_logged: false,
             blends_broken_logged: 0,
+            mixes_broken_logged: 0,
             last_clock_min: None,
             clock: WeatherClock::default(),
             play_ms: 0,
@@ -283,7 +285,9 @@ impl Runtime {
         match self.weather.as_ref() {
             _ if self.mission_busy => Whose::Mission,
             // (Halfway through the change to the mod's first one, the sky is still the one before.)
-            Some(w) if w.held.is_some() || w.blend.is_some_and(|b| b.to.hash == shown) => Whose::Mod(w.spell_kind()),
+            Some(w) if w.held.is_some() || w.blend.is_some_and(|b| b.to.hash == shown || b.with.is_some_and(|x| x.0.hash == shown)) => {
+                Whose::Mod(w.spell_kind())
+            }
             _ => Whose::Game,
         }
     }
@@ -293,7 +297,15 @@ impl Runtime {
     fn keep_schedule(&mut self, moved: bool, skipped: bool) {
         let Some((look, game_min)) = self.last_look.filter(|_| self.weather.is_some()) else { return };
         let Some(mut schedule) = self.schedule.take() else { return };
-        schedule.see(game_min, skipped, (!moved && !look.quiet).then(|| (look.shown(), self.whose(look.shown()))));
+        let seen = |weather: u32| {
+            let whose = self.whose(weather);
+            let part_of = match (whose, self.weather.as_ref()) {
+                (Whose::Mod(_), Some(w)) => w.part_of(weather, look.now_ms),
+                _ => PartOf::Unknown,
+            };
+            Seen { weather, part_of, whose }
+        };
+        schedule.see(game_min, skipped, (!moved && !look.quiet).then(|| seen(look.shown())));
         if let Some(m) = self.weather.as_ref().and_then(|w| w.mixing).filter(|_| !moved && !look.quiet) {
             schedule.mixed(look.sky(), [m.main.hash, m.with.hash]);
         }
@@ -945,9 +957,9 @@ impl Runtime {
     }
 
     /// Keeps the mix of `main` and `with` up, with this share of `with`, after the change to it or (if
-    /// there was none) at once.
-    fn keep_mix(&mut self, main: Weather, with: Weather, share: f32) {
-        if self.kept.as_ref().is_none_or(|k| (k.main, k.with) != (main.hash, with.hash)) {
+    /// there was none) at once. `began`: from now on.
+    fn keep_mix(&mut self, main: Weather, with: Weather, share: f32, began: bool) {
+        if began || self.kept.as_ref().is_none_or(|k| (k.main, k.with) != (main.hash, with.hash)) {
             self.end_mix();
             let went = self.fade.take().filter(|f| f.is_to(main.hash, Some(with.hash))).map(|mut f| f.summary(self.weather_state()));
             if went.is_none() {
@@ -1185,9 +1197,9 @@ impl Runtime {
                     log!("weather: {} -> {name} (fading over {:.0} s{first})", brain::hash_name(from), len_ms as f32 / 1000.0);
                 }
             }
-            Act::Mix { main, with, share, .. } => {
+            Act::Mix { main, with, share, began } => {
                 if self.index.contains_key(&main) && self.index.contains_key(&with) {
-                    self.keep_mix(main, with, share);
+                    self.keep_mix(main, with, share, began);
                 }
             }
             Act::Hold(k) => {
@@ -1406,9 +1418,14 @@ impl Runtime {
             self.fade_broken = true;
             log!("weather: something else changed the weather while ours blended in (a mission, a menu or a script?)");
         }
+        if w.mixes_broken != self.mixes_broken_logged {
+            self.mixes_broken_logged = w.mixes_broken;
+            self.fade_broken = true;
+            log!("weather: something else changed the weather while a mix of ours was up (a mission, a menu, a script or a load?)");
+        }
         if w.mixes_given_up && !self.mixes_given_up_logged {
             self.mixes_given_up_logged = true;
-            log!("weather: the game doesn't hold mixes of two weathers (or something keeps breaking them off): only single ones until the game is restarted. mixes = 0 turns them off for good");
+            log!("weather: the game doesn't keep the sky between two weathers as given (or something keeps breaking mixes off): only single weathers, and no slow fades, until the game is restarted. mixes = 0 and fades = even turn them off for good");
         }
         let idle = w.idle;
         if self.last_idle != Some(idle) {

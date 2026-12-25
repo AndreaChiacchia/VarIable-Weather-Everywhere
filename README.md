@@ -18,7 +18,7 @@ This mod fixes that, without making you play further into the story. The weather
 | **Fair** | about 23% (`fair_share`) | Settled: long stretches of sunny, clear or high pressure skies, with scattered clouds, a few clouds, some haze or an early morning mist passing through | High pressure → scattered clouds → sunny |
 | **Light** | about 18% (`light_share`) | On the move: sunny, clear, scattered clouds, clouds, sometimes a light overcast, a little haze or mist | Sunny → clouds → sunny |
 | **Changeable** | about 34% | Anything from sunny breaks (`sunny_breaks`) to thunderstorms, with mixed skies and showers under an open sky | Sunny → clouds → overcast → sunny → clouds → showers |
-| **Storm system** | about 17% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; no sun | Overcast → rain → thunderstorm → rain |
+| **Storm system** | about 17% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; no sun, but for a very rare mix with it | Overcast → rain → thunderstorm → rain |
 | **Long spell** (rare) | about 8% (`long_spells`) | One of three, for half an in-game day to two: *rainy* (drizzle, showers and rain, with short overcast breaks), *grey* (overcast, clouds and mist) or *sunny* (sunny, clear and high pressure skies, with a few clouds); no storms | Drizzle → rain → shower → overcast → rain |
 
 All of it is the mod's: the game's own weather for the chapter no longer plays in free roam, so a
@@ -29,7 +29,7 @@ fair spell is the same in every chapter. Missions keep their own weather.
 * **Now and then the weather settles in.** About once in 10 in-game days a long spell comes: rainy
   (almost half of them), grey or sunny. It lasts half an in-game day to a day, one in seven up to two, so
   it can rain for a day or two on end. The weather still changes every few minutes, but only among that
-  spell's few. There is no thunder and no storm in one, never two in a row, and a rainy one doesn't
+  spell's few (one in a mix may be from outside them, mostly a close one). There is no thunder and no storm in one, never two in a row, and a rainy one doesn't
   come next to a storm system. The phone shows it coming, and sleep takes you through it.
   (`long_spells`: `off`, `rare` or `sometimes`, one in about 4 days.)
 * **Mixes of two.** About one weather in three is two at once: clouds 60% and overcast 40%, say. Who
@@ -72,8 +72,9 @@ fair spell is the same in every chapter. Missions keep their own weather.
   next to the DLL, remembers it). When you load in, the weather is there straight away instead
   of building up from clear skies. The very first time, it starts partway through a spell, so
   you may load straight into a storm.
-* **No two fades alike.** Every change takes its own time, whatever the two weathers are: mostly 1
-  to 2 minutes, now and then only half a minute, and about one in six a slow one of 4 to 10. A fade takes
+* **No two fades alike.** Every change takes its own time, whatever the two weathers are: about
+  half take 1 to 2 minutes, a quarter less, down to half a minute, and one in six or seven is a slow one
+  of 4 to 10. A fade takes
   half of the time the new weather lasts at most, a slow one two thirds, but never under half a minute
   (`fades = even`: always 45 to 90 seconds). The
   mod moves the sky along a little every frame, the way the game's own weather changes go, so that
@@ -199,7 +200,7 @@ fade back to its own.
 | `spell_minutes_min` / `spell_minutes_max` | `10` / `90` | How long a spell lasts, in real minutes of play. |
 | `long_spells` | `rare` | Rainy, grey or sunny weather that settles in for half an in-game day to two: `off`, `rare` (one in about 10 in-game days) or `sometimes` (one in about 4). |
 | `variance` | `high` | How restless the weather is: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
-| `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 10 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
+| `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 10 minutes, about half of them 1 to 2) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `seasonal` | `1` | The weathers also come in the game's spring, summer and autumn versions, at random and in any chapter. `0`: the general versions only. |
@@ -307,9 +308,10 @@ Weather changes go through the game's own commands, each of which takes the game
   of the two, and one into a mix by one of its two, all at an even speed. While a mix is up, the
   first of its two is held under it (`SET_WEATHER_TYPE`, hold but not now), which leaves the sky as it
   is: by that hold the mod tells whether a mission takes the weather or clears it.
-* A game that doesn't keep a mix where the mod puts it for ten seconds, or that has broken off three in
-  a row outside missions, gets no more of them until it is started again: the mod fades to single
-  weathers and the log says so. The log also has the shares each mix went through.
+* A game that doesn't keep a mix or a change where the mod puts it for ten seconds, or that breaks off
+  three mixes in a row (a weather held by a mission or a menu doesn't count), gets no more mixes and no
+  slow fades until it is started again: the mod fades to single weathers and the log says so. The log
+  also has the shares each mix went through.
 * A change left alone would be finished by the game in a minute, and then the game goes its own way.
   So it waits, re-sent as it is, while the screen is dark, and is ended at once if a mission takes
   the weather or the mod is switched off.

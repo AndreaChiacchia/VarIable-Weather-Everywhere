@@ -8,7 +8,7 @@
 
 use std::fmt::Write;
 
-use crate::brain::{Kind, SpellKind, Weather, hash_name, mix_name};
+use crate::brain::{Kind, PartOf, SpellKind, Weather, hash_name, mix_name};
 use crate::fade::{Sky as State, share_of};
 use crate::skip::LEAST_MIN;
 
@@ -34,6 +34,15 @@ pub enum Whose {
     Game,
 }
 
+/// What the sky mostly shows at a tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub weather: u32,
+    /// In a mix of the mod's it is the stronger one.
+    pub part_of: PartOf,
+    pub whose: Whose,
+}
+
 /// A jump of the game's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Jump {
@@ -50,6 +59,7 @@ struct Sky {
     to: i64,
     /// The stronger one of a mix.
     weather: u32,
+    part_of: PartOf,
     whose: Whose,
     /// In a mix of the mod's: the other weather, and the least and most percent there was of this one.
     mix: Option<(u32, u8, u8)>,
@@ -208,15 +218,15 @@ impl Schedule {
     /// A tick: the game's clock (in-game minutes), and the weather the game shows and whose it is
     /// (`None` behind a dark screen). With `skipped`, the time since the last tick was slept through
     /// and the weather went along.
-    pub fn see(&mut self, now: i64, skipped: bool, sky: Option<(u32, Whose)>) {
+    pub fn see(&mut self, now: i64, skipped: bool, sky: Option<Seen>) {
         let was = self.now.replace(now).unwrap_or(now);
         if skipped {
             self.jumped(was, now, Jump::Skipped(now - was));
         } else if (now - was).abs() > LEAST_MIN {
             self.jumped(was, now, Jump::Set);
         }
-        if let Some((weather, whose)) = sky.filter(|&(h, _)| h != 0) {
-            self.sky(now, weather, whose);
+        if let Some(seen) = sky.filter(|s| s.weather != 0) {
+            self.sky(now, seen);
         }
         self.check(now);
     }
@@ -241,14 +251,28 @@ impl Schedule {
         }
     }
 
-    fn sky(&mut self, now: i64, weather: u32, whose: Whose) {
+    fn sky(&mut self, now: i64, Seen { weather, part_of, whose }: Seen) {
         // What a mission left behind is still its own, until the mod takes over.
         let missions = |s: &Sky| match whose {
             Whose::Mission => s.whose == Whose::Mission,
             Whose::Mod(_) => s.whose != Whose::Mission,
             Whose::Game => true,
         };
-        let goes_on = |s: &Sky| s.weather == weather && missions(s);
+        // A mix is another weather than the stronger one of it alone. What a row of the mod's is part of
+        // may only be known once the change to it is halfway.
+        let same_sky = |s: &Sky| match (s.part_of, part_of) {
+            (_, PartOf::Unknown) => true,
+            (PartOf::Unknown, PartOf::MixWith(_)) => s.whose != Whose::Game,
+            (PartOf::Unknown, PartOf::Itself) => true,
+            (was, is) => was == is,
+        };
+        let goes_on = |s: &mut Sky| {
+            let on = s.weather == weather && missions(s) && same_sky(s);
+            if on && part_of != PartOf::Unknown {
+                s.part_of = part_of;
+            }
+            on
+        };
         let jump = self.jump.take();
         if jump.is_none() {
             if let Some(s) = self.skies.last_mut() {
@@ -264,13 +288,16 @@ impl Schedule {
         if after.is_none() {
             if let Some(s) = self.skies.pop_if(|s| s.from == s.to) {
                 (from, after) = (s.from, s.after);
-                if let Some(before) = self.skies.last_mut().filter(|s| after.is_none() && goes_on(s)) {
+                if let Some(before) = self.skies.last_mut()
+                    && after.is_none()
+                    && goes_on(before)
+                {
                     before.to = now;
                     return;
                 }
             }
         }
-        self.skies.push(Sky { from, to: now, weather, whose, mix: None, after });
+        self.skies.push(Sky { from, to: now, weather, part_of, whose, mix: None, after });
         if self.skies.len() > MOST_SKIES {
             self.skies.remove(0);
         }
@@ -435,6 +462,10 @@ fn came(skies: &[Sky], asked: i64, t: &Told, now: i64) -> Option<Came> {
 mod tests {
     use super::*;
 
+    fn seen(weather: u32, whose: Whose) -> Option<Seen> {
+        Some(Seen { weather, part_of: PartOf::Unknown, whose })
+    }
+
     const RAINY: Whose = Whose::Mod(Some(SpellKind::Mixed));
     /// 14:00 one day.
     const TWO: i64 = 800 * 1440 + 14 * 60;
@@ -442,7 +473,7 @@ mod tests {
     /// Plays from `from` up to and with `to`, minute by minute, under one weather.
     fn play(s: &mut Schedule, from: i64, to: i64, k: Kind) {
         for m in from..=to {
-            s.see(m, false, Some((k.hash(), RAINY)));
+            s.see(m, false, seen(k.hash(), RAINY));
         }
     }
 
@@ -493,7 +524,7 @@ mod tests {
         play(&mut s, TWO, TWO, Kind::Clouds);
         s.told(TWO, 1.0, Kind::Rain.hash(), 20.0, [Kind::Rain.hash(); 2]);
         for m in TWO + 1..=TWO + 60 {
-            s.see(m, false, Some((crate::brain::joaat("am_rain_su"), Whose::Game)));
+            s.see(m, false, seen(crate::brain::joaat("am_rain_su"), Whose::Game));
         }
         assert_eq!(came_of(&s), [Some(Came::Right)]);
         assert!(s.text(None, false, true).contains("The game's own: Rain (summer)"));
@@ -505,10 +536,10 @@ mod tests {
         play(&mut s, TWO, TWO + 5, Kind::Clouds);
         s.told(TWO + 5, 1.0, Kind::Rain.hash(), 20.0, [Kind::Rain.hash(); 2]);
         for m in TWO + 6..=TWO + 30 {
-            s.see(m, false, Some((Kind::Clouds.hash(), Whose::Mission)));
+            s.see(m, false, seen(Kind::Clouds.hash(), Whose::Mission));
         }
         for m in TWO + 31..=TWO + 90 {
-            s.see(m, false, Some((Kind::Clouds.hash(), Whose::Game)));
+            s.see(m, false, seen(Kind::Clouds.hash(), Whose::Game));
         }
         assert_eq!(came_of(&s), [Some(Came::Other { weather: Kind::Clouds.hash(), mission: true })]);
         // The mission's is told apart from the same weather before it, what it left behind isn't.
@@ -526,7 +557,7 @@ mod tests {
                 31..=40 => Whose::Game,
                 _ => Whose::Mod(Some(SpellKind::Fair)),
             };
-            s.see(m, false, Some((sunny, whose)));
+            s.see(m, false, seen(sunny, whose));
             if m == TWO + 100 {
                 s.told(m, 1.0, Kind::Clouds.hash(), 20.0, [Kind::Clouds.hash(); 2]);
             }
@@ -602,12 +633,12 @@ mod tests {
     #[test]
     fn a_weather_on_the_way_for_a_moment_is_left_out() {
         let mut s = Schedule::default();
-        s.see(TWO, false, Some((Kind::Sunny.hash(), Whose::Game)));
-        s.see(TWO, false, Some((Kind::Rain.hash(), RAINY)));
+        s.see(TWO, false, seen(Kind::Sunny.hash(), Whose::Game));
+        s.see(TWO, false, seen(Kind::Rain.hash(), RAINY));
         play(&mut s, TWO, TWO + 9, Kind::Rain);
-        s.see(TWO + 10, false, Some((Kind::Fog.hash(), RAINY)));
+        s.see(TWO + 10, false, seen(Kind::Fog.hash(), RAINY));
         play(&mut s, TWO + 10, TWO + 20, Kind::Rain);
-        assert_eq!(s.skies, [Sky { from: TWO, to: TWO + 20, weather: Kind::Rain.hash(), whose: RAINY, mix: None, after: None }]);
+        assert_eq!(s.skies, [Sky { from: TWO, to: TWO + 20, weather: Kind::Rain.hash(), part_of: PartOf::Unknown, whose: RAINY, mix: None, after: None }]);
     }
 
     #[test]
@@ -679,7 +710,7 @@ EARLIER: the weather the game showed, newest first
         // From 70% clouds to 40%: overcast is the stronger one from the middle on.
         for m in 0..=30 {
             let state = (two[0], two[1], 0.3 + m as f32 / 100.0);
-            s.see(TWO + m, false, Some((crate::fade::shown(state), RAINY)));
+            s.see(TWO + m, false, seen(crate::fade::shown(state), RAINY));
             s.mixed(state, two);
         }
         let mut coming = [Next { at: TWO + 60, play: "9 min".into(), weather: Kind::Rain.hash(), mix: Some((Kind::Drizzle.hash(), 38)), spell: Some(SpellKind::Mixed) }];
@@ -694,10 +725,41 @@ EARLIER: the weather the game showed, newest first
         // One that stays as it is, and a line longer than the others.
         coming[0].mix = Some((Weather::parse("Thunder and lightning (summer)").unwrap().hash, 5));
         let mut s = Schedule::default();
-        s.see(TWO, false, Some((two[1], RAINY)));
+        s.see(TWO, false, seen(two[1], RAINY));
         s.mixed((two[1], two[0], 0.4), two);
         let text = s.text(Some(&coming), false, true);
         assert!(text.contains("Changeable: Overcast 60% + Clouds 40%, until") && text.contains("+ Thunder and lightning (summer) 5% in 9 min"), "{text}");
+    }
+
+    #[test]
+    fn a_mix_and_its_stronger_weather_alone_are_two_weathers() {
+        let (clouds, overcast, mist) = (Kind::Clouds.hash(), Kind::Overcast.hash(), Kind::Misty.hash());
+        let mut s = Schedule::default();
+        let mut see = |from: i64, whose, part_of, share: Option<f32>| {
+            for m in from..from + 10 {
+                s.see(TWO + m, false, Some(Seen { weather: clouds, part_of, whose }));
+                if let (PartOf::MixWith(other), Some(share)) = (part_of, share) {
+                    s.mixed((clouds, other, share), [clouds, other]);
+                }
+            }
+        };
+        see(0, Whose::Game, PartOf::Unknown, None);
+        see(10, RAINY, PartOf::MixWith(overcast), None); // on the way to it
+        see(20, RAINY, PartOf::MixWith(overcast), Some(0.3));
+        see(30, RAINY, PartOf::Unknown, None); // on the way out
+        see(40, RAINY, PartOf::Itself, None);
+        see(50, RAINY, PartOf::MixWith(mist), Some(0.2));
+        let text = s.text(None, false, true);
+        let rows: Vec<&str> = text.split("newest first\n").nth(1).unwrap().lines().map(str::trim).collect();
+        assert_eq!(
+            rows,
+            [
+                "14:50              Changeable: Clouds 80% + Misty 20%",
+                "14:40              Changeable: Clouds",
+                "14:10              Changeable: Clouds 70% + Overcast 30%",
+                "14:00              The game's own: Clouds",
+            ]
+        );
     }
 
     #[test]

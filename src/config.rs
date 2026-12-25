@@ -146,8 +146,9 @@ long_spells = rare
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
-;   varied = each its own: mostly 1 to 2 minutes, now and then only half a minute, and about one in
-;            six a slow one, 4 to 10 minutes long (never most of the time the new weather lasts)
+;   varied = each its own: about half take 1 to 2 minutes, a quarter less (down to half a minute), and
+;            one in six or seven is a slow one of 4 to 10 minutes (at most about two thirds of the
+;            time the new weather lasts)
 ;   even   = always 45 to 90 seconds
 fades = varied
 
