@@ -54,10 +54,10 @@ fair spell is the same in every chapter. Missions keep their own weather.
 * Thundery weathers add lightning flashes, each at its own pace: now and then in plain thunder,
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
   or a hurricane. They start and stop halfway through a fade.
-* **Rain that falls.** Under larp most of the game's rain weathers bring the clouds but no rain,
-  because the precipitation presets they point at are dry. The mod gives each of them the game's
-  own rainy preset of its kind (drizzle, rain, shower, thunderstorm, hurricane), so rain weather
-  rains (`rain_fix`).
+* **Rain that falls, if you turn it on.** Most of the game's rain weathers bring the clouds but no
+  rain, because the precipitation presets they point at are dry. With `rain_fix = 1` (off by default)
+  the mod gives each of them the game's own rainy preset of its kind (drizzle, rain, shower,
+  thunderstorm, hurricane), so rain weather rains.
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather
   back so the mission plays with it, and takes over again about 20 seconds after the mission
   ends. It goes on from the sky the mission left: over a clear or cloudy one the clouds build
@@ -78,7 +78,7 @@ fair spell is the same in every chapter. Missions keep their own weather.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
-to arrive. Before the rain fix, a tour of the rain and storm types (development mode, `tour = 1`)
+to arrive. Without the rain fix, a tour of the rain and storm types (development mode, `tour = 1`)
 found that only the tropical storm and the hurricane put real rain on the player: rain, heavy
 rain and thunder brought clouds and nothing else.
 
@@ -163,7 +163,7 @@ stay when you replace the mod's folder. The development keys show a short messag
 | `variance` | `high` | How restless the weather is: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
 | `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 4 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
-| `rain_fix` | `1` | Rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. |
+| `rain_fix` | `0` | `1`: rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. `0`: the presets are left alone, and a tropical storm and a hurricane may be the only weathers with real rain. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
 | `sleep` | `1` | The weather moves on while you sleep, or skip time some other way (PengVIn 0.3.1 or newer). `0`: it waits, as it was when you went to bed. |
 | `schedule` | `1` | Keep `VarIableWeather.schedule.txt` up to date as you play ([below](#the-schedule)). `0`: no such file. |

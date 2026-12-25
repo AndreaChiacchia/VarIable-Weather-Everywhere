@@ -57,7 +57,7 @@ impl Default for Config {
             variance: Variance::High,
             fades: Fades::Varied,
             hurricanes: true,
-            rain_fix: true,
+            rain_fix: false,
             phone_forecast: true,
             sleep: true,
             schedule: true,
@@ -131,11 +131,12 @@ fades = varied
 ; 1 = a rare hurricane in storm systems.
 hurricanes = 1
 
-; 1 = rain that falls. Under larp most of the game's rain weathers bring
-; the clouds but no rain: their precipitation presets are dry. This gives each one the game's own
-; rainy preset of its kind, as VODKA's Rain Fix and the Larp Universal Rain Fix do (either can
-; stay on alongside). Story missions keep the game's presets. 0 = leave the presets alone.
-rain_fix = 1
+; 1 = rain that falls. Most of the game's rain weathers bring the clouds but no rain: their
+; precipitation presets are dry. This gives each one the game's own rainy preset of its kind, as
+; VODKA's Rain Fix and the Larp Universal Rain Fix do (either can stay on alongside). Story
+; missions keep the game's presets. 0 = leave the presets alone: then a tropical storm and a
+; hurricane may be the only weathers with real rain.
+rain_fix = 0
 
 ; 1 = the phone's Weather app forecasts the mod's weather: its next hours and tomorrow. Under
 ; PengVIn only. 0 = the game's own forecast, which knows nothing of the mod.
