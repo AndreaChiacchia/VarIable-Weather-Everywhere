@@ -15,7 +15,7 @@ below.
 
 ## What you get
 
-The weather comes in **spells** of 10 to 90 minutes of play:
+The weather comes in **spells** of 20 minutes to 3 hours of play:
 
 | Spell | Share of the time | What it is like |
 |---|---|---|
@@ -28,7 +28,7 @@ The weather comes in **spells** of 10 to 90 minutes of play:
 * **No two are the same.** Each next weather is drawn, not taken from a list. The time of day counts:
   mist towards dawn, haze at midday, thunderstorms in the afternoon.
 * **It builds up and clears.** Clouds come before rain, and rain eases off before the sun is back.
-* **Slow, smooth changes.** The whole sky fades, over 75 seconds to 12 minutes.
+* **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes.
 * **Mixes.** About one weather in three is two at once, such as 60% clouds and 40% overcast, and the
   shares wander while it lasts.
 * **Spring, summer and autumn versions** of the weathers, at random in any chapter.
@@ -76,10 +76,10 @@ restart the game.
 | `fair_share` | `25` | Percent of the time in fair spells, leaving out the long spells. For more storms, lower this and `light_share`. |
 | `light_share` | `20` | Percent of the time in light spells, leaving out the long spells. `0`: none. |
 | `sunny_breaks` | `normal` | Sun in changeable spells: `off`, `few`, `normal` or `many`. |
-| `spell_minutes_min`, `spell_minutes_max` | `10`, `90` | How long a spell lasts, in real minutes of play. |
+| `spell_minutes_min`, `spell_minutes_max` | `20`, `180` | How long a spell lasts, in real minutes of play. (`10` and `90`, from a settings file up to 1.0.0, count as these.) |
 | `long_spells` | `rare` | `off`, `rare` (one in about 10 in-game days) or `sometimes` (one in about 4). |
-| `variance` | `high` | How restless the weather is: `low` (each lasts 6 to 16 minutes, few storm systems), `medium` (5 to 14), `high` (4 to 12, storm systems often) or `extreme` (3 to 8, storm systems half the time). |
-| `fades` | `varied` | How long a change takes: `varied` (75 seconds to 12 minutes, about three quarters of them 1 to 3) or `even` (always 45 to 90 seconds). |
+| `variance` | `high` | How restless the weather is: `low` (each lasts 12 to 32 minutes, few storm systems), `medium` (10 to 28), `high` (8 to 24, storm systems often) or `extreme` (6 to 16, storm systems half the time). |
+| `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, about three quarters of them up to 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `seasonal` | `1` | The spring, summer and autumn versions too. `0`: the general ones only. |

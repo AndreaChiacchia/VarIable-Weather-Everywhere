@@ -2,6 +2,10 @@
 
 ## Not released yet
 
+- Everything takes twice as long: the changes (2.5 to 10 minutes, the slow ones up to 24), the weathers and
+  the spells. Clouds have the time to come in, and the sky is settled as much of the time as before, with
+  the same odds. `spell_minutes_min` and `spell_minutes_max` are 20 and 180 now. A settings file that
+  still has 10 and 90 counts as those (#15).
 - The log tells how the game itself spreads the clouds of a new weather, and its own weather schedule. It is
   only read (#15).
 - The guide and the settings file say how clouds come in as the game does it. They don't form nearby and
