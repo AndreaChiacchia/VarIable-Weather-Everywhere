@@ -60,9 +60,9 @@ This mod fixes that, without making you play further into the story. The weather
   first, so rain or a storm from before the mission doesn't drop straight back in. Side jobs that
   leave the weather alone keep the mod's weather. Loading screens, fades and character switches
   pause it without undoing anything.
-* **A weather left behind is let go.** If a mission or a script leaves a weather held when it is over, the mod
-  takes the weather back in its own spells, and in a fair spell it lets go of it after about a
-  minute, so the game's own weather goes on. That includes a weather you hold with a menu.
+* **A weather left behind is let go.** If a mission or a script leaves a weather held when it is
+  over, the mod takes the weather back in its own spells, and in a fair spell it lets go of it after
+  about a minute, so the game's own weather goes on. That includes a weather you hold with a menu.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
