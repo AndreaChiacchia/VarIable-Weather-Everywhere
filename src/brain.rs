@@ -1922,6 +1922,17 @@ impl Engine {
         (comes && p.weather != main).then_some(p)
     }
 
+    /// The saved length of a fade to a weather with `left_min` weather minutes; another one is drawn if
+    /// the settings have none that long or that short.
+    fn fade_now(&mut self, fade_ms: u64, left_min: u64) -> u64 {
+        let shortest = self.tuning.fade_within(self.tuning.blend_ms().0, left_min);
+        if (shortest..=self.tuning.slowest_ms()).contains(&fade_ms) {
+            self.tuning.fade_within(fade_ms, left_min)
+        } else {
+            self.tuning.fade_ms(left_min, &mut self.rng)
+        }
+    }
+
     /// Carries on from `s` (saved on the same weather clock, now at `clock_min`), with the plan as it
     /// was. It stays with other settings, or another version of the mod: those count for what is drawn
     /// after it. Only what the settings turn off, or this game lacks, doesn't come any more
@@ -1935,7 +1946,6 @@ impl Engine {
         let Some(now) = s.current.filter(|w| self.lets(spell.kind, w.kind)) else { return false };
         let now = self.version_now(now);
         let longest = LONGEST_SPELL_MIN + MIN_TAIL_MIN;
-        let (shortest, slowest) = (self.tuning.blend_ms().0, self.tuning.slowest_ms());
         let mut plan = Vec::new();
         let mut from = s.current_end_min.min(spell.end_min);
         for p in s.planned.into_iter().take(MOST_PLANNED) {
@@ -1945,7 +1955,7 @@ impl Engine {
             }
             let weather = self.version_now(p.weather);
             let partner = self.partner_now(p.partner, weather, p.spell.kind);
-            let fade_ms = self.tuning.fade_within(p.fade_ms.clamp(shortest, slowest), (p.end_min - from) as u64);
+            let fade_ms = self.fade_now(p.fade_ms, (p.end_min - from) as u64);
             plan.push(Planned { weather, partner, start_min: from, fade_ms, ..p });
             from = p.end_min;
         }
@@ -5332,6 +5342,10 @@ mod tests {
                 new.plan(&l, PLANNED + 9_000, |m| hour_at(l.clock_min + m));
                 assert_eq!(unfaded(&new.planned)[..plan.len()], plan, "seed {seed}: {other:?}");
                 assert!(new.planned.iter().all(|p| p.fade_ms <= other.slowest_ms()));
+                // Those that don't fit the new times are drawn anew, not all cut to the same.
+                let (least, most) = (other.blend_ms().0, other.slowest_ms());
+                let cut = new.planned.iter().take(plan.len()).filter(|p| p.fade_ms == least || p.fade_ms == most).count();
+                assert!(cut <= plan.len() / 2, "seed {seed}: {other:?}: {:?}", new.planned);
                 sound(&new, &l, hour_at, "with other settings");
                 before = new;
             }

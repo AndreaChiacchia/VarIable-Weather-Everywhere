@@ -82,8 +82,8 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   you turn off is gone at once: hurricanes, sunny breaks, a share of 0 or long spells. The plan stays up
   to the first weather that can't come any more, and is new from there on (if that is the weather there
   is now, a new spell starts). Without `seasonal` the planned weathers come in their general version, and
-  without `mixes` unmixed. The fades still to come are fitted to the `fades` setting. With `force`, or
-  with the mod turned off, the plan waits. To have it all drawn anew, delete `VarIableWeather.state` while
+  without `mixes` unmixed. A planned fade that the `fades` setting has no more gets another length. With
+  `force`, or with `enabled = 0`, the plan waits. To have it all drawn anew, delete `VarIableWeather.state` while
   the game is closed.
 * **The weather carries on.** Loading a save, a mission setting the time, or restarting the game
   doesn't start it over: it picks up where it was. When you load in, the weather is there straight

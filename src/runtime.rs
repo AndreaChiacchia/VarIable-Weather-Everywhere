@@ -1,6 +1,8 @@
 //! Each tick: look at the game, let the brain decide, do it.
 
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -1659,7 +1661,20 @@ pub fn forecast(q: &Question) -> Option<(u32, f32)> {
 /// it is asked again.
 #[cfg(target_os = "linux")]
 pub fn report() -> Option<Option<Report>> {
-    RT.try_lock().ok().map(|mut g| g.as_mut().filter(|_| !crate::hook::stopped()).and_then(Runtime::report))
+    if crate::hook::stopped() {
+        return Some(None);
+    }
+    look_at(&RT, |rt| rt.as_mut().and_then(Runtime::report))
+}
+
+/// `f` with what `m` holds, unless that is in use. A panic in `f` goes on once `m` is free again, so it
+/// stays usable: the weather carries on without the app, and no tick would run on a poisoned lock.
+#[cfg(target_os = "linux")]
+fn look_at<T, R>(m: &Mutex<T>, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+    let mut g = m.try_lock().ok()?;
+    let r = catch_unwind(AssertUnwindSafe(|| f(&mut g)));
+    drop(g);
+    Some(r.unwrap_or_else(|panic| resume_unwind(panic)))
 }
 
 /// One tick (from the hook, on a game script thread).
@@ -1670,5 +1685,21 @@ pub fn tick() {
     };
     if let Some(rt) = g.as_mut() {
         rt.frame();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_while_the_app_looks_leaves_the_weather_usable() {
+        let m = Mutex::new(1);
+        assert!(catch_unwind(AssertUnwindSafe(|| look_at(&m, |_| -> i32 { panic!("the app's") }))).is_err());
+        assert_eq!(look_at(&m, |n| std::mem::replace(n, 2)), Some(1));
+        let held = m.try_lock().unwrap();
+        assert_eq!(look_at(&m, |n| *n), None);
+        drop(held);
+        assert_eq!(m.try_lock().map(|n| *n).ok(), Some(2));
     }
 }

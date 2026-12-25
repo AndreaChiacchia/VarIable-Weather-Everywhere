@@ -26,7 +26,7 @@ fn main() {
     // The game's clock at its usual speed: 5 real seconds a minute.
     let day_min = per * args.get(8).and_then(|v| v.parse().ok()).filter(|m| (10..=1_440).contains(m)).unwrap_or(120);
     let mixes: u64 = args.get(9).and_then(|v| v.parse().ok()).unwrap_or(33).min(100);
-    let tuning = Tuning::new(variance, true, fair, (10 * per as u64, 90 * per as u64), false)
+    let tuning = Tuning::new(variance, true, fair, (20 * per as u64, 180 * per as u64), false)
         .with_sun(light, sunny)
         .with_long(long)
         .with_mixes(mixes)
@@ -185,12 +185,12 @@ fn main() {
     fades.sort_unstable();
     let share = |lo: u64, hi: u64| fades.iter().filter(|s| (lo..hi).contains(*s)).count() as f64 * 100.0 / fades.len().max(1) as f64;
     println!(
-        "fades: {:.1}% under 75 s, {:.0}% to 2 minutes, {:.0}% to 3, {:.0}% to 5, {:.0}% longer; {} s on average, half of them under {}, one of ten over {}, {} to {} s; the sky changes {:.0}% of the time",
-        share(0, 75),
-        share(75, 120),
-        share(120, 180),
-        share(180, 300),
-        share(300, u64::MAX),
+        "fades: {:.1}% under 2.5 minutes, {:.0}% to 4, {:.0}% to 6, {:.0}% to 10, {:.0}% longer; {} s on average, half of them under {}, one of ten over {}, {} to {} s; the sky changes {:.0}% of the time",
+        share(0, 150),
+        share(150, 240),
+        share(240, 360),
+        share(360, 600),
+        share(600, u64::MAX),
         fades.iter().sum::<u64>() / fades.len().max(1) as u64,
         fades.get(fades.len() / 2).unwrap_or(&0),
         fades.get(fades.len() * 9 / 10).unwrap_or(&0),
