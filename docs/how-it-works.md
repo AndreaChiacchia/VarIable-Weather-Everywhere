@@ -142,14 +142,15 @@ the log says so and the app keeps the game's forecast.
 
 **Weather+** is the mod's own app (`src/app/`), added with PengVIn's `phone` table while the mod loads. While
 it is open, a tick each second gathers what it tells: the plan, taken two days further on by a copy of the
-engine, the settings for the clock and the temperature, sunrise, sunset and wind from script commands, and
-the county. The county is the nearest of the scripts' areas of that kind; no command gives the words of
+engine, the settings for the language, the clock and the temperature, sunrise, sunset and wind from
+script commands, and the county. The county is the nearest of the scripts' areas of that kind; no command gives the words of
 its name, so the game's own text lookup is called for them, under its lock and after a check of its
 bytes. If anything of that fails, the app does without it: a command that faults isn't asked again, and
-without the county the app shows its own name. When Back closes the app, the mod plays the sound itself,
+without the county the app shows its own name. All else it writes is the mod's own, in English and
+Italian (`src/app/words.rs`). When Back closes the app, the mod plays the sound itself,
 from the phone's own set of sounds: the phone takes a mod's app off its screen without one, and its
-scripts don't name that sound, so the mod tries likely names (`src/app/sound.rs`). The pages are drawn on a thread of the mod's own, only when
-something on them changes, which takes about 10 ms, and handed to PengVIn as a picture. A panic in the
+scripts don't name that sound, so the mod tries likely names (`src/app/sound.rs`). The pages are drawn
+on a thread of the mod's own, only when something on them changes, which takes about 10 ms, and handed to PengVIn as a picture. A panic in the
 app takes it off the phone and leaves the weather running.
 
 ## Sleep

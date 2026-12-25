@@ -12,6 +12,7 @@ pub mod pages;
 pub mod place;
 pub mod report;
 pub mod sound;
+pub mod words;
 
 use std::sync::{Condvar, Mutex, MutexGuard};
 

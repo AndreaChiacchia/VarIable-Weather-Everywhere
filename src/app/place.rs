@@ -6,6 +6,7 @@
 
 use std::ffi::c_void;
 
+use crate::brain::Weather;
 use crate::game::{self, Natives, id};
 use crate::os;
 use crate::pengvin::host;
@@ -59,6 +60,27 @@ impl Place {
         }
         self.last.as_ref().and_then(|(_, words)| words.clone())
     }
+}
+
+/// The game's own words for the weathers in its Weather app, in its language, for the log: what the
+/// app's own could be told by.
+///
+/// # Safety
+/// On a game script thread.
+pub unsafe fn weather_words(n: &mut Natives, all: impl Iterator<Item = Weather>) -> Option<String> {
+    let (base, mut broken) = (host()?.title_base, false);
+    let mut list: Vec<(String, Vec<String>)> = Vec::new();
+    for w in all {
+        // SAFETY: as the caller vouches; (u32 weather) -> u32, a lookup.
+        let text = unsafe { n.u32(id::GET_WEATHER_WORDS, &[w.hash as u64]) }?;
+        let words = if text == 0 || broken { None } else { words_of(base, text, &mut broken) };
+        let words = words.unwrap_or_else(|| "?".into());
+        match list.iter_mut().find(|(said, _)| *said == words) {
+            Some((_, names)) => names.push(w.name()),
+            None => list.push((words, vec![w.name()])),
+        }
+    }
+    Some(list.iter().map(|(words, names)| format!("\"{words}\" {}", names.join(", "))).collect::<Vec<_>>().join("; "))
 }
 
 /// The hash of the county's text.

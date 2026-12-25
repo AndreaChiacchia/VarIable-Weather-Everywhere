@@ -1,5 +1,5 @@
 //! Draws the pages of the mod's phone app, Weather+, as pictures of the phone's screen (no game is
-//! started): `cargo run --release --example app_pages -- <folder>`
+//! started): `cargo run --release --example app_pages -- <folder> [it]`
 
 #[cfg(target_os = "linux")]
 fn main() {
@@ -16,6 +16,7 @@ mod linux {
     use VarIableWeather::app::draw::{Font, HEIGHT, WIDTH, tile};
     use VarIableWeather::app::pages::{self, Art};
     use VarIableWeather::app::report::{DAY, HOURS, Report, Sky, Span, Whose};
+    use VarIableWeather::app::words::Language;
     use VarIableWeather::app::{Card, Page, Ui};
     use VarIableWeather::brain::Kind::{self, *};
 
@@ -29,6 +30,7 @@ mod linux {
             .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, degrees: Some(t) }) })
             .collect();
         Report {
+            language: Language::kept(),
             place: Some("Vice-Dale County".into()),
             now,
             clock24: true,
@@ -44,6 +46,9 @@ mod linux {
 
     pub fn main() {
         let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("a folder for the pictures"));
+        if std::env::args().nth(2).as_deref() == Some("it") {
+            Language::Italian.keep();
+        }
         std::fs::create_dir_all(&folder).expect("make the folder");
         let evening = [
             (0, Thunderstorm, Some((Thunder, 44)), 28),

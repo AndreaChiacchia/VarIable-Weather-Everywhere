@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
 | `src/names.rs` | The two names the game has for most weathers. |
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
-| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its pages (`pages.rs`), how they are drawn (`draw.rs`), and its place on the phone (`host.rs`). |
+| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its texts (`words.rs`), its pages (`pages.rs`), how they are drawn (`draw.rs`), and its place on the phone (`host.rs`). |
 | `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
 | `src/rain.rs` | The rain fix. |
 | `src/clouds.rs` | How the game itself spreads new clouds, read for the log. |

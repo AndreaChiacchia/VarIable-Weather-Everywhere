@@ -8,6 +8,8 @@ use std::sync::Mutex;
 
 #[cfg(target_os = "linux")]
 use crate::app::report::{self, Report};
+#[cfg(target_os = "linux")]
+use crate::app::{place, words::Language};
 use crate::brain::{self, Act, Coming, Holder, Kind, Look, Mission, MissionFlag, MissionWeather, PartOf, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
 use crate::clouds::Clouds;
@@ -167,6 +169,9 @@ pub struct Runtime {
     place: crate::app::place::Place,
     #[cfg(target_os = "linux")]
     sounds: crate::app::sound::Sounds,
+    /// The log has the phone's own words for the weathers.
+    #[cfg(target_os = "linux")]
+    words_logged: bool,
     /// How fast the game's own clock runs.
     pace: Pace,
     /// Time skipped on the game's clock.
@@ -280,6 +285,8 @@ impl Runtime {
             place: Default::default(),
             #[cfg(target_os = "linux")]
             sounds: Default::default(),
+            #[cfg(target_os = "linux")]
+            words_logged: false,
             pace: Pace::default(),
             skips: Skips::default(),
             schedule: None,
@@ -544,6 +551,8 @@ impl Runtime {
         if !self.cfg.seasonal {
             seasonal.clear();
         }
+        #[cfg(target_os = "linux")]
+        self.language();
         let bare = self.without_icon(available.iter().map(|&k| Weather::from(k)).chain(seasonal.iter().copied()));
         seasonal.retain(|w| !bare.contains(w));
         let seasonal_only: Vec<Kind> = available.iter().copied().filter(|&k| bare.contains(&k.into())).collect();
@@ -970,12 +979,19 @@ impl Runtime {
             (Some(up), Some(down)) if 0.0 < up && up < down && down < 24.0 => (up, down),
             _ => (6.5, 19.5),
         };
+        let language = self.language();
+        if !std::mem::replace(&mut self.words_logged, true) {
+            // SAFETY: as above.
+            let words = unsafe { place::weather_words(&mut self.n, Kind::ALL.into_iter().map(Weather::from)) };
+            log!("{} is in {language:?}. The phone's words for the weathers: {}", crate::app::NAME, words.as_deref().unwrap_or("?"));
+        }
         // SAFETY: as above.
         let place = unsafe {
             self.sounds.look(&mut self.n);
             self.place.name(&mut self.n)
         };
         let mut report = Report {
+            language,
             place,
             now: game_min,
             clock24,
@@ -991,23 +1007,41 @@ impl Runtime {
         Some(report)
     }
 
+    /// The game's language, for the app.
+    #[cfg(target_os = "linux")]
+    fn language(&mut self) -> Language {
+        // SAFETY: on a script's thread, as its caller is; no arguments.
+        let known = unsafe { self.n.u32(id::GET_CURRENT_LANGUAGE, &[]) }.map_or(Language::default(), Language::from_hash);
+        known.keep();
+        known
+    }
+
     /// A weather for the app, with its temperature in the player's unit. `None` for one the mod
     /// doesn't know.
     #[cfg(target_os = "linux")]
     fn app_sky(&mut self, weather: u32, mix: Option<(u32, u8)>) -> Option<report::Sky> {
         let kind = Kind::of_sky(weather)?;
-        // SAFETY: on a script's thread; (u32 weather) -> u64, and (u32 weather, bool in the player's unit)
-        // -> f32: lookups.
-        let t = unsafe {
-            // A mission's weather can be one that the game has no temperature for: then the mod's own of
-            // that kind tells it.
-            let known = self.n.ask(id::GET_WEATHER_ICON, &[u32_arg(weather)]).is_none_or(|r| r[0] != 0);
-            self.n.ask(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(if known { weather } else { kind.hash() }), bool_arg(true)])
-        };
-        let degrees = t.map(|r| f32::from_bits(r[0] as u32)).filter(|t| t.is_finite()).map(|t| t as i32);
+        let degrees = self.temperature(weather, mix, true).map(|t| t as i32);
         // (Two versions of one kind are one weather here.)
         let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share))).filter(|(k, _)| *k != kind);
         Some(report::Sky { kind, mix, degrees })
+    }
+
+    /// How warm a weather is now, in the player's unit or in degrees Celsius. A mix is as far between its
+    /// two as the phone's home screen has it.
+    fn temperature(&mut self, weather: u32, mix: Option<(u32, u8)>, players_unit: bool) -> Option<f32> {
+        // SAFETY: on a script's thread; (u32 weather) -> u64, and (u32 weather, bool in the player's unit)
+        // -> f32: lookups.
+        let mut of = |weather: u32| unsafe {
+            // A mission's weather can be one that the game has no temperature for: then the mod's own of
+            // that kind tells it.
+            let known = self.n.ask(id::GET_WEATHER_ICON, &[u32_arg(weather)]).is_none_or(|r| r[0] != 0);
+            let asked = if known { weather } else { Kind::of_sky(weather).map_or(weather, Kind::hash) };
+            self.n.u32(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(asked), bool_arg(players_unit)]).map(f32::from_bits)
+        };
+        let t = of(weather)?;
+        let other = mix.and_then(|(k, share)| Some((of(k)?, share as f32 / 100.0)));
+        Some(other.map_or(t, |(o, share)| t + (o - t) * share)).filter(|t| t.is_finite())
     }
 
     /// The game's own answers to the first of the app's calls, for the log, beside what such a weather has
@@ -1034,15 +1068,12 @@ impl Runtime {
         let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
         let after = |hours: f32| look.clock_min + pace.minutes_ahead(hours, game_min, minute_ms);
         let list = self.look_ahead()?;
-        let then = |at: i64| list.iter().rev().find(|c| c.from_min <= at)?.weather;
+        let then = |at: i64| list.iter().rev().find(|c| c.from_min <= at);
         let at = after(q.hours);
-        let weather = then(at)?;
+        let (weather, mix) = then(at).and_then(|c| Some((c.weather?, c.mix)))?;
         let near = NEAR_MIN as f32 / 60.0;
-        let around = [q.hours - near, q.hours + near].map(|h| then(after(h)).unwrap_or(weather));
-        // SAFETY: in a script's call of a command, on its thread; (u32 weather, bool in the player's
-        // unit) -> f32, a lookup.
-        let t = unsafe { self.n.u32(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(weather), bool_arg(q.players_unit)]) }?;
-        let t = f32::from_bits(t);
+        let around = [q.hours - near, q.hours + near].map(|h| then(after(h)).and_then(|c| c.weather).unwrap_or(weather));
+        let t = self.temperature(weather, mix, q.players_unit)?;
         if !self.forecast_logged {
             self.forecast_logged = true;
             log!("the phone's Weather app asked for its forecast: it gets the mod's weather");
@@ -1053,9 +1084,6 @@ impl Runtime {
             self.real(at - look.clock_min),
             brain::hash_name(weather)
         );
-        if !t.is_finite() {
-            return None;
-        }
         if let Some(s) = self.schedule.as_mut() {
             s.told(game_min, q.hours, weather, t, around);
         }

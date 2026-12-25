@@ -104,7 +104,8 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
 
 ## Weather+
 
-The mod's own app is on the phone beside the game's Weather app, with PengVIn 0.3.2 or newer. The game's
+The mod's own app is on the phone beside the game's Weather app, with PengVIn 0.3.2 or newer. It is in
+Italian when the game is, else in English. The game's
 app knows one weather at a time and six moments ahead; this one shows the plan itself.
 
 ![Now, Rain, Next 24 hours, Tomorrow and a hurricane warning](weather-plus.jpg)

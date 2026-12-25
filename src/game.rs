@@ -355,6 +355,8 @@ pub mod id {
     /// `() -> bool`: the player's settings.
     pub const SHOULD_USE_24_HOUR_CLOCK: u64 = 0xCBA0_BB22_FE88_30DF;
     pub const SHOULD_USE_METRIC_TEMPERATURE: u64 = 0x8A45_54B0_00B5_50CD;
+    /// `() -> u32`: the hash of the game's language, "en" or "it".
+    pub const GET_CURRENT_LANGUAGE: u64 = 0x397C_A033_246E_825A;
     /// `() -> f32`: hours of the day.
     pub const GET_SUNRISE_TIME: u64 = 0x60C3_ABAF_41CD_75E1;
     pub const GET_SUNSET_TIME: u64 = 0xCEA3_CA9C_BC0E_6009;
@@ -380,7 +382,7 @@ pub mod id {
     /// `(i32 sound)`.
     pub const SOUND_CLEANUP: u64 = 0x0640_0395_7193_92FD;
 
-    pub const ALL: [(u64, &str); 40] = [
+    pub const ALL: [(u64, &str); 41] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -409,6 +411,7 @@ pub mod id {
         (GET_WEATHER_WORDS, "GET_WEATHER_WORDS"),
         (SHOULD_USE_24_HOUR_CLOCK, "SHOULD_USE_24_HOUR_CLOCK"),
         (SHOULD_USE_METRIC_TEMPERATURE, "SHOULD_USE_METRIC_TEMPERATURE"),
+        (GET_CURRENT_LANGUAGE, "GET_CURRENT_LANGUAGE"),
         (GET_SUNRISE_TIME, "GET_SUNRISE_TIME"),
         (GET_SUNSET_TIME, "GET_SUNSET_TIME"),
         (GET_WIND_SPEED, "GET_WIND_SPEED"),

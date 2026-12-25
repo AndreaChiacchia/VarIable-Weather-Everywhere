@@ -2,6 +2,7 @@
 //! rain stops. No game and no drawing here, so it is tested.
 
 use super::draw::Icon;
+use super::words::{Day, Language, capital};
 use crate::brain::Kind;
 
 /// How far ahead the app looks, in in-game hours: to the end of tomorrow, whatever the hour is.
@@ -46,6 +47,8 @@ pub enum Whose {
 /// All that the app shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
+    /// What it is told in: the game's.
+    pub language: Language,
     /// The county the player is in, if the game tells.
     pub place: Option<String>,
     /// The in-game minute it is.
@@ -93,43 +96,6 @@ fn rain_of(k: Kind) -> f32 {
     }
 }
 
-/// So much of a weather, in words: "a little haze", "some clouds".
-fn some(k: Kind, share: u8) -> String {
-    let noun = noun(k);
-    let much = match share {
-        20.. => "some",
-        _ if noun.ends_with('s') => "a few",
-        _ => "a little",
-    };
-    format!("{much} {noun}")
-}
-
-/// A weather as part of a sentence: "some drizzle".
-fn noun(k: Kind) -> &'static str {
-    match k {
-        Kind::Sunny => "sun",
-        Kind::Clear => "clear sky",
-        Kind::HighPressure => "high pressure",
-        Kind::Misty => "mist",
-        Kind::Fog => "fog",
-        Kind::Haze => "haze",
-        Kind::ScatteredClouds | Kind::Clouds => "clouds",
-        Kind::MixedSky => "mixed sky",
-        Kind::LightOvercast => "light overcast",
-        Kind::Overcast => "overcast",
-        Kind::MixedHeavy => "heavy clouds",
-        Kind::DarkOvercast => "dark overcast",
-        Kind::Drizzle => "drizzle",
-        Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower => "showers",
-        Kind::Rain => "rain",
-        Kind::HeavyRain => "heavy rain",
-        Kind::Thunder => "thunder",
-        Kind::ThunderLightning => "lightning",
-        Kind::Thunderstorm | Kind::TropicalStorm => "storms",
-        Kind::Hurricane => "hurricane",
-    }
-}
-
 impl Sky {
     /// As it is by night: a sunny sky is a clear one then.
     fn by_night(self) -> Sky {
@@ -153,21 +119,35 @@ impl Sky {
     }
 
     /// "Clouds, some drizzle": the weather in a few words.
-    pub fn words(&self) -> String {
-        let Some((other, share)) = self.mix else { return self.kind.name().into() };
-        format!("{}, {}", self.kind.name(), some(other, share))
+    pub fn words(&self, l: Language) -> String {
+        let Some((other, share)) = self.mix else { return l.name(self.kind).into() };
+        format!("{}, {}", l.name(self.kind), l.some(other, share))
+    }
+
+    /// The same in fewer: "Clouds, drizzle".
+    pub fn short_words(&self, l: Language) -> String {
+        let Some((other, _)) = self.mix else { return l.name(self.kind).into() };
+        format!("{}, {}", l.name(self.kind), l.noun(other))
     }
 
     /// The other weather of a mix alone: "Some drizzle".
-    pub fn other_words(&self) -> Option<String> {
-        self.mix.map(|(other, share)| capital(&some(other, share)))
+    pub fn other_words(&self, l: Language) -> Option<String> {
+        self.mix.map(|(other, share)| capital(&l.some(other, share)))
     }
 
     /// "Thunderstorm 56%, thunder 44%".
-    pub fn shares(&self) -> String {
+    pub fn shares(&self, l: Language) -> String {
         match self.mix {
-            Some((other, share)) => format!("{} {}%, {} {share}%", self.kind.name(), 100 - share, other.name().to_lowercase()),
-            None => self.kind.name().into(),
+            Some((other, share)) => format!("{} {}%, {} {share}%", l.name(self.kind), 100 - share, l.name(other).to_lowercase()),
+            None => l.name(self.kind).into(),
+        }
+    }
+
+    /// The same in fewer: "Storms 56%, thunder 44%".
+    pub fn short_shares(&self, l: Language) -> String {
+        match self.mix {
+            Some((other, share)) => format!("{} {}%, {} {share}%", capital(l.noun(self.kind)), 100 - share, l.noun(other)),
+            None => l.name(self.kind).into(),
         }
     }
 
@@ -196,13 +176,13 @@ impl Sky {
 
 impl Wet {
     /// How much, in a word or three.
-    pub fn words(self) -> &'static str {
+    pub fn words(self, l: Language) -> &'static str {
         match self {
-            Wet::Dry => "Dry",
-            Wet::Maybe => "A few drops",
-            Wet::Rain(r) if r < 0.48 => "Light",
-            Wet::Rain(r) if r < 0.8 => "Moderate",
-            Wet::Rain(_) => "Heavy",
+            Wet::Dry => l.say("Dry", "Asciutto"),
+            Wet::Maybe => l.say("A few drops", "Gocce"),
+            Wet::Rain(r) if r < 0.48 => l.say("Light", "Debole"),
+            Wet::Rain(r) if r < 0.8 => l.say("Moderate", "Moderata"),
+            Wet::Rain(_) => l.say("Heavy", "Forte"),
         }
     }
 }
@@ -269,16 +249,16 @@ impl Sort {
         }
     }
 
-    const fn words(self) -> &'static str {
+    const fn words(self, l: Language) -> &'static str {
         match self {
-            Sort::Sun => "sunny",
-            Sort::Clouds => "cloudy",
-            Sort::Overcast => "overcast",
-            Sort::Mist => "misty",
-            Sort::Drizzle => "drizzle",
-            Sort::Rain => "rain",
-            Sort::Storms => "storms",
-            Sort::Hurricane => "a hurricane",
+            Sort::Sun => l.say("sunny", "soleggiato"),
+            Sort::Clouds => l.say("cloudy", "nuvoloso"),
+            Sort::Overcast => l.say("overcast", "coperto"),
+            Sort::Mist => l.say("misty", "foschia"),
+            Sort::Drizzle => l.say("drizzle", "pioviggine"),
+            Sort::Rain => l.say("rain", "pioggia"),
+            Sort::Storms => l.say("storms", "temporali"),
+            Sort::Hurricane => l.say("a hurricane", "uragano"),
         }
     }
 
@@ -291,11 +271,6 @@ impl Sort {
             _ => 1,
         }
     }
-}
-
-fn capital(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or(String::new(), |first| first.to_uppercase().chain(c).collect())
 }
 
 impl Report {
@@ -368,14 +343,13 @@ impl Report {
         (self.now.div_euclid(DAY) + 1) * DAY
     }
 
-    /// A time in a sentence: "18:33", "01:11 tonight", "10:14 tomorrow".
-    pub fn when(&self, min: i64) -> String {
-        let day = match min - self.tomorrow() {
-            ..0 => "",
-            0..300 => " tonight",
-            _ => " tomorrow",
-        };
-        format!("{}{day}", self.time(min))
+    /// The day a time to come is on.
+    pub fn day(&self, min: i64) -> Day {
+        match min - self.tomorrow() {
+            ..0 => Day::Today,
+            0..300 => Day::Tonight,
+            _ => Day::Tomorrow,
+        }
     }
 
     /// The next `n` whole hours.
@@ -398,13 +372,14 @@ impl Report {
 
     /// The line under the weather now: what matters most of what comes.
     pub fn headline(&self) -> String {
+        let l = self.language;
         match (self.whose, self.rain_change()) {
-            (Whose::Mission, _) => "A mission has the weather".into(),
-            (_, Some(c)) if c.stops => format!("Rain stops at {}", self.when(c.at)),
-            (_, Some(c)) => format!("{} from {}", if c.storm { "Storms" } else { "Rain" }, self.when(c.at)),
+            (Whose::Mission, _) => l.say("A mission has the weather", "Meteo scelto dalla missione").into(),
+            (_, Some(c)) if c.stops => l.rain_stops(&self.time(c.at), self.day(c.at)),
+            (_, Some(c)) => l.rain_comes(c.storm, &self.time(c.at), self.day(c.at)),
             _ if self.spans.is_empty() => String::new(),
-            _ if self.sky.as_ref().is_some_and(Sky::rains) => "Rain for the next 24 hours".into(),
-            _ => "No rain for 24 hours".into(),
+            _ if self.sky.as_ref().is_some_and(Sky::rains) => l.say("Rain for the next 24 hours", "Pioggia per le prossime 24 ore").into(),
+            _ => l.say("No rain for 24 hours", "Niente pioggia per 24 ore").into(),
         }
     }
 
@@ -438,7 +413,8 @@ impl Report {
         sorts.sort_by_key(|(sort, long, _)| -long * sort.counts());
         sorts.truncate(2);
         sorts.sort_by_key(|(_, long, middle)| middle / long);
-        let words = sorts.iter().map(|(s, ..)| s.words()).collect::<Vec<_>>().join(", then ");
+        let l = self.language;
+        let words = sorts.iter().map(|(s, ..)| s.words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi "));
 
         let mut rain: Vec<(i64, i64)> = Vec::new();
         for (a, b, _) in within(day, day + DAY).filter(|(.., sky)| sky.rains()) {
@@ -449,24 +425,13 @@ impl Report {
         }
         let rains = match rain[..] {
             _ if words.is_empty() => String::new(),
-            [] => "Dry all day".into(),
-            [(from, to)] if from == day && to == day + DAY => "Rain all day".into(),
-            [(from, to)] if from == day => format!("Dry from {}", self.time(to)),
-            [(from, to)] if to == day + DAY => format!("Rain from {}", self.time(from)),
-            [(from, to)] => format!("Rain from {} to {}", self.time(from), self.time(to)),
-            [(from, _), ..] => format!("Rain on and off from {}", self.time(from)),
+            [] => l.say("Dry all day", "Asciutto tutto il giorno").into(),
+            [(from, to)] if from == day && to == day + DAY => l.say("Rain all day", "Pioggia tutto il giorno").into(),
+            [(from, to)] if from == day => l.dry_from(&self.time(to)),
+            [(from, to)] => l.rain_from(&self.time(from), Some(&self.time(to)).filter(|_| to < day + DAY)),
+            [(from, _), ..] => l.rain_on_and_off(&self.time(from)),
         };
         (capital(&words), rains)
-    }
-}
-
-/// Play time in words: "about 3 minutes", "about 1 h 10 min".
-pub fn play(minutes: i64) -> String {
-    match minutes {
-        ..1 => "less than a minute".into(),
-        1 => "about a minute".into(),
-        2..60 => format!("about {minutes} minutes"),
-        _ => format!("about {} h {:02} min", minutes / 60, minutes % 60),
     }
 }
 
@@ -501,6 +466,7 @@ pub mod tests {
         ];
         let spans = list.map(|(min, kind, mix, t)| Span { from: NOW + min, play: min / 10, sky: Some(sky(kind, mix, t)) });
         Report {
+            language: Language::English,
             place: Some("Vice-Dale County".into()),
             now: NOW,
             clock24: true,
@@ -535,12 +501,26 @@ pub mod tests {
     }
 
     #[test]
+    fn the_line_is_in_italian_in_an_italian_game() {
+        use Kind::*;
+        let said = |r: Report| Report { language: Language::Italian, ..r }.headline();
+        assert_eq!(said(stormy()), "Pioggia fino alle 18:33");
+        assert_eq!(said(with(&[(0, Rain), (971, Clear)])), "Pioggia fino a domani alle 10:14");
+        assert_eq!(said(with(&[(0, Rain), (428, Clear)])), "Pioggia fino a stanotte all'01:11");
+        assert_eq!(said(with(&[(0, Clear), (120, Rain)])), "Pioggia dalle 20:03");
+        assert_eq!(said(with(&[(0, Clear), (244, Clouds), (971, Drizzle)])), "Pioggia domani dalle 10:14");
+        assert_eq!(said(with(&[(0, Clear), (428, Thunder)])), "Temporali stanotte dall'01:11");
+        assert_eq!(said(with(&[(0, Clear)])), "Niente pioggia per 24 ore");
+        assert_eq!(said(Report { clock24: false, ..stormy() }), "Pioggia fino alle 6:33 PM");
+    }
+
+    #[test]
     fn rain_that_only_a_mix_has_is_a_maybe() {
         let report = stormy();
         let wet: Vec<Wet> = report.until(NOW + DAY).map(|(.., sky)| sky.wet()).collect();
         assert!(matches!(wet[0], Wet::Rain(r) if r > 0.75), "{wet:?}");
         assert_eq!(wet[1], Wet::Maybe);
-        assert_eq!((wet[2], wet[8].words()), (Wet::Dry, "Light"));
+        assert_eq!((wet[2], wet[8].words(Language::English)), (Wet::Dry, "Light"));
         assert!(report.wet_until(NOW + 60) && !with(&[(0, Kind::Clear)]).wet_until(NOW + DAY));
     }
 
@@ -639,6 +619,9 @@ pub mod tests {
         let (words, rain) = with(&[(0, Clouds), (800, Thunder), (1_000, Clouds), (1_200, Shower)]).tomorrow_words();
         assert_eq!((words.as_str(), rain.as_str()), ("Storms, then rain", "Rain on and off from 07:23"));
         assert_eq!(with(&[]).tomorrow_words(), (String::new(), String::new()));
+
+        let (words, rain) = Report { language: Language::Italian, ..stormy() }.tomorrow_words();
+        assert_eq!((words.as_str(), rain.as_str()), ("Pioviggine, poi soleggiato", "Pioggia dalle 10:14 alle 12:55"));
     }
 
     #[test]
@@ -658,15 +641,17 @@ pub mod tests {
     #[test]
     fn a_mix_reads_well() {
         use Kind::*;
-        assert_eq!(sky(Thunderstorm, Some((Thunder, 44)), 0).shares(), "Thunderstorm 56%, thunder 44%");
-        assert_eq!(sky(Clouds, Some((Haze, 15)), 0).words(), "Clouds, a little haze");
-        assert_eq!(sky(Clear, Some((ShowerMixed, 15)), 0).words(), "Clear, a few showers");
-        assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).other_words().as_deref(), Some("Some drizzle"));
+        let (en, it) = (Language::English, Language::Italian);
+        assert_eq!(sky(Thunderstorm, Some((Thunder, 44)), 0).shares(en), "Thunderstorm 56%, thunder 44%");
+        assert_eq!(sky(Thunderstorm, Some((Thunder, 44)), 0).shares(it), "Temporale 56%, tuoni 44%");
+        assert_eq!(sky(Clouds, Some((Haze, 15)), 0).words(en), "Clouds, a little haze");
+        assert_eq!(sky(Clouds, Some((Haze, 15)), 0).words(it), "Nuvoloso, lieve afa");
+        assert_eq!(sky(Clear, Some((ShowerMixed, 15)), 0).words(en), "Clear, a few showers");
+        assert_eq!(sky(Clear, Some((ShowerMixed, 15)), 0).words(it), "Sereno, rari rovesci");
+        assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).other_words(en).as_deref(), Some("Some drizzle"));
+        assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).other_words(it).as_deref(), Some("Un po' di pioviggine"));
         assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).icon(false), Icon::CloudRain);
         assert_eq!(sky(Clouds, Some((Haze, 15)), 0).icon(true), Icon::MoonCloud);
         assert_eq!(sky(Clear, Some((Clouds, 43)), 0).icon(true), Icon::MoonCloud);
-        for (minutes, words) in [(0, "less than a minute"), (3, "about 3 minutes"), (70, "about 1 h 10 min")] {
-            assert_eq!(play(minutes), words);
-        }
     }
 }

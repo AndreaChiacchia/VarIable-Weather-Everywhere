@@ -35,7 +35,8 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
   its weather a day ahead and keeps to the plan.
 * **An app of its own, Weather+**, on the phone beside the game's: what the weather is a mix of, when it
-  rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a hurricane.
+  rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a hurricane. In English
+  and Italian.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
 * **It carries on** where it was when you load a save or restart the game.
 * **Missions keep their own weather.** The mod steps aside for it, and comes back after the mission.
