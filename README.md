@@ -41,8 +41,6 @@ fair spell is the same in every chapter. Missions keep their own weather.
 * **Every version of a weather.** The game has most weathers in up to four versions: a general one and
   one each for spring, summer and autumn. The mod uses them all in every chapter: each time a weather
   comes, it is one of its versions at random. How likely each weather is stays the same (`seasonal`).
-  Only a long rainy spell is choosier without the rain fix: it takes the versions whose
-  precipitation preset rains, as far as the game's own table tells, so that its rain falls.
 * **Changes develop.** The sun goes in behind clouds, mist or an overcast, never straight into rain.
   It comes back out of clouds or a passing shower: steady rain or a storm eases off first, also
   when a fair spell follows. A shower under an open sky comes out of clouds too.
@@ -84,10 +82,10 @@ fair spell is the same in every chapter. Missions keep their own weather.
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
   or a hurricane. They start and stop halfway through a fade. In a mix with a thundery weather they come
   further apart, the smaller its share.
-* **Rain that falls, if you turn it on.** Most of the game's rain weathers bring the clouds but no
-  rain, because the precipitation presets they point at are dry. With `rain_fix = 1` (off by default)
+* **Help for a game that stays dry.** Under larp most of the game's rain weathers brought the clouds but
+  no rain: the precipitation presets they point at are dry. With `rain_fix = 1` (off by default)
   the mod gives each of them the game's own rainy preset of its kind (drizzle, rain, shower,
-  thunderstorm, hurricane), so rain weather rains.
+  thunderstorm, hurricane). Under PengVIn it rains without that.
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather
   back so the mission plays with it, and takes over again about 20 seconds after the mission
   ends. It goes on from the sky the mission left: over a clear or cloudy one the clouds build
@@ -96,7 +94,7 @@ fair spell is the same in every chapter. Missions keep their own weather.
   mod's weather. Loading screens, fades and character switches pause it without undoing anything.
 * **A weather left behind is taken back.** If a mission or a script leaves a weather held when it is
   over, the mod fades back to its own, whatever the spell. That includes a weather you hold with a
-  menu.
+  menu. Where it could still be a mission's, it waits first ([how long](#how-it-works)).
 * **The phone knows.** Under PengVIn the phone's Weather app forecasts the mod's weather: the next
   five hours and tomorrow (`phone_forecast`). Of a mix it shows the stronger one. A mission can still hold it up, or move it by setting
   the clock.
@@ -109,11 +107,11 @@ fair spell is the same in every chapter. Missions keep their own weather.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
-to arrive. Without the rain fix, a tour of the rain and storm types (development mode, `tour = 1`)
+to arrive. Without the rain fix, a tour of the rain and storm types under larp (development mode, `tour = 1`)
 found that only the tropical storm and the hurricane put real rain on the player: rain, heavy
-rain and thunder brought clouds and nothing else. That tour had only the game's `am_` types. By the
-game's own type table the general drizzle, shower, rain and thunderstorm do rain, and a long rainy
-spell keeps to versions like those. They haven't been measured in the game yet; the tour has them now.
+rain and thunder brought clouds and nothing else. Under PengVIn heavy rain (summer), a type with a dry
+preset, rained for as long as it was up. So the presets don't tell what rains, and no spell is chosen by
+them. The log tells how much rain there was at the camera under each rain weather, once it is over.
 
 Over 30,000 simulated hours of play at `variance = high` (`cargo run --release --example simulate
 -- high 30000`), the time comes out as: clear 13%, sunny 13%, clouds 9.5%, overcast 8%, high
@@ -204,7 +202,7 @@ fade back to its own.
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `seasonal` | `1` | The weathers also come in the game's spring, summer and autumn versions, at random and in any chapter. `0`: the general versions only. |
-| `rain_fix` | `0` | `1`: rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. `0`: the presets are left alone, and only some of the rain weathers rain; the log lists which ones should. |
+| `rain_fix` | `0` | `1`: rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. `0`: the presets are left alone. It can rain all the same (under PengVIn it does); the log tells how much it did. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
 | `sleep` | `1` | The weather moves on while you sleep, or skip time some other way (PengVIn 0.3.1 or newer). `0`: it waits, as it was when you went to bed. |
 | `schedule` | `1` | Keep `VarIableWeather.schedule.txt` up to date as you play ([below](#the-schedule)). `0`: no such file. |
@@ -325,7 +323,9 @@ Weather changes go through the game's own commands, each of which takes the game
   cycle.
 
 The rain fix reads the weather type table (0x38-byte records): a type names its kind at +0x30 and
-its precipitation preset at +0x28, and the preset's `f32` at +0x18 is how hard it rains. Every
+its precipitation preset at +0x28, and the preset's `f32` at +0x18 is how hard it rains. (That number
+isn't all: the game works the rain at the camera out anew each frame from other values, and takes the
+preset's only where the weather is cut to. So it can rain under a dry preset.) Every
 rainy type whose preset is dry is pointed at the preset of the base type that rains like it: rain
 and thunder at rain's, heavy rain and thunderstorms at the thunderstorm's, showers at the
 shower's, drizzle at the drizzle's, tropical storms at the hurricane's. Nothing changes unless
@@ -362,11 +362,18 @@ kinds have a general version only (light overcast, heavy mixed sky, dark overcas
 lack a season or two. The showers under an open sky exist only as seasonal types, so spring's stand in
 for a general one.
 
-Missions are recognised by the mission controller module being loaded: the game runs few script threads, and the
-controller is one of the modules a thread links (found as VIper finds it). The game's mission flag
-(`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets) counts too, once it has been seen off in the
-session and for no more than an hour on end, since only scripts clear it. The mod steps aside
-only once the mission sets its own weather (or clears the mod's), until the mission ends.
+Most weathers have two names. "drizzle" is another name for the game's type `am_drizzle`: the game takes
+both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game
+reports back into those before it compares (`src/names.rs`). The log lists the pairs.
+
+Missions are recognised by the game's mission flag (`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets), once it
+has been seen off in the session and for no more than an hour on end, since only scripts clear it. The
+mod steps aside only once the mission sets its own weather (or clears the mod's), until the mission ends.
+The mission controller module being loaded (one of the modules a script thread links, found as VIper finds
+it) only says that there may be one: the game has it loaded in free roam too. Then the mod steps aside in
+the same way, but takes the weather again once nothing has held one for a minute, or the same one has been
+held for 20 (a minute, once the flag has told a mission in this session). Where the flag can't be read, the
+module counts as a mission.
 
 The phone's Weather app shows the weather the game runs as the weather now, so that part follows the
 mod by itself. Its next hours and tomorrow come from `GET_WEATHER_FORECAST`, which reads the game's
@@ -379,7 +386,7 @@ Sleeping makes the game's clock jump, and so do loaded saves and missions. They 
 moves the clock: scripts do it with a few commands (`SET_CLOCK_TIME`, `ADD_TO_CLOCK_TIME` and others),
 and a load, as far as the decompiled scripts show, without them. The mod watches those calls too and
 adds up how far each one moved the clock. Once it has rested for half a second and the screen is light
-again (or for three seconds in plain sight), and there was no mission and no loading screen, that time
+again (or for three seconds in plain sight), and no mission flag and no loading screen, that time
 was skipped: the mod's clock goes on by as much, and the weather is the one the plan has there. On a
 dark screen that weather is there at once, else it fades in over 15 seconds. A move back, or of less
 than five minutes or more than two days, doesn't count. The log has a line for each of five minutes or
