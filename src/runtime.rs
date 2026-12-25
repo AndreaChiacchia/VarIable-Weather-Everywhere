@@ -258,13 +258,14 @@ impl Runtime {
         self.possible = can_step && can_hold && can_clear && can_check && can_clock;
         if self.possible {
             log!(
-                "weather spells: {}% fair (the game's own weather for the chapter reached), {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; variance {}{}",
+                "weather spells: {}% fair (the game's own weather for the chapter reached), {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; variance {}; fades {}{}",
                 self.cfg.fair_share,
                 self.cfg.light_share,
                 self.cfg.sunny_breaks.name(),
                 self.cfg.spell_minutes_min,
                 self.cfg.spell_minutes_max,
                 self.cfg.variance.name(),
+                self.cfg.fades.name(),
                 if self.fast() { "; DEVELOPMENT FAST CLOCK: the weather runs twice as fast" } else { "" }
             );
         } else {
@@ -361,7 +362,8 @@ impl Runtime {
                 (self.cfg.spell_minutes_min * per, self.cfg.spell_minutes_max * per),
                 self.fast(),
             )
-            .with_sun(self.cfg.light_share, self.cfg.sunny_breaks);
+            .with_sun(self.cfg.light_share, self.cfg.sunny_breaks)
+            .with_fades(self.cfg.fades);
             let mut engine = brain::Engine::new(tuning, self.seed, available);
             let clock_min = (self.weather_ms / 60_000) as i64;
             if let Some(saved) = self.pending.take() {
@@ -647,10 +649,10 @@ impl Runtime {
         true
     }
 
-    /// Lightning while the mod holds a thundery weather: now and then in plain thunder, close
+    /// Lightning while a thundery weather of the mod's is up: now and then in plain thunder, close
     /// together in a thunderstorm, a tropical storm or a hurricane.
     fn lightning(&mut self, l: &Look) {
-        let Some(k) = self.weather.as_ref().and_then(|w| w.held).filter(|k| k.is_stormy()) else {
+        let Some(k) = self.weather.as_ref().and_then(|w| w.thunder(l.now_ms)) else {
             self.next_flash = 0;
             return;
         };
@@ -968,7 +970,12 @@ impl Runtime {
             );
             self.last_idle = Some(idle);
         }
-        let changed = act != Act::Nothing;
+        // The steps of a change under way are no news: they come every tick, for minutes.
+        let changed = match act {
+            Act::Nothing => false,
+            Act::Step { t, .. } => t == 0.0,
+            _ => true,
+        };
         self.apply(act);
         self.log_spell(&look);
         if changed || now.wrapping_sub(self.last_state_save) >= STATE_SAVE_MS {

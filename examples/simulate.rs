@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use VarIableWeather::brain::{Engine, Holder, Kind, Look, SpellKind, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, hash};
+use VarIableWeather::brain::{Engine, Fades, Holder, Kind, Look, SpellKind, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, hash};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -16,7 +16,7 @@ fn main() {
     let fair: u64 = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(25).min(100);
     let light: u64 = args.get(5).and_then(|v| v.parse().ok()).unwrap_or(20).min(100 - fair);
     let sunny = args.get(6).and_then(|v| SunnyBreaks::parse(v)).unwrap_or(SunnyBreaks::Normal);
-    let tuning = Tuning::new(variance, true, fair, (10 * per as u64, 90 * per as u64), false).with_sun(light, sunny);
+    let tuning = Tuning::new(variance, true, fair, (10 * per as u64, 90 * per as u64), false).with_sun(light, sunny).with_fades(Fades::Varied);
     let mut e = Engine::new(tuning, seed, Kind::ALL.to_vec());
 
     let start = 1_000_000i64;
@@ -24,6 +24,7 @@ fn main() {
     let mut shown: Option<(String, i64)> = None;
     let mut timeline: Vec<(i64, String, i64)> = Vec::new();
     let mut by: HashMap<String, i64> = HashMap::new();
+    let mut fades: Vec<u64> = Vec::new(); // seconds
     let mut by_spell: HashMap<SpellKind, (i64, i64)> = HashMap::new(); // all of it, and the sun in it
     while min < start + days * 1440 {
         let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
@@ -39,8 +40,9 @@ fn main() {
             hour: ((min / 60) % 24) as u32,
         };
         e.tick(&l);
-        if e.blend.is_some() {
-            now += 200_000;
+        if let Some(b) = e.blend {
+            fades.push(b.len_ms / 1_000);
+            now += b.len_ms;
             e.tick(&Look { now_ms: now, ..l });
         }
         let spell = e.spell.unwrap();
@@ -100,5 +102,15 @@ fn main() {
         let sunny = if kind == SpellKind::Fair || all == 0 { String::new() } else { format!(", {:.0}% of it sunny or clear", sun as f64 * 100.0 / all as f64) };
         println!("  {:<21} {:>5.1}%{sunny}", kind.name().split(' ').take(2).collect::<Vec<_>>().join(" ").trim_end_matches(" (the"), all as f64 * 100.0 / total as f64);
     }
+    let share = |lo: u64, hi: u64| fades.iter().filter(|s| (lo..hi).contains(*s)).count() as f64 * 100.0 / fades.len().max(1) as f64;
+    println!(
+        "fades: {:.0}% under a minute, {:.0}% 1 to 2 minutes, {:.0}% longer; {} s on average, {} to {} s",
+        share(0, 60),
+        share(60, 120),
+        share(120, u64::MAX),
+        fades.iter().sum::<u64>() / fades.len().max(1) as u64,
+        fades.iter().min().unwrap_or(&0),
+        fades.iter().max().unwrap_or(&0)
+    );
     println!("raining (drizzle to hurricane, the mod's own): {:.1}%", wet as f64 * 100.0 / total as f64);
 }

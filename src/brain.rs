@@ -380,6 +380,34 @@ impl SunnyBreaks {
     }
 }
 
+/// How long the changes from one weather to the next take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fades {
+    /// Each its own length, whatever the weathers: mostly a minute or two, now and then half a
+    /// minute or several minutes, and at most half of the time the new weather lasts (though never
+    /// under half a minute).
+    Varied,
+    /// All much alike: 45 to 90 seconds.
+    Even,
+}
+
+impl Fades {
+    pub fn parse(s: &str) -> Option<Fades> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "varied" => Some(Fades::Varied),
+            "even" => Some(Fades::Even),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Fades::Varied => "varied",
+            Fades::Even => "even",
+        }
+    }
+}
+
 /// `SplitMix64`: small, seedable, good enough for weather.
 #[derive(Clone, Copy, Debug)]
 pub struct Rng(u64);
@@ -702,12 +730,14 @@ pub struct Tuning {
     pub light_share: u64,
     /// Weather minutes a spell lasts (min, max).
     pub spell_min: (u64, u64),
-    /// Real ms a change blends over (min, max).
-    pub blend_ms: (u64, u64),
+    pub fades: Fades,
+    /// Development: the weather clock runs twice as fast, and changes blend faster with it.
+    pub fast: bool,
 }
 
 impl Tuning {
-    /// With no light spells and no sunny breaks: [`Tuning::with_sun`] adds them.
+    /// With no light spells and no sunny breaks ([`Tuning::with_sun`] adds them), and even fades
+    /// ([`Tuning::with_fades`]).
     pub fn new(variance: Variance, hurricanes: bool, fair_share: u64, spell_min: (u64, u64), fast: bool) -> Self {
         Tuning {
             variance,
@@ -715,7 +745,8 @@ impl Tuning {
             fair_share: fair_share.min(100),
             light_share: 0,
             spell_min,
-            blend_ms: if fast { (20_000, 30_000) } else { (45_000, 90_000) },
+            fades: Fades::Even,
+            fast,
         }
     }
 
@@ -725,6 +756,37 @@ impl Tuning {
         self.light_share = light_share.min(100 - self.fair_share);
         self.mix.sunny = sunny;
         self
+    }
+
+    pub fn with_fades(mut self, fades: Fades) -> Self {
+        self.fades = fades;
+        self
+    }
+
+    /// Real ms a change blends over (min, max), before [`Tuning::fade_ms`] fits it to the weather.
+    pub const fn blend_ms(&self) -> (u64, u64) {
+        match (self.fades, self.fast) {
+            (Fades::Varied, false) => (30_000, 240_000),
+            (Fades::Varied, true) => (15_000, 120_000),
+            (Fades::Even, false) => (45_000, 90_000),
+            (Fades::Even, true) => (20_000, 30_000),
+        }
+    }
+
+    /// Real ms the change to a weather blends over, when that weather has `left_min` weather
+    /// minutes from the start of the change to its end.
+    pub fn fade_ms(&self, left_min: u64, rng: &mut Rng) -> u64 {
+        let (lo, hi) = self.blend_ms();
+        if self.fades == Fades::Even {
+            return rng.between(lo, hi);
+        }
+        // Half of the weather's time at most: the rest of it shows the weather itself.
+        let minute_ms = 60_000 / WEATHER_MINUTES_PER_REAL_MINUTE / if self.fast { 2 } else { 1 };
+        let hi = hi.min(left_min.saturating_mul(minute_ms) / 2).max(lo);
+        // Two draws averaged, on a scale of ratios: the middle likeliest, both ends rare, and as
+        // often half the usual length as twice it.
+        let x = (rng.below(1_001) + rng.below(1_001)) as f64 / 2_000.0;
+        (lo as f64 * (hi as f64 / lo as f64).powf(x)).round() as u64
     }
 
     /// Weather minutes a spell lasts: anything from the minimum to the maximum, the shorter end
@@ -1093,6 +1155,16 @@ impl Engine {
         self.held.is_some() || self.blend.is_some()
     }
 
+    /// The thundery weather of ours the sky mostly shows, for the lightning: a change takes it
+    /// from the old weather to the new one halfway.
+    pub fn thunder(&self, now_ms: u64) -> Option<Kind> {
+        let shown = match self.blend {
+            Some(b) if now_ms.saturating_sub(b.start_ms) >= b.len_ms / 2 => Some(b.to),
+            _ => self.held,
+        };
+        shown.filter(|k| k.is_stormy())
+    }
+
     /// Whether the engine holds a weather (one blending in from the cycle is not held yet: then
     /// nobody holds the weather, and that is the engine's own doing).
     pub fn holding(&self) -> bool {
@@ -1202,6 +1274,18 @@ impl Engine {
     /// Blends to `k` (in a spell of the mod's own; with `snap`, holds it at once) and times how long it
     /// lasts.
     fn change_to(&mut self, k: Kind, l: &Look, snap: bool) -> Act {
+        self.time_weather(k, l);
+        if snap {
+            self.blend = None;
+            self.held = Some(k);
+            self.changes += 1;
+            return Act::Hold(k);
+        }
+        self.blend_to(k, l)
+    }
+
+    /// Makes `k` the spell's weather, for a time drawn now.
+    fn time_weather(&mut self, k: Kind, l: &Look) {
         let spell = self.spell.map_or(SpellKind::Mixed, |s| s.kind);
         let mins = self.tuning.weather_minutes(k, spell, &mut self.rng) as i64;
         let mut end = l.clock_min + mins;
@@ -1224,15 +1308,13 @@ impl Engine {
         }
         self.current = Some(k);
         self.current_end_min = end.max(l.clock_min + 1);
-        if snap {
-            self.blend = None;
-            self.held = Some(k);
-            self.changes += 1;
-            return Act::Hold(k);
-        }
+    }
+
+    /// Starts the blend to `k`, the spell's weather until `current_end_min`.
+    fn blend_to(&mut self, k: Kind, l: &Look) -> Act {
         let from = self.held.map(Kind::hash).unwrap_or_else(|| l.shown());
-        let (lo, hi) = self.tuning.blend_ms;
-        let len = self.rng.between(lo, hi).max(1);
+        let left = (self.current_end_min - l.clock_min).max(0) as u64;
+        let len = self.tuning.fade_ms(left, &mut self.rng).max(1);
         self.blend = Some(Blend { from, to: k, start_ms: l.now_ms, len_ms: len, seen: false });
         Act::Step { from, to: k, t: 0.0, len_ms: len }
     }
@@ -1435,9 +1517,9 @@ impl Engine {
                 }
             }
             let end = self.current_end_min;
-            let act = self.change_to(k, l, false);
+            self.time_weather(k, l);
             self.current_end_min = end.max(l.clock_min + 1);
-            return act;
+            return self.blend_to(k, l);
         }
 
         // The sun burns the fog off: fog still hanging about at 10 o'clock is done.
@@ -1632,7 +1714,7 @@ mod tests {
             l.hour = ((min / 60) % 24) as u32;
             let _ = e.tick(&l);
             if e.blend.is_some() {
-                now += 200_000;
+                now += 300_000;
                 let mut l2 = l;
                 l2.now_ms = now;
                 let _ = e.tick(&l2);
@@ -1651,7 +1733,7 @@ mod tests {
 
     /// The settings as shipped.
     fn shipped() -> Tuning {
-        Tuning { fair_share: 25, ..tuning(Variance::High) }.with_sun(20, SunnyBreaks::Normal)
+        Tuning { fair_share: 25, ..tuning(Variance::High) }.with_sun(20, SunnyBreaks::Normal).with_fades(Fades::Varied)
     }
 
     #[test]
@@ -1756,7 +1838,7 @@ mod tests {
                 let l = look(now, min, false, holder);
                 e.tick(&l);
                 if e.blend.is_some() {
-                    now += 200_000;
+                    now += 300_000;
                     e.tick(&look(now, min, false, holder));
                 }
                 if e.spell.unwrap().kind == SpellKind::Fair {
@@ -1918,6 +2000,103 @@ mod tests {
         for w in runs.windows(2).filter(|w| w[0].0 != w[1].0) {
             assert!(!(w[0].0.is_bright() && w[1].0.is_bright()), "{:?} then {:?}", w[0].0, w[1].0);
         }
+    }
+
+    #[test]
+    fn varied_fades_are_mostly_medium_now_and_then_quick_or_slow() {
+        let t = shipped();
+        let mut rng = Rng::new(41);
+        let secs: Vec<u64> = (0..20_000).map(|_| t.fade_ms(24 * 60, &mut rng) / 1_000).collect();
+        let share = |lo: u64, hi: u64| secs.iter().filter(|s| (lo..hi).contains(*s)).count() as f64 / secs.len() as f64;
+        assert!(secs.iter().all(|s| (30..=240).contains(s)));
+        assert!((0.5..0.62).contains(&share(60, 120)), "medium {}", share(60, 120));
+        assert!((0.04..0.12).contains(&share(30, 45)), "quick {}", share(30, 45));
+        assert!((0.02..0.08).contains(&share(180, 241)), "slow {}", share(180, 241));
+    }
+
+    #[test]
+    fn a_varied_fade_takes_half_of_the_weathers_time_at_most() {
+        let mut rng = Rng::new(42);
+        for (fast, minute_ms) in [(false, 2_000), (true, 1_000)] {
+            let t = Tuning { fast, ..shipped() };
+            let (least, most) = t.blend_ms();
+            for left in [0u64, 20, 60, 90, 120, 200, 600] {
+                let half = left * minute_ms / 2;
+                let lens: Vec<u64> = (0..2_000).map(|_| t.fade_ms(left, &mut rng)).collect();
+                assert!(lens.iter().all(|&len| len >= least && len <= half.clamp(least, most)), "{left} min, fast {fast}");
+                // Still varied in what time there is.
+                let longest = *lens.iter().max().unwrap();
+                assert!(longest >= half.clamp(least, most) * 85 / 100, "{left} min, fast {fast}: {longest}");
+            }
+        }
+    }
+
+    #[test]
+    fn even_fades_are_45_to_90_seconds_whatever_the_time() {
+        let t = shipped().with_fades(Fades::Even);
+        let mut rng = Rng::new(43);
+        for left in [1, 60, 1440] {
+            let lens: Vec<u64> = (0..2_000).map(|_| t.fade_ms(left, &mut rng)).collect();
+            assert!(lens.iter().all(|len| (45_000..=90_000).contains(len)));
+            assert!(lens.iter().any(|&len| len < 50_000) && lens.iter().any(|&len| len > 85_000));
+        }
+    }
+
+    #[test]
+    fn every_varied_fade_is_over_well_before_the_next_change() {
+        // Played through in real time, a tick every 2 seconds (a weather minute), 300 hours each.
+        for v in [Variance::Low, Variance::Medium, Variance::High, Variance::Extreme] {
+            let mut e = Engine::new(Tuning { variance: v, ..shipped() }, 44, Kind::ALL.to_vec());
+            let mut fading: Option<(Blend, i64)> = None;
+            let mut fades = 0;
+            for min in 0..300 * 60 * 30 {
+                let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+                let l = Look { hour: ((min / 60) % 24) as u32, ..look(min as u64 * 2_000, min, false, holder) };
+                match (e.tick(&l), fading) {
+                    (Act::Step { t: 0.0, .. }, was) => {
+                        assert!(was.is_none(), "{v:?}: a change while {was:?} still blends");
+                        fading = Some((e.blend.unwrap(), e.current_end_min - min));
+                    }
+                    (Act::Hold(k), Some((b, lasts))) => {
+                        assert_eq!(k, b.to);
+                        // Held for at least about as long as it took to come (a tick either way).
+                        assert!(b.len_ms <= lasts as u64 * 1_000, "{v:?}: {k:?} fades in over {} ms of {lasts} min", b.len_ms);
+                        fading = None;
+                        fades += 1;
+                    }
+                    (Act::Fair { .. }, was) => assert!(was.is_none(), "{v:?}: a fair spell while {was:?} still blends"),
+                    _ => {}
+                }
+            }
+            assert!(fades > 800, "{v:?}: {fades} fades");
+        }
+    }
+
+    #[test]
+    fn the_storm_back_after_a_mission_fades_in_the_time_it_has_left() {
+        for seed in 0..200 {
+            // 40 weather minutes of it left: 80 seconds.
+            let (mut e, l) = after_a_mission(SpellKind::StormSystem, seed, 900, joaat("am_rain"));
+            e.current_end_min = l.clock_min + 40;
+            assert!(matches!(e.tick(&l), Act::Step { to: Kind::Thunderstorm, .. }));
+            assert_eq!(e.current_end_min, l.clock_min + 40);
+            assert!((30_000..=40_000).contains(&e.blend.unwrap().len_ms), "{:?}", e.blend);
+        }
+    }
+
+    #[test]
+    fn lightning_comes_and_goes_with_the_sky_halfway_through_a_fade() {
+        let mut e = Engine::new(shipped(), 1, Kind::ALL.to_vec());
+        let fade = |to| Some(Blend { from: 0, to, start_ms: 1_000, len_ms: 200_000, seen: false });
+        assert_eq!(e.thunder(0), None);
+        e.held = Some(Kind::Thunderstorm);
+        assert_eq!(e.thunder(0), Some(Kind::Thunderstorm));
+        e.blend = fade(Kind::Overcast);
+        assert_eq!((e.thunder(100_999), e.thunder(101_000)), (Some(Kind::Thunderstorm), None));
+        e.held = Some(Kind::Rain);
+        assert_eq!((e.thunder(100_999), e.thunder(101_000)), (None, None));
+        e.blend = fade(Kind::Thunder);
+        assert_eq!((e.thunder(100_999), e.thunder(101_000)), (None, Some(Kind::Thunder)));
     }
 
     #[test]
@@ -2275,7 +2454,12 @@ mod tests {
 
     #[test]
     fn fast_blends_are_short() {
-        assert!(Tuning::new(Variance::Low, true, 40, (240, 2880), true).blend_ms.1 <= 30_000);
+        let fast = Tuning::new(Variance::Low, true, 40, (240, 2880), true);
+        assert!(fast.blend_ms().1 <= 30_000);
+        // Varied ones: half as long as on the usual clock.
+        let varied = fast.with_fades(Fades::Varied);
+        let (lo, hi) = Tuning { fast: false, ..varied }.blend_ms();
+        assert_eq!(varied.blend_ms(), (lo / 2, hi / 2));
     }
 
     #[test]

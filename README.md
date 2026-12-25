@@ -42,10 +42,14 @@ This mod fixes that, without making you play further into the story. The weather
   next to the DLL, remembers it). When you load in, the weather is there straight away instead
   of building up from clear skies. The very first time, it starts partway through a spell, so
   you may load straight into a storm.
-* Every change is a transition the game runs itself, over a minute or so, and the result is held
-  just before it ends, so nothing snaps (only loading in is instant). Thundery weathers add
-  lightning flashes, each at its own pace: now and then in plain thunder, closer together in
-  thunder and lightning, and close and steady in a thunderstorm, a tropical storm or a hurricane.
+* **No two fades alike.** Every change takes its own time, whatever the two weathers are: mostly 1
+  to 2 minutes, now and then only half a minute, or up to 4. That is half of the time the new
+  weather lasts at most, but never under half a minute (`fades = even`: always 45 to 90 seconds). Each is a transition the game
+  runs itself, and the result is held just before it ends, so nothing snaps (only loading in is
+  instant). Going into a fair spell, the game's own weather fades in at the game's own pace.
+* Thundery weathers add lightning flashes, each at its own pace: now and then in plain thunder,
+  closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
+  or a hurricane. They start and stop halfway through a fade.
 * **Rain that falls.** Under larp most of the game's rain weathers bring the clouds but no rain,
   because the precipitation presets they point at are dry. The mod gives each of them the game's
   own rainy preset of its kind (drizzle, rain, shower, thunderstorm, hurricane), so rain weather
@@ -138,6 +142,7 @@ folder. The development keys show a short message instead of a beep.
 | `sunny_breaks` | `normal` | Sun in changeable spells: `off`, `few`, `normal` (about a tenth of them) or `many`. |
 | `spell_minutes_min` / `spell_minutes_max` | `10` / `90` | How long a spell lasts, in real minutes of play. |
 | `variance` | `high` | How restless the mod's own spells are: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
+| `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 4 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `rain_fix` | `1` | Rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. |
 | `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm`. |
@@ -147,7 +152,8 @@ folder. The development keys show a short message instead of a beep.
 
 Set `dev = 1` to see it working straight away:
 
-* With `fast = 1`, the mod's timing runs twice as fast, and blends take 20–30 seconds.
+* With `fast = 1`, the mod's timing runs twice as fast, and fades take about half as long
+  (20–30 seconds with `fades = even`).
 * Keys (they work only while the game window is in front, and beep when pressed):
 
   | Key | |
@@ -222,7 +228,8 @@ PengVIn made through its guarded calls. A command
 that faults is logged instead of crashing the game, and after 20 faults the mod stops itself.
 
 The weather logic in `src/brain.rs` makes no game calls, so it is unit-tested: `cargo test`.
-`examples/simulate.rs` shows a timeline and the time shares over any number of hours of play.
+`examples/simulate.rs` shows a timeline, the time shares and the fade lengths over any number of
+hours of play.
 `examples/offline_check.rs` runs the binding and site checks against a `game_scarlett_master.exe`
 on disk without starting it.
 
