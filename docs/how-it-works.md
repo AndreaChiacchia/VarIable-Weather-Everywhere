@@ -133,6 +133,16 @@ over the answer. The coming weather is read off the plan, each weather from half
 to it, and of a mix the one that has the larger share at that minute. If the command can't be watched,
 the log says so and the app keeps the game's forecast.
 
+**Weather+** is the mod's own app (`src/app/`), added with PengVIn's `phone` table while the mod loads. While
+it is open, a tick each second gathers what it tells: the plan, taken two days further on by a copy of the
+engine, the settings for the clock and the temperature, sunrise, sunset and wind from script commands, and
+the county. The county is the nearest of the scripts' areas of that kind; no command gives the words of
+its name, so the game's own text lookup is called for them, under its lock and after a check of its
+bytes. If anything of that fails, the app does without it: a command that faults isn't asked again, and
+without the county the app shows its own name. The pages are drawn on a thread of the mod's own, only when
+something on them changes, which takes about 10 ms, and handed to PengVIn as a picture. A panic in the
+app takes it off the phone and leaves the weather running.
+
 ## Sleep
 
 Sleeping makes the game's clock jump, and so do loaded saves and missions. They are told apart by who

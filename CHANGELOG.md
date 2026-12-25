@@ -4,6 +4,9 @@
 
 - The weather planned stays when you change the settings or update the mod; they count for what is planned
   after it. Only what you turn off ends the plan early, and `force` only holds it up (#17).
+- New: Weather+, the mod's own app on the phone (PengVIn 0.3.2 or newer). It has the weather now with
+  the shares of a mix, the next hours, when it rains and how much, the next 24 hours, tomorrow, and a
+  warning a day ahead of a hurricane. `phone_app = 0` leaves it out (#16).
 - The log tells how the game itself spreads the clouds of a new weather, and its own weather schedule. It is
   only read (#15).
 - The guide and the settings file say how clouds come in as the game does it. They don't form nearby and

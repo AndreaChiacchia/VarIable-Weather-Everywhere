@@ -29,6 +29,8 @@ pub struct Config {
     pub rain_fix: bool,
     /// The phone's Weather app forecasts the mod's weather (PengVIn).
     pub phone_forecast: bool,
+    /// The mod's own weather app on the phone (PengVIn).
+    pub phone_app: bool,
     /// Time skipped by sleeping goes by for the mod's weather too (PengVIn).
     pub sleep: bool,
     /// A file with the weather to come and what the phone was told, for people to read.
@@ -68,6 +70,7 @@ impl Default for Config {
             seasonal: true,
             rain_fix: false,
             phone_forecast: true,
+            phone_app: true,
             sleep: true,
             schedule: true,
             force: None,
@@ -179,6 +182,11 @@ rain_fix = 0
 ; 1 = the phone's Weather app forecasts the mod's weather: its next hours and tomorrow. Under
 ; PengVIn only. 0 = the game's own forecast, which knows nothing of the mod.
 phone_forecast = 1
+
+; 1 = the phone has the mod's own app too, Weather+: the weather now and what it is a mix of, the
+; hours and the day to come, when it rains and how much, tomorrow, and a warning before a hurricane.
+; Under PengVIn 0.3.2 or newer only. 0 = no such app.
+phone_app = 1
 
 ; 1 = the weather moves on while you sleep: you wake up in the weather that was coming for that
 ; hour. The same for anything else that skips time outside a mission. Under PengVIn only.
@@ -325,6 +333,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "seasonal" => flag(v).map(|b| c.seasonal = b).is_some(),
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
             "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
+            "phone_app" => flag(v).map(|b| c.phone_app = b).is_some(),
             "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
             "schedule" => flag(v).map(|b| c.schedule = b).is_some(),
             "force" => {

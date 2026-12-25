@@ -30,6 +30,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
 | `src/names.rs` | The two names the game has for most weathers. |
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
+| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its pages (`pages.rs`), how they are drawn (`draw.rs`), and its place on the phone (`host.rs`). |
 | `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
 | `src/rain.rs` | The rain fix. |
 | `src/clouds.rs` | How the game itself spreads new clouds, read for the log. |
@@ -46,6 +47,15 @@ a `game_scarlett_master.exe` on disk without starting it:
 
 ```sh
 cargo run --release --example offline_check -- /path/to/game_scarlett_master.exe
+```
+
+## The app's pages
+
+`examples/app_pages.rs` draws the pages of Weather+ as pictures of the phone's screen, for a number of
+weathers and settings:
+
+```sh
+cargo run --release --example app_pages -- /path/to/a/folder
 ```
 
 ## Simulating the weather

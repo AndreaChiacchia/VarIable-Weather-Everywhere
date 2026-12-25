@@ -15,6 +15,7 @@ cp target/release/libVarIableWeather.so VarIableWeather.ini README.md CHANGELOG.
 cp docs/hurricane.jpg "$out/docs"
 sed "s/^version = .*/version = \"$version\"/" mod.toml >"$out/mod.toml"
 cp LICENSE "$out/LICENSE.txt"
+cp THIRD-PARTY.txt "$out"
 sha256sum "$out/libVarIableWeather.so"
 if command -v zip >/dev/null; then
     cd dist
