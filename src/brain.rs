@@ -472,8 +472,8 @@ impl Variance {
     /// Weather minutes a weather usually lasts (min, max): 30 a real minute.
     pub const fn usual_minutes(self) -> (u64, u64) {
         match self {
-            // The game's weather drifts in over the map: a storm takes a couple of real minutes
-            // to roll over the player, so a weather lasts a few real minutes at least.
+            // The clouds of a new weather take as long as the fade to spread over the map, so a
+            // weather lasts a few real minutes at least.
             Variance::Low => (180, 480),
             Variance::Medium => (150, 420),
             Variance::High => (120, 360),

@@ -9,6 +9,7 @@
 
 pub mod brain;
 pub mod clock;
+pub mod clouds;
 pub mod config;
 #[cfg(windows)]
 pub mod dll;
@@ -87,6 +88,7 @@ fn bring_up(cfg: config::Config, img: &game::Image, commands: HashMap<u64, usize
     }
     let eng = game::Engine::find(img);
     let mut rt = runtime::Runtime::new(cfg, natives, eng, os::seed());
+    rt.clouds = Some(clouds::Clouds::find(img));
     rt.load_state(state);
     if !rt.prepare() {
         log!("nothing the mod can do in this build: it stays off");

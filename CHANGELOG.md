@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- The log tells how the game itself spreads the clouds of a new weather, and its own weather schedule. It is
+  only read (#15).
+- The guide and the settings file say how clouds come in as the game does it. They don't form nearby and
+  roll over you (#15).
+
 ## 1.0.0 (25 December 2026)
 
 The first version of this fork, for PengVIn. It is the original mod's 0.2.3 with its pull request 7

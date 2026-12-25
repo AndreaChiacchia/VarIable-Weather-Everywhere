@@ -32,6 +32,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
 | `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
 | `src/rain.rs` | The rain fix. |
+| `src/clouds.rs` | How the game itself spreads new clouds, read for the log. |
 | `src/game.rs`, `src/hook.rs` | The game's commands and tables. |
 | `src/pengvin.rs`, `src/dll.rs`, `src/os/` | The entry under PengVIn and on Windows, and what differs between the two. |
 

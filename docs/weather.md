@@ -66,8 +66,10 @@ never two in a row, and a rainy one doesn't come next to a storm system.
   or a hurricane. They start and stop halfway through a fade. In a mix they come further apart, the
   smaller the thundery share.
 
-The game's weather drifts across the map: after a change, the new clouds and rain form nearby and roll
-over you within a couple of real minutes. Each weather lasts long enough for its clouds to arrive.
+The game doesn't thicken the sky everywhere at once. It spreads the clouds of the new weather over its
+whole map in a fixed order, and the rain falls from the clouds there are. That takes exactly as long as
+the fade, and over any one place it is quicker. So with a short fade clouds seem to appear, and with a slow
+one you can see them come. The wind moves the clouds all the time, but it doesn't bring the new ones in.
 
 ## How it goes with the game
 

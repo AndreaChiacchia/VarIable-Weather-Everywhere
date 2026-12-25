@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use crate::brain::{self, Act, Coming, Holder, Kind, Look, Mission, MissionFlag, MissionWeather, PartOf, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
+use crate::clouds::Clouds;
 use crate::config::Config;
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
@@ -36,6 +37,8 @@ const STATE_SAVE_MS: u64 = 15_000;
 const PLAN_MORE_HOURS: f32 = 1.0;
 /// How often the schedule is written again when nothing in it is new (its times are).
 const SCHEDULE_MS: u64 = 15_000;
+/// How often the game's settings for its clouds and its schedule are looked at, for the log.
+const CLOUDS_MS: u64 = 60_000;
 /// Development tour: the rain and storm types, each blended to and held for a while, with the rain
 /// that reaches the camera measured.
 const TOUR: &[&str] = &[
@@ -62,6 +65,9 @@ pub struct Runtime {
     pub cfg: Config,
     pub n: Natives,
     pub eng: game::Engine,
+    /// How the game spreads the clouds of a new weather, for the log.
+    pub clouds: Option<Clouds>,
+    last_clouds: u64,
     seed: u64,
     possible: bool,
     pub weather: Option<brain::Engine>,
@@ -197,6 +203,8 @@ impl Runtime {
             n,
             eng,
             seed,
+            clouds: None,
+            last_clouds: 0,
             possible: false,
             weather: None,
             index: HashMap::new(),
@@ -1139,6 +1147,14 @@ impl Runtime {
         }
     }
 
+    /// Logs how the game itself spreads the clouds of a new weather, and its own schedule, when that is new.
+    fn note_clouds(&mut self) {
+        let types = self.eng.weather_types();
+        let name = |i: i32| types.get(i as usize).map_or_else(|| format!("type {i}"), |&h| brain::hash_name(h));
+        let news = self.clouds.as_mut().map(|c| c.news(name)).unwrap_or_default();
+        news.iter().for_each(|line| log!("{line}"));
+    }
+
     /// Notes the rain at the camera while a weather of the mod's is `up` alone (or a mix), and once that
     /// goes, how much it was. Which weathers rain isn't in the game's weather data ([`crate::rain`]).
     fn note_rain(&mut self, up: Option<(Weather, Option<Weather>)>, quiet: bool) {
@@ -1411,6 +1427,10 @@ impl Runtime {
         if !self.first_tick_logged {
             self.first_tick_logged = true;
             log!("first tick: weather {} -> {} ({:.0}%), hour {hour}", self.game_name(from), self.game_name(to), blend * 100.0);
+        }
+        if !quiet && now.wrapping_sub(self.last_clouds) >= CLOUDS_MS {
+            self.last_clouds = now;
+            self.note_clouds();
         }
         if self.cfg.dev {
             self.keys(&look);

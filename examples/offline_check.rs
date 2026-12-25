@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use VarIableWeather::brain::{self, Kind};
+use VarIableWeather::clouds;
 use VarIableWeather::game::{self, Image};
 
 fn u16_at(d: &[u8], o: usize) -> u16 {
@@ -69,6 +70,11 @@ fn main() {
         &game::SEASON_TABLE_READ,
         &game::RAIN_WRITE,
         &game::WEATHER_START_TIMED,
+        &clouds::EDGE_READ,
+        &clouds::LAYERS_READ,
+        &clouds::SCHEDULE_READ,
+        &clouds::SCHEDULE_CHANGE,
+        &clouds::SCHEDULE_NOW,
     ] {
         let ok = game::verify(&img, s);
         all &= ok;
