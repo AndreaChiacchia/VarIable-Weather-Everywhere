@@ -132,7 +132,7 @@ impl Pace {
         if hour_of(game_min) != hour || !(0..60).contains(&(game_min - last)) {
             let (n, ms) = std::mem::take(&mut self.timed);
             if n >= ENOUGH_MINUTES {
-                self.hours[hour] = (ms / n as u64) as u32;
+                self.hours[hour] = ((ms / n as u64) as u32).clamp(LEAST_MINUTE_MS, MOST_MINUTE_MS);
             }
         }
     }

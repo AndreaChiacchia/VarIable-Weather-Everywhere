@@ -239,6 +239,10 @@ impl Runtime {
             self.schedule = Some(Schedule::default());
             self.schedule_path = path.with_extension("schedule.txt");
             log!("the weather schedule, to read: {}", self.schedule_path.display());
+        } else {
+            // One from before it was turned off would go on saying what comes.
+            let old = path.with_extension("schedule.txt");
+            let _ = std::fs::rename(&old, old.with_extension("previous.txt"));
         }
         self.state_path = Some(path);
     }
@@ -254,10 +258,11 @@ impl Runtime {
     }
 
     /// Whose weather the sky shows.
-    fn whose(&self) -> Whose {
+    fn whose(&self, shown: u32) -> Whose {
         match self.weather.as_ref() {
             _ if self.mission_busy => Whose::Mission,
-            Some(w) if w.held.is_some() || w.blend.is_some() => Whose::Mod(w.spell_kind()),
+            // (Halfway through the change to the mod's first one, the sky is still the one before.)
+            Some(w) if w.held.is_some() || w.blend.is_some_and(|b| b.to.hash() == shown) => Whose::Mod(w.spell_kind()),
             _ => Whose::Game,
         }
     }
@@ -267,7 +272,7 @@ impl Runtime {
     fn keep_schedule(&mut self, moved: bool, skipped: bool) {
         let Some((look, game_min)) = self.last_look.filter(|_| self.weather.is_some()) else { return };
         let Some(mut schedule) = self.schedule.take() else { return };
-        schedule.see(game_min, skipped, (!moved && !look.quiet).then(|| (look.shown(), self.whose())));
+        schedule.see(game_min, skipped, (!moved && !look.quiet).then(|| (look.shown(), self.whose(look.shown()))));
         let due = schedule.news || self.last_schedule.is_none_or(|t| look.now_ms.wrapping_sub(t) >= SCHEDULE_MS);
         if due && !moved && !look.quiet {
             self.write_schedule(&mut schedule, &look, game_min);
