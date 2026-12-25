@@ -16,6 +16,8 @@ use crate::{dlog, log, os, runtime};
 
 /// The app's own name for its place on the phone, the same from run to run.
 const KEY: &str = "weather";
+/// The game's Weather app, which ours has the place of on the phone.
+const GAMES: u32 = 0x5E18_DE2B;
 /// The side of its icon.
 const ICON: u32 = 256;
 
@@ -31,7 +33,8 @@ struct PhoneApp {
     icon_height: u32,
     title_icon: u64,
     title_app: u32,
-    reserved: u32,
+    /// (`reserved` to a PengVIn that doesn't know it, which refuses an app with anything there.)
+    replaces: u32,
     on_chosen: Option<unsafe extern "C" fn(user: usize)>,
     on_opened: Option<unsafe extern "C" fn(user: usize)>,
     on_press: Option<unsafe extern "C" fn(user: usize, press: u32, again: bool) -> bool>,
@@ -77,6 +80,7 @@ const _: () = {
     assert!(size_of::<PhoneApp>() == 120);
     assert!(offset_of!(PhoneApp, icon) == 40);
     assert!(offset_of!(PhoneApp, title_icon) == 56);
+    assert!(offset_of!(PhoneApp, replaces) == 68);
     assert!(offset_of!(PhoneApp, on_chosen) == 72);
     assert!(offset_of!(PhoneApp, user) == 112);
     assert!(size_of::<PhoneTile>() == 120);
@@ -85,6 +89,8 @@ const _: () = {
 static APP: LazyLock<App> = LazyLock::new(App::default);
 /// Its id on the phone, 0 while it isn't there.
 static ID: AtomicU32 = AtomicU32::new(0);
+/// Whether it is there instead of the game's.
+static INSTEAD: AtomicBool = AtomicBool::new(false);
 /// Wanted on the next tick: the phone's sounds made ready, and those to play.
 static OPENS: AtomicBool = AtomicBool::new(false);
 static SOUNDS: Mutex<Vec<Sound>> = Mutex::new(Vec::new());
@@ -99,8 +105,18 @@ static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 pub fn add(h: &HostApi) -> bool {
     let Some(api) = pengvin::table::<PhoneApi>(h, PHONE) else { return false };
     // (The game isn't up yet to tell its language.)
-    let id = put(&api, Language::English);
+    INSTEAD.store(true, Ordering::Relaxed);
+    let mut id = put(&api, Language::English);
+    if id == 0 {
+        INSTEAD.store(false, Ordering::Relaxed);
+        id = put(&api, Language::English);
+    }
     ID.store(id, Ordering::Release);
+    match (id, INSTEAD.load(Ordering::Relaxed)) {
+        (0, _) => {}
+        (_, true) => log!("{NAME} is on the phone instead of the game's Weather app, as long as the mod runs"),
+        (_, false) => log!("{NAME} is on the phone beside the game's Weather app: this PengVIn can't put it in that one's place"),
+    }
     id != 0
 }
 
@@ -119,7 +135,7 @@ fn put(api: &PhoneApi, l: Language) -> u32 {
         icon_height: if icon.is_some() { ICON } else { 0 },
         title_icon: 0,
         title_app: 0,
-        reserved: 0,
+        replaces: if INSTEAD.load(Ordering::Relaxed) { GAMES } else { 0 },
         on_chosen: Some(chosen),
         on_opened: Some(opened),
         on_press: Some(press),
@@ -144,6 +160,17 @@ fn name(now: u64) {
     named.0 = l;
     let put = api().map_or(0, |api| put(&api, l));
     log!("the app is called {} on the phone{}", l.app(), if put == 0 { ": the phone didn't take that name" } else { "" });
+}
+
+/// Gives the game's Weather app its place back, beside ours: the mod has stopped, and ours tells no more.
+fn step_aside() {
+    if !INSTEAD.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    let l = NAMED.lock().unwrap_or_else(|e| e.into_inner()).0;
+    if let Some(api) = api() {
+        put(&api, l);
+    }
 }
 
 fn api() -> Option<PhoneApi> {
@@ -268,7 +295,11 @@ pub fn feed() {
             sounds.clear();
         }
         drop(sounds);
-        name(now);
+        if crate::hook::stopped() {
+            step_aside();
+        } else {
+            name(now);
+        }
     });
 }
 

@@ -104,7 +104,8 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
 
 ## Weather+
 
-The mod's own app is on the phone beside the game's Weather app, with PengVIn 0.3.2 or newer. When the
+The mod's own app is on the phone with PengVIn 0.3.2 or newer: in the place of the game's Weather app if
+PengVIn can do that, else beside it. The game's is back when you play without the mod. When the
 game is in Italian it is too, and is called Meteo+; else it is in English. The game's app knows one weather
 at a time and six moments ahead; this one shows the plan itself.
 

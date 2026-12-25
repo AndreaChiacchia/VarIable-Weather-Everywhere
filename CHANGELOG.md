@@ -8,6 +8,9 @@
   any weather that the phone has no icon for. The log lists the icons (#16).
 - Weather+ is in Italian when the game is, and is called "Meteo+" then. In any other language it is in
   English (#16).
+- Weather+ is on the phone in the place of the game's Weather app, with a PengVIn that can do that (this
+  fork's). The game's app is back when the mod is off or stops, or with `phone_app = 0`. With any other
+  PengVIn both are there (#16).
 - Weather+ has the phone's own sounds: going from card to card sounds as going from app to app, opening a
   card as opening an app, and Back as in the game's Weather app. The names are from the game's data (#16).
 - The temperatures of later hours and of tomorrow are those of that hour, as in the game's own forecast: in

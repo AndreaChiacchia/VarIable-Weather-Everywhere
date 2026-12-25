@@ -157,6 +157,12 @@ without the county the app shows its own name. All else it writes is the mod's o
 Italian (`src/app/words.rs`). It is added as "Weather+" before the game's language can be asked, and
 becomes "Meteo+" once that is Italian: added again under the same key, an app keeps its place.
 
+It asks to be there instead of the game's Weather app (`replaces` of PengVIn's `phone` table). PengVIn lays
+out the home, so the game and its saves know nothing of it, and the game's app is there again once ours is
+gone: without the mod, or after a panic in the app. If the mod itself has stopped, ours steps aside. Only
+this fork's PengVIn can do that. Another refuses an app that asks for it, and then ours is added beside
+the game's; the log says which it is.
+
 The phone gives a mod's app no sounds, so the mod plays the game's (`src/app/sound.rs`). The game's data
 (`data.rpf`) lists what each part of the phone plays: the home screen `NAV_UP`, `NAV_DOWN` and `ACCEPT` of
 the set `PHONE_APP_SOUNDSET`, and every app `BACK` of its own set, for the Weather app

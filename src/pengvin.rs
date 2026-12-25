@@ -277,9 +277,7 @@ fn load(h: &HostApi) -> bool {
             log!("the weather waits while you sleep: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
         if cfg.phone_app {
-            if app::host::add(h) {
-                log!("{} is on the phone", app::NAME);
-            } else {
+            if !app::host::add(h) {
                 log!("{} is not on the phone: this PengVIn takes no apps from mods (0.3.2 or newer does)", app::NAME);
             }
         }
