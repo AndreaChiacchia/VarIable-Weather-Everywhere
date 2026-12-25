@@ -2,12 +2,17 @@
 //!
 //! The weather comes in **spells**, timed on the game's clock:
 //!
-//! * **Fair spells** (`fair_share` of the time, 40% by default): the mod lets go and the game plays
+//! * **Fair spells** (`fair_share` of the time, 25% by default): the mod lets go and the game plays
 //!   its own weather for the chapter reached (its season: in chapter 1 a mostly clear winter).
-//! * **Unsettled spells** (the rest): the mod's own weather, never plain sun. Within a spell the
-//!   weather moves around freely: clouds, overcast, showers, rain, thunder, storms, back to rain,
-//!   back to storms... Nearby changes are likelier, but any change can happen. A *mixed* spell
-//!   wanders over everything; a *storm system* stays on the stormy end and can last for days.
+//! * **Light spells** (`light_share`, 20% by default): the mod's own weather at the light end: sun,
+//!   clear skies, clouds, sometimes a light overcast.
+//! * **Unsettled spells** (the rest): the mod's own weather over a wider range. A *changeable*
+//!   spell ([`SpellKind::Mixed`]) wanders over everything from sunny breaks (`sunny_breaks`) to
+//!   thunderstorms; a *storm system* stays on the stormy end, with no sun, and can last for days.
+//!
+//! Within a spell each next weather is drawn, nearby ones likelier, and a change has to develop
+//! ([`develops`]): sun goes to clouds or overcast, not straight to rain, a storm builds from
+//! clouds or rain, and the sun comes back out of clouds or a passing shower, not out of a storm.
 //!
 //! Everything is timed on the **weather clock**: the mod's own count of play time, at
 //! [`WEATHER_MINUTES_PER_REAL_MINUTE`] weather minutes per real minute of play (a weather "hour"
@@ -15,7 +20,7 @@
 //! restart of the game (the clock is saved) don't start the weather over.
 //!
 //! Spells last 10 to 90 real minutes by default (both kinds drawn alike, so the time share follows
-//! the odds). Within an unsettled spell each weather lasts a few minutes, sometimes half an hour.
+//! the odds). Within a spell of the mod's own each weather lasts a few minutes, sometimes half an hour.
 //!
 //! During story missions (and loading / faded screens) nothing is changed; in a mission the mod
 //! lets go, so the mission plays with its own weather, and takes over again a little after.
@@ -33,6 +38,8 @@ pub mod hash {
     pub const FOG: u32 = 0xD61B_DE01;
     /// `am_haze`: the thick hot air of a still afternoon.
     pub const HAZE: u32 = 0x1FE6_D881;
+    /// `am_overcast_light`: a thin overcast, the most a light spell clouds over.
+    pub const LIGHT_OVERCAST: u32 = 0xCD48_9A71;
     pub const CLOUDS: u32 = 0x30FD_AF5C;
     pub const OVERCAST: u32 = 0xBB89_8D2D;
     pub const DARK_OVERCAST: u32 = 0x19D4_F1D9;
@@ -62,6 +69,7 @@ pub enum Kind {
     Fog,
     Haze,
     Clouds,
+    LightOvercast,
     Overcast,
     DarkOvercast,
     Drizzle,
@@ -76,13 +84,14 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Sunny,
         Kind::Clear,
         Kind::Misty,
         Kind::Fog,
         Kind::Haze,
         Kind::Clouds,
+        Kind::LightOvercast,
         Kind::Overcast,
         Kind::DarkOvercast,
         Kind::Drizzle,
@@ -104,6 +113,7 @@ impl Kind {
             Kind::Fog => hash::FOG,
             Kind::Haze => hash::HAZE,
             Kind::Clouds => hash::CLOUDS,
+            Kind::LightOvercast => hash::LIGHT_OVERCAST,
             Kind::Overcast => hash::OVERCAST,
             Kind::DarkOvercast => hash::DARK_OVERCAST,
             Kind::Drizzle => hash::DRIZZLE,
@@ -130,6 +140,7 @@ impl Kind {
             Kind::Fog => "Fog",
             Kind::Haze => "Heat haze",
             Kind::Clouds => "Clouds",
+            Kind::LightOvercast => "Light overcast",
             Kind::Overcast => "Overcast",
             Kind::DarkOvercast => "Dark overcast",
             Kind::Drizzle => "Drizzle",
@@ -177,13 +188,13 @@ impl Kind {
     }
 
     /// How rough it is, 0 (fair) to 9 (hurricane): nearby levels are likelier next. Cousins share
-    /// a level: heat haze with mist and clouds, heavy rain with rain, thunder and lightning with
-    /// thunder.
+    /// a level: heat haze with mist and clouds, light overcast with overcast, heavy rain with rain,
+    /// thunder and lightning with thunder.
     pub const fn level(self) -> i32 {
         match self {
             Kind::Sunny | Kind::Clear => 0,
             Kind::Misty | Kind::Fog | Kind::Haze | Kind::Clouds => 1,
-            Kind::Overcast => 2,
+            Kind::LightOvercast | Kind::Overcast => 2,
             Kind::DarkOvercast | Kind::Drizzle => 3,
             Kind::Shower => 4,
             Kind::Rain | Kind::HeavyRain => 5,
@@ -239,7 +250,7 @@ pub fn hash_name(h: u32) -> String {
     format!("{h:#010x}")
 }
 
-/// How restless the unsettled spells are.
+/// How restless the mod's own spells are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variance {
     /// Weathers last 6 to 16 real minutes; storm systems are rare.
@@ -272,7 +283,7 @@ impl Variance {
         }
     }
 
-    /// Weather minutes a weather usually lasts in an unsettled spell (min, max): 30 a real minute.
+    /// Weather minutes a weather usually lasts in a spell of the mod's own (min, max): 30 a real minute.
     pub const fn usual_minutes(self) -> (u64, u64) {
         match self {
             // The game's weather drifts in over the map: a storm takes a couple of real minutes
@@ -291,6 +302,49 @@ impl Variance {
             Variance::Medium => 25,
             Variance::High => 35,
             Variance::Extreme => 50,
+        }
+    }
+}
+
+/// How much sun a changeable spell gets: breaks in the clouds, a few minutes each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SunnyBreaks {
+    /// None: clouds at the lightest.
+    Off,
+    /// Half as likely as normal.
+    Few,
+    Normal,
+    /// Twice as likely as normal.
+    Many,
+}
+
+impl SunnyBreaks {
+    pub fn parse(s: &str) -> Option<SunnyBreaks> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "0" | "off" | "none" | "no" => Some(SunnyBreaks::Off),
+            "few" => Some(SunnyBreaks::Few),
+            "1" | "on" | "normal" | "yes" => Some(SunnyBreaks::Normal),
+            "many" => Some(SunnyBreaks::Many),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            SunnyBreaks::Off => "off",
+            SunnyBreaks::Few => "few",
+            SunnyBreaks::Normal => "normal",
+            SunnyBreaks::Many => "many",
+        }
+    }
+
+    /// Percent of the sun's table weight in a changeable spell.
+    const fn percent(self) -> u64 {
+        match self {
+            SunnyBreaks::Off => 0,
+            SunnyBreaks::Few => 50,
+            SunnyBreaks::Normal => 100,
+            SunnyBreaks::Many => 200,
         }
     }
 }
@@ -425,7 +479,10 @@ fn hour_percent(k: Kind, hour: u32) -> u64 {
             6..=10 => 60,
             _ => 30,
         },
-        Rain | Overcast | DarkOvercast | TropicalStorm | Hurricane | Sunny | Clear => 100,
+        // The same open sky: sunny by day, clear by night.
+        Sunny => if (6..=19).contains(&hour) { 120 } else { 40 },
+        Clear => if (6..=19).contains(&hour) { 70 } else { 170 },
+        Rain | LightOvercast | Overcast | DarkOvercast | TropicalStorm | Hurricane => 100,
     }
 }
 
@@ -434,7 +491,9 @@ fn hour_percent(k: Kind, hour: u32) -> u64 {
 pub enum SpellKind {
     /// The game's own weather for the chapter reached.
     Fair,
-    /// The mod's weather over its whole range.
+    /// The mod's weather at the light end: sun, clear skies, clouds, a light overcast.
+    Light,
+    /// The mod's weather over its whole range, sunny breaks included: a changeable spell.
     Mixed,
     /// The mod's weather at the stormy end: rain, thunder, storms.
     StormSystem,
@@ -444,18 +503,45 @@ impl SpellKind {
     pub const fn name(self) -> &'static str {
         match self {
             SpellKind::Fair => "fair (the game's own weather for your chapter)",
-            SpellKind::Mixed => "unsettled",
+            SpellKind::Light => "light",
+            SpellKind::Mixed => "changeable",
             SpellKind::StormSystem => "storm system",
         }
     }
+
+    /// Fair or light: the sunny side, which an unsettled spell follows (see
+    /// [`Engine::draw_spell_kind`]).
+    pub const fn is_bright(self) -> bool {
+        matches!(self, SpellKind::Fair | SpellKind::Light)
+    }
 }
 
-/// How likely each weather is in a spell, before the step from the current one.
-fn spell_weight(spell: SpellKind, k: Kind, hour: u32, hurricanes: bool) -> u64 {
-    let base = match spell {
+/// What the settings let into the spells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mix {
+    /// A rare hurricane in storm systems.
+    pub hurricanes: bool,
+    /// Sun in changeable spells.
+    pub sunny: SunnyBreaks,
+}
+
+/// How likely each weather is in a spell, in percent of a table weight and before the hour of the
+/// day and the step from the current one.
+const fn base_weight(spell: SpellKind, k: Kind, mix: Mix) -> u64 {
+    100 * match spell {
         SpellKind::Fair => 0,
+        SpellKind::Light => match k {
+            Kind::Sunny => 32,
+            Kind::Clear => 26,
+            Kind::Clouds => 8,
+            Kind::LightOvercast => 4,
+            _ => 0,
+        },
         SpellKind::Mixed => match k {
-            Kind::Sunny | Kind::Clear => 0,
+            Kind::Sunny => return 16 * mix.sunny.percent(),
+            Kind::Clear => return 12 * mix.sunny.percent(),
+            // Light spells only: here the clouds go on to the full overcast.
+            Kind::LightOvercast => 0,
             Kind::Clouds => 14,
             Kind::Overcast => 16,
             Kind::DarkOvercast => 12,
@@ -473,7 +559,8 @@ fn spell_weight(spell: SpellKind, k: Kind, hour: u32, hurricanes: bool) -> u64 {
             Kind::Hurricane => 0,
         },
         SpellKind::StormSystem => match k {
-            Kind::Sunny | Kind::Clear | Kind::Misty | Kind::Fog | Kind::Clouds | Kind::Haze => 0,
+            Kind::Sunny | Kind::Clear | Kind::Misty | Kind::Fog | Kind::Haze => 0,
+            Kind::Clouds | Kind::LightOvercast => 0,
             Kind::Overcast => 5,
             Kind::DarkOvercast => 12,
             Kind::Drizzle => 4,
@@ -484,12 +571,16 @@ fn spell_weight(spell: SpellKind, k: Kind, hour: u32, hurricanes: bool) -> u64 {
             Kind::ThunderLightning => 12,
             Kind::Thunderstorm => 22,
             Kind::TropicalStorm => 16,
-            Kind::Hurricane => if hurricanes { 3 } else { 0 },
+            Kind::Hurricane => if mix.hurricanes { 3 } else { 0 },
         },
-    };
+    }
+}
+
+/// How likely each weather is in a spell, before the step from the current one.
+fn spell_weight(spell: SpellKind, k: Kind, hour: u32, mix: Mix) -> u64 {
     // Scaled by the hour of the day, rounded to the nearest: the lightest weights left (4 at
     // 30%) still come to 1.
-    (base * hour_percent(k, hour) + 50) / 100
+    (base_weight(spell, k, mix) * hour_percent(k, hour) + 5_000) / 10_000
 }
 
 /// How the step from one weather to another weighs: close levels likelier, but any can happen.
@@ -503,10 +594,21 @@ fn step_weight(from: Kind, to: Kind) -> u64 {
     }
 }
 
-/// A storm builds: out of a light sky (fair, mist, haze, clouds, overcast) thunder and worse
-/// never come straight away. Clouds thicken or rain starts first, and the storm follows.
-/// (Coming in partway, [`pick_any`], can still land on any weather.)
+/// Whether one weather can come straight out of another. (Coming in partway, [`pick_any`], can
+/// still land on any weather.)
+///
+/// * A storm builds: out of a light sky (fair, mist, haze, clouds, overcast) thunder and worse
+///   never come straight away. Clouds thicken or rain starts first, and the storm follows.
+/// * The sun goes in behind clouds, mist or an overcast: no rain straight out of a sunny sky.
+/// * The sun comes out of a light sky or a passing shower. Steady rain, a dark overcast or a storm
+///   has to ease off first.
 const fn develops(from: Kind, to: Kind) -> bool {
+    if to.is_fair() {
+        return from.level() <= 2 || matches!(from, Kind::Drizzle | Kind::Shower);
+    }
+    if from.is_fair() {
+        return to.level() <= 2;
+    }
     !(from.level() <= 2 && to.level() >= 6)
 }
 
@@ -525,8 +627,8 @@ pub const fn is_stormy_stretch(k: Kind) -> bool {
 }
 
 /// The next weather in a spell, never the same as `from`, only from `available`.
-pub fn pick_next(spell: SpellKind, from: Kind, hour: u32, hurricanes: bool, available: &[Kind], rng: &mut Rng) -> Option<Kind> {
-    pick_next_calm(spell, from, hour, hurricanes, available, false, rng)
+pub fn pick_next(spell: SpellKind, from: Kind, hour: u32, mix: Mix, available: &[Kind], rng: &mut Rng) -> Option<Kind> {
+    pick_next_calm(spell, from, hour, mix, available, false, rng)
 }
 
 /// As [`pick_next`]; with `calm`, no rain or storms (a stormy stretch has lasted long enough).
@@ -534,7 +636,7 @@ pub fn pick_next_calm(
     spell: SpellKind,
     from: Kind,
     hour: u32,
-    hurricanes: bool,
+    mix: Mix,
     available: &[Kind],
     calm: bool,
     rng: &mut Rng,
@@ -543,7 +645,7 @@ pub fn pick_next_calm(
         .iter()
         .copied()
         .filter(|&k| k != from && !(calm && is_stormy_stretch(k)) && develops(from, k))
-        .map(|k| (k, spell_weight(spell, k, hour, hurricanes) * step_weight(from, k)))
+        .map(|k| (k, spell_weight(spell, k, hour, mix) * step_weight(from, k)))
         .collect();
     rng.pick(&table).or_else(|| {
         // A storm system has nothing calm enough: overcast is.
@@ -553,8 +655,8 @@ pub fn pick_next_calm(
 }
 
 /// A weather from anywhere in a spell's range (no step from a current one): coming in partway.
-pub fn pick_any(spell: SpellKind, hour: u32, hurricanes: bool, available: &[Kind], rng: &mut Rng) -> Option<Kind> {
-    let table: Vec<(Kind, u64)> = available.iter().map(|&k| (k, spell_weight(spell, k, hour, hurricanes))).collect();
+pub fn pick_any(spell: SpellKind, hour: u32, mix: Mix, available: &[Kind], rng: &mut Rng) -> Option<Kind> {
+    let table: Vec<(Kind, u64)> = available.iter().map(|&k| (k, spell_weight(spell, k, hour, mix))).collect();
     rng.pick(&table)
 }
 
@@ -562,9 +664,11 @@ pub fn pick_any(spell: SpellKind, hour: u32, hurricanes: bool, available: &[Kind
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tuning {
     pub variance: Variance,
-    pub hurricanes: bool,
+    pub mix: Mix,
     /// Percent of the time in fair spells.
     pub fair_share: u64,
+    /// Percent of the time in light spells (what `fair_share` leaves at most).
+    pub light_share: u64,
     /// Weather minutes a spell lasts (min, max).
     pub spell_min: (u64, u64),
     /// Real ms a change blends over (min, max).
@@ -572,14 +676,24 @@ pub struct Tuning {
 }
 
 impl Tuning {
+    /// With no light spells and no sunny breaks: [`Tuning::with_sun`] adds them.
     pub fn new(variance: Variance, hurricanes: bool, fair_share: u64, spell_min: (u64, u64), fast: bool) -> Self {
         Tuning {
             variance,
-            hurricanes,
+            mix: Mix { hurricanes, sunny: SunnyBreaks::Off },
             fair_share: fair_share.min(100),
+            light_share: 0,
             spell_min,
             blend_ms: if fast { (20_000, 30_000) } else { (45_000, 90_000) },
         }
+    }
+
+    /// With light spells for `light_share` percent of the time, and sunny breaks in the changeable
+    /// ones.
+    pub fn with_sun(mut self, light_share: u64, sunny: SunnyBreaks) -> Self {
+        self.light_share = light_share.min(100 - self.fair_share);
+        self.mix.sunny = sunny;
+        self
     }
 
     /// Weather minutes a spell lasts: anything from the minimum to the maximum, the shorter end
@@ -593,9 +707,13 @@ impl Tuning {
         a.min(b)
     }
 
-    /// Weather minutes one weather lasts inside an unsettled spell.
+    /// Weather minutes one weather lasts inside a spell of the mod's own weather.
     pub fn weather_minutes(&self, k: Kind, spell: SpellKind, rng: &mut Rng) -> u64 {
         let (lo, hi) = self.variance.usual_minutes();
+        if spell == SpellKind::Mixed && k.is_fair() {
+            // A sunny break is a short one.
+            return rng.between(lo, (lo + hi) / 2);
+        }
         let long_pct = match (spell, is_stormy_stretch(k)) {
             (SpellKind::StormSystem, true) => 15,
             (_, true) => 8,
@@ -777,6 +895,9 @@ pub enum Idle {
 pub const WEATHER_MINUTES_PER_REAL_MINUTE: u64 = 30;
 /// The longest one stretch of rain and storms may last, in weather minutes (96 real minutes).
 pub const MAX_STORMY_MIN: i64 = 48 * 60;
+/// Rain or a storm the game's own weather would follow eases off first, for this long (weather
+/// minutes: 4 real minutes).
+pub const EASE_MIN: i64 = 120;
 /// A weather that would end this close to its spell's end runs to the end instead (weather minutes).
 pub const MIN_TAIL_MIN: i64 = 60;
 
@@ -797,7 +918,7 @@ pub struct Engine {
     pub on: bool,
     pub idle: Idle,
     pub spell: Option<Spell>,
-    /// The weather it shows in an unsettled spell, and when (in-game minute) it changes.
+    /// The weather it shows in a spell of its own, and when (in-game minute) it changes.
     pub current: Option<Kind>,
     pub current_end_min: i64,
     /// The weather it holds now (after a blend finished).
@@ -815,6 +936,8 @@ pub struct Engine {
     pub forced: Option<Kind>,
     /// The next take-over is at once, not blended (the game just started, or a load ended).
     snap: bool,
+    /// The next spell is fair, drawn already: the rain or storm before it is easing off.
+    fair_next: bool,
 }
 
 /// What carries the weather over a restart of the game (with the weather clock it was on).
@@ -848,6 +971,7 @@ impl Engine {
             blends_broken: 0,
             forced: None,
             snap: false,
+            fair_next: false,
         }
     }
 
@@ -868,21 +992,23 @@ impl Engine {
     }
 
     /// Carries on from `s` (saved on the same weather clock, now at `clock_min`). A spell that
-    /// doesn't fit the settings now (a fair one with no fair share, one longer than allowed, a
+    /// doesn't fit the settings now (a fair or light one with no share, one longer than allowed, a
     /// weather this game lacks) is dropped: a new one starts. `true` if the spell carries on.
     pub fn restore(&mut self, s: Saved, clock_min: i64) -> bool {
         self.rng = Rng::resume(s.rng);
         let Some(mut spell) = s.spell else { return false };
-        let fair_ok = match spell.kind {
+        let share_ok = match spell.kind {
             SpellKind::Fair => self.tuning.fair_share > 0,
-            _ => self.tuning.fair_share < 100,
+            SpellKind::Light => self.tuning.light_share > 0,
+            _ => self.tuning.fair_share + self.tuning.light_share < 100,
         };
         let weather_ok = match (spell.kind, s.current) {
             (SpellKind::Fair, _) => true,
-            (_, Some(k)) => self.available.contains(&k) && !k.is_fair(),
+            // Sun only where the settings still have it.
+            (kind, Some(k)) => self.available.contains(&k) && (!k.is_fair() || base_weight(kind, k, self.tuning.mix) > 0),
             (_, None) => false,
         };
-        if !fair_ok || !weather_ok || spell.end_min <= clock_min || spell.start_min > clock_min {
+        if !share_ok || !weather_ok || spell.end_min <= clock_min || spell.start_min > clock_min {
             return false;
         }
         let longest = self.tuning.spell_min.1.max(60) as i64 + MIN_TAIL_MIN;
@@ -902,7 +1028,7 @@ impl Engine {
         self.spell.map(|s| s.end_min - l.clock_min)
     }
 
-    /// Weather minutes until the weather changes (unsettled spells).
+    /// Weather minutes until the weather changes (the mod's own spells).
     pub fn weather_left(&self, l: &Look) -> Option<i64> {
         self.current.map(|_| self.current_end_min - l.clock_min)
     }
@@ -947,28 +1073,49 @@ impl Engine {
         ours && matches!(l.holder, Holder::Us | Holder::Unknown)
     }
 
-    /// Picks the next spell kind. Fair and unsettled spells are drawn alike in length, so the time
-    /// share follows how often each comes: up to a 50% share, a fair spell is always followed by
-    /// an unsettled one (so sun never outlasts one spell) and an unsettled one by a fair one with
-    /// odds `s / (1 - s)`; above 50%, every unsettled spell is followed by a fair one and a fair
-    /// one by another with odds `2 - 1/s`. A storm system is never followed by another.
+    /// Picks the next spell kind. Bright (fair or light) and unsettled spells are drawn alike in
+    /// length, so the time share follows how often each comes: up to a 50% share `s` of bright
+    /// ones, a bright spell is always followed by an unsettled one (so sun never outlasts one
+    /// spell) and an unsettled one by a bright one with odds `s / (1 - s)`; above 50%, every
+    /// unsettled spell is followed by a bright one and a bright one by another with odds
+    /// `2 - 1/s`. A storm system is never followed by another.
     fn draw_spell_kind(&mut self, previous: Option<SpellKind>) -> SpellKind {
-        let s = self.tuning.fair_share as f64 / 100.0;
-        let fair_odds = match previous {
-            Some(SpellKind::Fair) if s <= 0.5 => 0.0,
-            Some(SpellKind::Fair) => (2.0 - 1.0 / s).clamp(0.0, 1.0),
+        let s = (self.tuning.fair_share + self.tuning.light_share) as f64 / 100.0;
+        let bright_odds = match previous {
+            Some(p) if p.is_bright() && s <= 0.5 => 0.0,
+            Some(p) if p.is_bright() => (2.0 - 1.0 / s).clamp(0.0, 1.0),
             Some(_) if s >= 0.5 => 1.0,
             Some(_) => s / (1.0 - s),
             None => s,
         };
-        if s >= 1.0 || (self.rng.below(1_000_000) as f64) < fair_odds * 1_000_000.0 {
-            return SpellKind::Fair;
+        if s >= 1.0 || (self.rng.below(1_000_000) as f64) < bright_odds * 1_000_000.0 {
+            return self.draw_bright();
         }
         if previous != Some(SpellKind::StormSystem) && self.rng.chance(self.tuning.variance.storm_system_percent()) {
             SpellKind::StormSystem
         } else {
             SpellKind::Mixed
         }
+    }
+
+    /// Fair or light, by their shares (fair when neither has one: a development key).
+    fn draw_bright(&mut self) -> SpellKind {
+        let (fair, light) = (self.tuning.fair_share, self.tuning.light_share);
+        if light > 0 && self.rng.below(fair + light) >= fair { SpellKind::Light } else { SpellKind::Fair }
+    }
+
+    /// Before a fair spell: rain or a storm of ours eases off first, for the last [`EASE_MIN`] of
+    /// its spell, instead of handing the game a sky the sun may be next in. (Before a spell of the
+    /// mod's own there is no need: its first weather has to develop from the storm.)
+    fn ease_off(&mut self, l: &Look) -> Option<Act> {
+        let from = self.held.filter(|&k| is_stormy_stretch(k))?;
+        let kind = self.spell?.kind;
+        let k = pick_next_calm(kind, from, l.hour, self.tuning.mix, &self.available, true, &mut self.rng)?;
+        self.spell.as_mut()?.end_min = l.clock_min + EASE_MIN;
+        self.fair_next = true;
+        let act = self.change_to(k, l, false);
+        self.current_end_min = l.clock_min + EASE_MIN;
+        Some(act)
     }
 
     /// Starts a spell of `kind` now. With `snap` (coming in), somewhere in its course: its first
@@ -978,6 +1125,7 @@ impl Engine {
         let into = if snap { self.rng.below(len as u64 * 2 / 3) as i64 } else { 0 };
         self.spell = Some(Spell { kind, start_min: l.clock_min - into, end_min: l.clock_min - into + len });
         self.spells += 1;
+        self.fair_next = false;
         if kind == SpellKind::Fair {
             self.current = None;
             self.stormy_since = None;
@@ -985,38 +1133,37 @@ impl Engine {
             return Act::Fair { release };
         }
         if snap {
-            if let Some(k) = pick_any(kind, l.hour, self.tuning.hurricanes, &self.available, &mut self.rng) {
+            if let Some(k) = pick_any(kind, l.hour, self.tuning.mix, &self.available, &mut self.rng) {
                 return self.change_to(k, l, true);
             }
         }
         let calm = self.too_stormy(l);
-        // Coming out of fair weather, clouds usually build first; now and then a squall.
+        // Coming out of fair weather, clouds usually build first. A light spell has no need to.
         let from = self.held.or(self.current).or_else(|| Kind::from_hash(l.shown())).unwrap_or(Kind::Sunny);
-        let first = if from.is_fair() && !self.rng.chance(30) {
+        let first = if kind != SpellKind::Light && from.is_fair() && !self.rng.chance(30) {
             let night = foggy_hour(l.hour);
             let build: Vec<(Kind, u64)> = [
                 (Kind::Clouds, 5),
                 (Kind::Overcast, 4),
-                (Kind::DarkOvercast, 2),
                 (Kind::Misty, if night { 2 } else { 0 }),
                 (Kind::Haze, if night { 0 } else { 1 }),
             ]
             .into_iter()
-            .filter(|&(k, _)| self.available.contains(&k) && spell_weight(kind, k, l.hour, true) > 0)
+            .filter(|&(k, _)| self.available.contains(&k) && spell_weight(kind, k, l.hour, self.tuning.mix) > 0)
             .collect();
             self.rng.pick(&build)
         } else {
             None
         };
         let first =
-            first.or_else(|| pick_next_calm(kind, from, l.hour, self.tuning.hurricanes, &self.available, calm, &mut self.rng));
+            first.or_else(|| pick_next_calm(kind, from, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng));
         match first {
             Some(k) => self.change_to(k, l, false),
             None => Act::Nothing,
         }
     }
 
-    /// Blends to `k` (in an unsettled spell; with `snap`, holds it at once) and times how long it
+    /// Blends to `k` (in a spell of the mod's own; with `snap`, holds it at once) and times how long it
     /// lasts.
     fn change_to(&mut self, k: Kind, l: &Look, snap: bool) -> Act {
         let spell = self.spell.map_or(SpellKind::Mixed, |s| s.kind);
@@ -1077,7 +1224,7 @@ impl Engine {
             Some(s) if s.kind != SpellKind::Fair => {
                 let from = self.current.unwrap_or(Kind::Clouds);
                 let calm = self.too_stormy(l);
-                match pick_next_calm(s.kind, from, l.hour, self.tuning.hurricanes, &self.available, calm, &mut self.rng) {
+                match pick_next_calm(s.kind, from, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng) {
                     Some(k) => self.change_to(k, l, false),
                     None => Act::Nothing,
                 }
@@ -1095,19 +1242,20 @@ impl Engine {
         let len = self.tuning.spell_minutes(&mut self.rng) as i64;
         self.spell = Some(Spell { kind: SpellKind::StormSystem, start_min: l.clock_min, end_min: l.clock_min + len });
         self.spells += 1;
+        self.fair_next = false;
         self.change_to(k, l, false)
     }
 
-    /// Development: end the spell now; the next is of the other sort (fair <-> unsettled).
+    /// Development: end the spell now; the next is of the other sort (fair or light <-> unsettled).
     pub fn new_spell_now(&mut self, l: &Look) -> Act {
         if !self.on || l.busy || l.quiet {
             return Act::Nothing;
         }
         let kind = match self.spell.map(|s| s.kind) {
-            Some(SpellKind::Fair) => {
+            Some(k) if k.is_bright() => {
                 if self.rng.chance(self.tuning.variance.storm_system_percent()) { SpellKind::StormSystem } else { SpellKind::Mixed }
             }
-            _ => SpellKind::Fair,
+            _ => self.draw_bright(),
         };
         self.begin_spell(kind, l, false)
     }
@@ -1126,6 +1274,7 @@ impl Engine {
                 self.held = None;
                 self.blend = None;
                 self.stormy_since = None;
+                self.fair_next = false;
             }
         }
         self.last_clock = Some(l.clock_min);
@@ -1188,7 +1337,12 @@ impl Engine {
         let spell = match self.spell {
             Some(s) if l.clock_min < s.end_min => s,
             prev => {
-                let kind = self.draw_spell_kind(prev.map(|s| s.kind));
+                let kind = if self.fair_next { SpellKind::Fair } else { self.draw_spell_kind(prev.map(|s| s.kind)) };
+                if kind == SpellKind::Fair && !snap {
+                    if let Some(act) = self.ease_off(l) {
+                        return act;
+                    }
+                }
                 return self.begin_spell(kind, l, snap);
             }
         };
@@ -1244,7 +1398,7 @@ impl Engine {
         if l.clock_min >= self.current_end_min {
             let from = self.current.unwrap_or(Kind::Clouds);
             let calm = self.too_stormy(l);
-            if let Some(k) = pick_next_calm(spell.kind, from, l.hour, self.tuning.hurricanes, &self.available, calm, &mut self.rng) {
+            if let Some(k) = pick_next_calm(spell.kind, from, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng) {
                 return self.change_to(k, l, false);
             }
         }
@@ -1326,6 +1480,10 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    /// Hurricanes allowed, no sunny breaks.
+    const PLAIN: Mix = Mix { hurricanes: true, sunny: SunnyBreaks::Off };
+    const SUNNY: Mix = Mix { hurricanes: true, sunny: SunnyBreaks::Normal };
+
     fn tuning(v: Variance) -> Tuning {
         Tuning::new(v, true, 40, (240, 2880), false)
     }
@@ -1359,6 +1517,7 @@ mod tests {
         assert_eq!(joaat("am_heavyrain"), hash::HEAVY_RAIN);
         assert_eq!(joaat("am_thunder_lightning"), hash::THUNDER_LIGHTNING);
         assert_eq!(hash_name(hash::HAZE), "am_haze");
+        assert_eq!(hash_name(hash::LIGHT_OVERCAST), "am_overcast_light");
         assert_eq!(hash_name(hash::HEAVY_RAIN), "am_heavyrain");
         assert_eq!(hash_name(hash::THUNDER_LIGHTNING), "am_thunder_lightning");
     }
@@ -1384,9 +1543,22 @@ mod tests {
     /// once). Returns the minutes per spell kind, and each weather shown in turn with its minutes
     /// (`None` = a fair spell).
     fn simulate(v: Variance, seed: u64, days: i64) -> (HashMap<SpellKind, i64>, Vec<(Option<Kind>, i64)>) {
-        let mut e = Engine::new(tuning(v), seed, Kind::ALL.to_vec());
         let mut by_spell = HashMap::new();
         let mut runs: Vec<(Option<Kind>, i64)> = Vec::new();
+        for (spell, shown, m) in simulate_spells(tuning(v), seed, days) {
+            *by_spell.entry(spell).or_insert(0) += m;
+            match runs.last_mut() {
+                Some((k, n)) if *k == shown => *n += m,
+                _ => runs.push((shown, m)),
+            }
+        }
+        (by_spell, runs)
+    }
+
+    /// As [`simulate`], with these settings: each weather in turn, with the spell it was in.
+    fn simulate_spells(tuning: Tuning, seed: u64, days: i64) -> Vec<(SpellKind, Option<Kind>, i64)> {
+        let mut e = Engine::new(tuning, seed, Kind::ALL.to_vec());
+        let mut runs: Vec<(SpellKind, Option<Kind>, i64)> = Vec::new();
         let (mut now, mut min) = (0u64, 1_000_000i64);
         let end = min + days * 1440;
         while min < end {
@@ -1401,16 +1573,20 @@ mod tests {
                 let _ = e.tick(&l2);
             }
             let spell = e.spell.unwrap().kind;
-            *by_spell.entry(spell).or_insert(0) += 5;
             let shown = if spell == SpellKind::Fair { None } else { e.current };
             match runs.last_mut() {
-                Some((k, m)) if *k == shown => *m += 5,
-                _ => runs.push((shown, 5)),
+                Some((s, k, m)) if (*s, *k) == (spell, shown) => *m += 5,
+                _ => runs.push((spell, shown, 5)),
             }
             min += 5;
             now += 1_000;
         }
-        (by_spell, runs)
+        runs
+    }
+
+    /// The settings as shipped.
+    fn shipped() -> Tuning {
+        Tuning { fair_share: 25, ..tuning(Variance::High) }.with_sun(20, SunnyBreaks::Normal)
     }
 
     #[test]
@@ -1438,7 +1614,7 @@ mod tests {
     }
 
     #[test]
-    fn never_sunny_in_unsettled_spells() {
+    fn never_sunny_in_unsettled_spells_without_sunny_breaks() {
         let (_, runs) = simulate(Variance::Extreme, 4, 1000);
         for k in runs.into_iter().filter_map(|(k, _)| k) {
             assert!(!k.is_fair(), "{k:?}");
@@ -1454,7 +1630,7 @@ mod tests {
         let ups = seq.windows(2).filter(|w| w[1].level() > w[0].level()).count();
         let downs = seq.windows(2).filter(|w| w[1].level() < w[0].level()).count();
         assert!(ups > 50 && downs > 50, "{ups} up, {downs} down");
-        for k in Kind::ALL.iter().filter(|k| !k.is_fair()) {
+        for k in Kind::ALL.iter().filter(|&&k| !k.is_fair() && k != Kind::LightOvercast) {
             assert!(seq.contains(k), "{k:?} never");
         }
     }
@@ -1544,7 +1720,7 @@ mod tests {
         let mut rng = Rng::new(11);
         let mut from = Kind::Rain;
         for _ in 0..2000 {
-            from = pick_next(SpellKind::StormSystem, from, 12, true, &Kind::ALL, &mut rng).unwrap();
+            from = pick_next(SpellKind::StormSystem, from, 12, PLAIN, &Kind::ALL, &mut rng).unwrap();
             assert!(from.level() >= 2, "{from:?}");
         }
     }
@@ -1554,7 +1730,7 @@ mod tests {
         let mut rng = Rng::new(12);
         let mut from = Kind::Thunderstorm;
         for _ in 0..5000 {
-            from = pick_next(SpellKind::StormSystem, from, 12, false, &Kind::ALL, &mut rng).unwrap();
+            from = pick_next(SpellKind::StormSystem, from, 12, Mix { hurricanes: false, ..PLAIN }, &Kind::ALL, &mut rng).unwrap();
             assert_ne!(from, Kind::Hurricane);
         }
     }
@@ -1565,7 +1741,7 @@ mod tests {
         let mut rng = Rng::new(13);
         let mut from = Kind::Clouds;
         for _ in 0..1000 {
-            from = pick_next(SpellKind::Mixed, from, 12, true, &avail, &mut rng).unwrap();
+            from = pick_next(SpellKind::Mixed, from, 12, PLAIN, &avail, &mut rng).unwrap();
             assert!(avail.contains(&from) && !from.is_fair());
         }
     }
@@ -1574,18 +1750,21 @@ mod tests {
     fn no_fog_by_day() {
         let mut rng = Rng::new(14);
         for _ in 0..3000 {
-            let k = pick_next(SpellKind::Mixed, Kind::Clouds, 13, true, &Kind::ALL, &mut rng).unwrap();
+            let k = pick_next(SpellKind::Mixed, Kind::Clouds, 13, PLAIN, &Kind::ALL, &mut rng).unwrap();
             assert_ne!(k, Kind::Fog);
         }
     }
 
     #[test]
     fn the_day_weighs_the_weather() {
-        let w = |k, h| spell_weight(SpellKind::Mixed, k, h, true);
+        let w = |k, h| spell_weight(SpellKind::Mixed, k, h, PLAIN);
         let thunder = |h: u32| [Kind::Thunder, Kind::ThunderLightning, Kind::Thunderstorm].iter().map(|&k| w(k, h)).sum::<u64>();
         // Thunderstorms build in the afternoon and all but die away overnight.
         assert!(thunder(16) >= 4 * thunder(4), "16h {} against 4h {}", thunder(16), thunder(4));
         assert!(thunder(14) > thunder(10) && thunder(10) >= thunder(2));
+        // By night an open sky is a clear one, by day a sunny one.
+        let sun = |k, h| spell_weight(SpellKind::Mixed, k, h, SUNNY);
+        assert!(sun(Kind::Sunny, 12) > sun(Kind::Clear, 12) && sun(Kind::Clear, 1) > sun(Kind::Sunny, 1));
         // Fog only forms at night and dawn, heaviest just before sunrise; mist thins by day.
         for h in 10..=21 {
             assert_eq!(w(Kind::Fog, h), 0, "fog at {h}h");
@@ -1601,13 +1780,89 @@ mod tests {
     }
 
     #[test]
+    fn a_light_spell_is_sun_and_clouds_by_turns() {
+        let runs = simulate_spells(shipped(), 31, 2000);
+        let light: Vec<(Kind, i64)> = runs.iter().filter(|r| r.0 == SpellKind::Light).map(|r| (r.1.unwrap(), r.2)).collect();
+        let total: i64 = light.iter().map(|r| r.1).sum();
+        let share = |f: fn(Kind) -> bool| light.iter().filter(|r| f(r.0)).map(|r| r.1).sum::<i64>() as f64 / total as f64;
+        // Out of rain or a storm it opens with clouds; from then on nothing but these.
+        for (k, _) in &light {
+            assert!(matches!(k, Kind::Sunny | Kind::Clear | Kind::Clouds | Kind::LightOvercast), "{k:?}");
+        }
+        assert!((0.5..0.75).contains(&share(Kind::is_fair)), "sun and clear {}", share(Kind::is_fair));
+        let overcast = share(|k| k == Kind::LightOvercast);
+        assert!((0.03..0.25).contains(&overcast), "light overcast {overcast}");
+        // It goes back and forth: sun, clouds, sun again in one spell.
+        assert!(light.windows(3).any(|w| w[0].0.is_fair() && !w[1].0.is_fair() && w[2].0.is_fair()));
+    }
+
+    #[test]
+    fn changeable_spells_have_short_sunny_breaks_and_storm_systems_none() {
+        let sun = |breaks| {
+            let runs = simulate_spells(shipped().with_sun(20, breaks), 32, 4000);
+            assert!(runs.iter().all(|r| r.0 != SpellKind::StormSystem || !r.1.unwrap().is_fair()));
+            let mixed: Vec<_> = runs.iter().filter(|r| r.0 == SpellKind::Mixed).collect();
+            let sunny: Vec<i64> = mixed.iter().filter(|r| r.1.unwrap().is_fair()).map(|r| r.2).collect();
+            // A few minutes each (the spell's end or a second kind of clear sky can add to it).
+            if !sunny.is_empty() {
+                let mean = sunny.iter().sum::<i64>() / sunny.len() as i64;
+                assert!((120..=240).contains(&mean), "{breaks:?}: a break of {mean} min on average");
+            }
+            sunny.iter().sum::<i64>() as f64 / mixed.iter().map(|r| r.2).sum::<i64>() as f64
+        };
+        let shares = [SunnyBreaks::Off, SunnyBreaks::Few, SunnyBreaks::Normal, SunnyBreaks::Many].map(sun);
+        assert_eq!(shares[0], 0.0);
+        assert!(shares[0] < shares[1] && shares[1] < shares[2] && shares[2] < shares[3], "{shares:?}");
+        // Uncommon as shipped.
+        assert!((0.05..0.15).contains(&shares[2]), "{shares:?}");
+    }
+
+    #[test]
+    fn the_sun_comes_and_goes_by_way_of_clouds() {
+        // Every change inside a spell, and from one spell of the mod's own into the next.
+        let runs = simulate_spells(shipped().with_sun(20, SunnyBreaks::Many), 33, 4000);
+        for w in runs.windows(2) {
+            let (Some(from), Some(to)) = (w[0].1, w[1].1) else { continue };
+            if from == to {
+                continue;
+            }
+            assert!(!from.is_fair() || to.level() <= 2, "{from:?} straight to {to:?}");
+            assert!(!to.is_fair() || from.level() <= 2 || matches!(from, Kind::Drizzle | Kind::Shower), "{from:?} straight to {to:?}");
+        }
+        // Both ways do happen.
+        let seq: Vec<Kind> = runs.iter().filter(|r| r.0 == SpellKind::Mixed).filter_map(|r| r.1).collect();
+        assert!(seq.windows(2).any(|w| w[0].is_fair() && w[1] == Kind::Overcast));
+        assert!(seq.windows(2).any(|w| w[0] == Kind::Shower && w[1].is_fair()));
+    }
+
+    #[test]
+    fn the_shares_of_fair_and_light_spells_hold() {
+        for (fair, light) in [(25u64, 20u64), (0, 30), (40, 0), (30, 40), (60, 40), (0, 100)] {
+            let runs = simulate_spells(Tuning { fair_share: fair, ..tuning(Variance::High) }.with_sun(light, SunnyBreaks::Normal), fair + light, 3000);
+            let total: i64 = runs.iter().map(|r| r.2).sum();
+            for (kind, want) in [(SpellKind::Fair, fair), (SpellKind::Light, light)] {
+                let got = runs.iter().filter(|r| r.0 == kind).map(|r| r.2).sum::<i64>() as f64 * 100.0 / total as f64;
+                assert!((got - want as f64).abs() <= 5.0, "{fair}/{light}: {kind:?} {got:.1}%");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bright_spell_is_followed_by_an_unsettled_one() {
+        let runs = simulate_spells(shipped(), 34, 2000);
+        for w in runs.windows(2).filter(|w| w[0].0 != w[1].0) {
+            assert!(!(w[0].0.is_bright() && w[1].0.is_bright()), "{:?} then {:?}", w[0].0, w[1].0);
+        }
+    }
+
+    #[test]
     fn a_storm_builds_from_clouds_not_out_of_a_light_sky() {
         let mut rng = Rng::new(15);
         for spell in [SpellKind::Mixed, SpellKind::StormSystem] {
-            for from in [Kind::Sunny, Kind::Clear, Kind::Misty, Kind::Fog, Kind::Haze, Kind::Clouds, Kind::Overcast] {
+            for from in [Kind::Sunny, Kind::LightOvercast, Kind::Clear, Kind::Misty, Kind::Fog, Kind::Haze, Kind::Clouds, Kind::Overcast] {
                 for hour in 0..24 {
                     for _ in 0..50 {
-                        let k = pick_next(spell, from, hour, true, &Kind::ALL, &mut rng).unwrap();
+                        let k = pick_next(spell, from, hour, PLAIN, &Kind::ALL, &mut rng).unwrap();
                         assert!(!k.is_stormy(), "{spell:?} from {from:?} at {hour}h went straight to {k:?}");
                     }
                 }
@@ -1616,7 +1871,7 @@ mod tests {
         // Once it has clouded over, thunder is back on the table.
         let mut thundered = false;
         for _ in 0..500 {
-            let k = pick_next(SpellKind::StormSystem, Kind::DarkOvercast, 16, true, &Kind::ALL, &mut rng).unwrap();
+            let k = pick_next(SpellKind::StormSystem, Kind::DarkOvercast, 16, PLAIN, &Kind::ALL, &mut rng).unwrap();
             if k.is_stormy() {
                 thundered = true;
             }
@@ -1773,6 +2028,40 @@ mod tests {
         e.tuning.fair_share = 100;
         assert_eq!(e.tick(&look(len + 5, 240, false, Holder::Us)), Act::Fair { release: true });
         assert!(e.held.is_none());
+    }
+
+    #[test]
+    fn a_storm_eases_off_before_a_fair_spell() {
+        let mut e = Engine::new(Tuning::new(Variance::High, true, 0, (240, 240), false), 6, Kind::ALL.to_vec());
+        e.spell = Some(Spell { kind: SpellKind::StormSystem, start_min: 0, end_min: 240 });
+        (e.current, e.held, e.current_end_min) = (Some(Kind::Thunderstorm), Some(Kind::Thunderstorm), 240);
+        e.tuning.fair_share = 100;
+        // The storm system's time is up and a fair spell is next: calmer weather first.
+        let calm = match e.tick(&look(0, 240, false, Holder::Us)) {
+            Act::Step { from, to, .. } => {
+                assert_eq!(from, Kind::Thunderstorm.hash());
+                assert!(!is_stormy_stretch(to) && !to.is_fair(), "{to:?}");
+                to
+            }
+            a => panic!("{a:?}"),
+        };
+        let len = e.blend.unwrap().len_ms;
+        assert_eq!(e.tick(&look(len, 280, false, Holder::Us)), Act::Hold(calm));
+        assert_eq!(e.tick(&look(len + 10, 240 + EASE_MIN - 1, false, Holder::Us)), Act::Nothing);
+        // Then the fair spell that was drawn, whatever the odds say now.
+        e.tuning.fair_share = 0;
+        assert_eq!(e.tick(&look(len + 20, 240 + EASE_MIN, false, Holder::Us)), Act::Fair { release: true });
+        // Once: the spell after it is drawn as usual.
+        let end = e.spell.unwrap().end_min;
+        assert!(matches!(e.tick(&look(len + 30, end, false, Holder::Nobody)), Act::Step { .. }));
+    }
+
+    #[test]
+    fn the_games_own_weather_never_takes_over_from_rain_or_a_storm() {
+        let runs = simulate_spells(shipped(), 35, 4000);
+        let before: Vec<Kind> = runs.windows(2).filter(|w| w[1].0 == SpellKind::Fair).filter_map(|w| w[0].1).collect();
+        assert!(before.len() > 100);
+        assert!(before.iter().all(|&k| !is_stormy_stretch(k)), "{before:?}");
     }
 
     #[test]
@@ -1943,6 +2232,15 @@ mod tests {
         assert!(!engine(0).restore(saved(SpellKind::Fair, None), 100));
         assert!(!engine(100).restore(saved(SpellKind::Mixed, Some(Kind::Rain)), 100));
         assert!(!engine(40).restore(saved(SpellKind::Mixed, Some(Kind::Sunny)), 100));
+        // Sun and light spells only while the settings have them.
+        let sunny = |light| {
+            let t = Tuning::new(Variance::High, true, 40, (240, 480), false).with_sun(light, SunnyBreaks::Few);
+            Engine::new(t, 1, Kind::ALL.to_vec())
+        };
+        assert!(sunny(20).restore(saved(SpellKind::Mixed, Some(Kind::Sunny)), 100));
+        assert!(sunny(20).restore(saved(SpellKind::Light, Some(Kind::Clear)), 100));
+        assert!(!sunny(0).restore(saved(SpellKind::Light, Some(Kind::Clear)), 100));
+        assert!(!sunny(20).restore(saved(SpellKind::StormSystem, Some(Kind::Sunny)), 100));
         assert!(!engine(40).restore(saved(SpellKind::Mixed, None), 100));
         assert!(!engine(40).restore(saved(SpellKind::Mixed, Some(Kind::Rain)), 1_000));
         let mut only_rain = Engine::new(Tuning::new(Variance::High, true, 40, (240, 480), false), 1, vec![Kind::Rain, Kind::Clouds, Kind::Thunder]);
