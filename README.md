@@ -73,6 +73,8 @@ fair spell is the same in every chapter. Missions keep their own weather.
   sleep through the rain and wake up in the weather the forecast had for that hour (`sleep`). The
   same goes for anything else that skips time in free roam. Loading a save, or a mission that sets
   the clock, leaves the weather as it is.
+* **You can read it.** `VarIableWeather.schedule.txt` lists the weather to come, and holds what the
+  phone was told against what then came ([below](#the-schedule), `schedule`).
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
@@ -96,7 +98,8 @@ lower `fair_share` and `light_share`.
    every DLL in it at start.
 2. Start the game as usual.
 
-To uninstall, delete `VarIableWeather.dll`, `VarIableWeather.ini` and `VarIableWeather.state`.
+To uninstall, delete `VarIableWeather.dll`, `VarIableWeather.ini`, `VarIableWeather.state` and the
+`VarIableWeather.schedule` files.
 Your saves keep whatever season they were last on. To start the weather afresh, delete
 `VarIableWeather.state` alone.
 
@@ -145,8 +148,8 @@ This needs a PengVIn with native mods.
 2. Turn the mod on in **PengVIn Launcher → Mods** (new mods start off), then start the game.
 
 The settings are in the `VarIableWeather.ini` in that folder. The log is in `.pengvin/logs/` in the
-mods folder, and `VarIableWeather.state` in `.pengvin/data/`, so it stays when you replace the mod's
-folder. The development keys show a short message instead of a beep.
+mods folder. `VarIableWeather.state` and the schedule are in `.pengvin/data/VarIableWeather/`, so they
+stay when you replace the mod's folder. The development keys show a short message instead of a beep.
 
 ## Settings (`VarIableWeather.ini`)
 
@@ -163,8 +166,42 @@ folder. The development keys show a short message instead of a beep.
 | `rain_fix` | `1` | Rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
 | `sleep` | `1` | The weather moves on while you sleep, or skip time some other way (PengVIn 0.3.1 or newer). `0`: it waits, as it was when you went to bed. |
+| `schedule` | `1` | Keep `VarIableWeather.schedule.txt` up to date as you play ([below](#the-schedule)). `0`: no such file. |
 | `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm`. |
 | `dev` | `0` | Development mode (below). |
+
+## The schedule
+
+`VarIableWeather.schedule.txt` is a plain text file beside `VarIableWeather.state`. The mod writes it
+again every 15 seconds and whenever something in it changes. All its times are the game's clock:
+
+```
+NOW
+  15:06              Changeable: Thunder and lightning, until 15:40 (in 4 min of play)
+
+COMING UP, unless a mission or a loaded save changes it
+  15:40              Changeable: Rain                     in 4 min of play
+  tomorrow 00:40     Fair: Sunny                          in 1h07 of play
+
+THE PHONE'S WEATHER APP: what it was told, and what then came
+  So far: 1 right, 0 right but up to 15 min early or late, 0 wrong, 0 changed by a mission.
+  Asked 14:05, weather then: Shower
+    in 1 h  15:05              Thunder and lightning, 19°   right
+    in 24 h tomorrow 14:05     Sunny, 25°                   not yet
+
+EARLIER: the weather the game showed, newest first
+  14:06              Changeable: Thunder and lightning
+  14:00              Changeable: Shower
+```
+
+* **Coming up** goes a day of the game ahead, as far as the phone does.
+* **The phone's app** gets a new entry when you open it, and one an hour while it stays open. It asks
+  for 1 to 5 hours from the minute it asks, and its tomorrow is 24 hours on. The weather that came is
+  read from the game, not from the mod's plans. The names are the mod's: the app may word them
+  differently.
+* **Earlier** has the last 60 weathers, a mission's own included.
+
+The file from the last time you played becomes `VarIableWeather.schedule.previous.txt`.
 
 ## Development mode
 
@@ -269,6 +306,7 @@ PengVIn made through its guarded calls. A command
 that faults is logged instead of crashing the game, and after 20 faults the mod stops itself.
 
 The weather logic in `src/brain.rs` makes no game calls, so it is unit-tested: `cargo test`.
+So is the schedule (`src/schedule.rs`).
 `examples/simulate.rs` shows a timeline, the time shares and the fade lengths over any number of
 hours of play.
 `examples/offline_check.rs` runs the binding and site checks against a `game_scarlett_master.exe`

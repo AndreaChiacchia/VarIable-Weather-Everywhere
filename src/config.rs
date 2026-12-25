@@ -25,6 +25,8 @@ pub struct Config {
     pub phone_forecast: bool,
     /// Time skipped by sleeping goes by for the mod's weather too (PengVIn).
     pub sleep: bool,
+    /// A file with the weather to come and what the phone was told, for people to read.
+    pub schedule: bool,
     /// One weather all the time instead of spells.
     pub force: Option<Kind>,
     /// Development: fast clock, hotkeys, a detailed log.
@@ -58,6 +60,7 @@ impl Default for Config {
             rain_fix: true,
             phone_forecast: true,
             sleep: true,
+            schedule: true,
             force: None,
             dev: false,
             dev_fast: true,
@@ -142,6 +145,12 @@ phone_forecast = 1
 ; hour. The same for anything else that skips time outside a mission. Under PengVIn only.
 ; 0 = the weather waits for you, as it was when you went to bed.
 sleep = 1
+
+; 1 = keep VarIableWeather.schedule.txt up to date as you play: the weather now and to come, what
+; the phone's Weather app was told and what then came, and the weather there was. It is beside
+; VarIableWeather.state (under PengVIn: .pengvin/data/VarIableWeather in the mods folder).
+; 0 = no such file.
+schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
 ; Thunderstorm, Rain...). It is there as soon as you load in.
@@ -246,6 +255,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
             "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
             "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
+            "schedule" => flag(v).map(|b| c.schedule = b).is_some(),
             "force" => {
                 if v.eq_ignore_ascii_case("none") || v.is_empty() || v == "0" {
                     c.force = None;
@@ -311,7 +321,7 @@ mod tests {
     fn values_are_read() {
         let mut p = Vec::new();
         let c = parse(
-            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nfades = Even\nspell_minutes_max = 72\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
+            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nfades = Even\nspell_minutes_max = 72\nschedule = 0\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
             &mut p,
         );
         assert!(p.is_empty(), "{p:?}");
@@ -320,6 +330,7 @@ mod tests {
         assert_eq!(c.sunny_breaks, SunnyBreaks::Many);
         assert_eq!(c.fades, Fades::Even);
         assert_eq!(c.spell_minutes_max, 72);
+        assert!(!c.schedule);
         assert!(c.dev);
         assert_eq!(c.key_storm, 0x76);
         assert_eq!(c.storm_kind, Kind::Rain);

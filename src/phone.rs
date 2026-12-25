@@ -124,18 +124,24 @@ impl Pace {
         (ms / weather_minute_ms.max(1) as f64).round() as i64
     }
 
-    /// The in-game hour of day `minutes` weather minutes after `now_min` (in-game minutes).
-    pub fn hour_after(&self, now_min: i64, minutes: i64, weather_minute_ms: u64) -> u32 {
+    /// The in-game minute it is `minutes` weather minutes after `now_min`.
+    pub fn min_after(&self, now_min: i64, minutes: i64, weather_minute_ms: u64) -> i64 {
         let (mut left, mut at) = (minutes.max(0) as u64 * weather_minute_ms, now_min);
         loop {
             let to_the_hour = 60 - at.rem_euclid(60);
-            let ms = to_the_hour as u64 * self.minute_ms(hour_of(at));
+            let minute_ms = self.minute_ms(hour_of(at));
+            let ms = to_the_hour as u64 * minute_ms;
             if left < ms {
-                return hour_of(at) as u32;
+                return at + (left / minute_ms) as i64;
             }
             left -= ms;
             at += to_the_hour;
         }
+    }
+
+    /// The in-game hour of day `minutes` weather minutes after `now_min` (in-game minutes).
+    pub fn hour_after(&self, now_min: i64, minutes: i64, weather_minute_ms: u64) -> u32 {
+        hour_of(self.min_after(now_min, minutes, weather_minute_ms)) as u32
     }
 }
 
@@ -235,6 +241,7 @@ mod tests {
         for h in 1..=24 {
             let m = p.minutes_ahead(h as f32, EVENING, 2_000);
             assert_eq!(p.hour_after(EVENING, m, 2_000), hour_of(EVENING + h * 60) as u32);
+            assert!((p.min_after(EVENING, m, 2_000) - (EVENING + h * 60)).abs() <= 1);
         }
     }
 

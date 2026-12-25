@@ -256,8 +256,9 @@ fn load(h: &HostApi) -> bool {
         return false;
     };
     log!("VarIable Weather Everywhere {VERSION} ({NAME}.so) loaded from {}", dir.display());
-    if let Some(cfg) = crate::settings(&dir) {
+    if let Some(mut cfg) = crate::settings(&dir) {
         if cfg.phone_forecast && !watch_forecast(h) {
+            cfg.phone_forecast = false;
             log!("the phone's Weather app keeps the game's own forecast: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
         if cfg.sleep && !watch_clock(h) {

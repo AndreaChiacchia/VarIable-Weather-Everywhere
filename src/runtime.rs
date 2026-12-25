@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
+use crate::schedule::{NEAR_MIN, Next, Schedule, Whose};
 use crate::skip::{self, Moved, Skips};
 use crate::state::{self, State};
 use crate::{dlog, log, os};
@@ -25,6 +26,8 @@ const SEASON_CHECK_MS: u64 = 10_000;
 const MAX_TICK_GAP_MS: u64 = 2_000;
 /// How often the weather is written to the state file (and at every change).
 const STATE_SAVE_MS: u64 = 15_000;
+/// How often the schedule is written again when nothing in it is new (its times are).
+const SCHEDULE_MS: u64 = 15_000;
 /// The game's own transition runs this much longer than the mod's blend, so the hold lands while
 /// it is still (just) running: the weather never falls back to the old one in between.
 const TRANSITION_STRETCH: f32 = 1.03;
@@ -114,6 +117,10 @@ pub struct Runtime {
     pace: Pace,
     /// Time skipped on the game's clock.
     skips: Skips,
+    /// The schedule for people to read, its file, and when that was last written.
+    schedule: Option<Schedule>,
+    schedule_path: PathBuf,
+    last_schedule: Option<u64>,
 }
 
 /// Game memory for the rain fix: guarded reads and an atomic swap.
@@ -135,6 +142,12 @@ impl rain::Mem for GameMem {
 }
 
 static RT: Mutex<Option<Runtime>> = Mutex::new(None);
+
+/// Writes a file in one go: a reader sees the old one or the new one, never half of one.
+fn write_whole(path: &std::path::Path, text: &str) -> bool {
+    let tmp = path.with_added_extension("tmp");
+    std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_ok()
+}
 
 fn hours(min: i64) -> String {
     format!("{}h{:02}", min.max(0) / 60, min.max(0) % 60)
@@ -193,6 +206,9 @@ impl Runtime {
             forecast_logged: false,
             pace: Pace::default(),
             skips: Skips::default(),
+            schedule: None,
+            schedule_path: PathBuf::new(),
+            last_schedule: None,
         }
     }
 
@@ -208,6 +224,11 @@ impl Runtime {
             Some(None) => log!("{} is not a state the mod wrote: the weather starts afresh", path.display()),
             None => log!("no weather state yet: the weather starts partway through a spell"),
         }
+        if self.cfg.schedule {
+            self.schedule = Some(Schedule::default());
+            self.schedule_path = path.with_extension("schedule.txt");
+            log!("the weather schedule, to read: {}", self.schedule_path.display());
+        }
         self.state_path = Some(path);
     }
 
@@ -216,10 +237,58 @@ impl Runtime {
         self.last_state_save = now.max(1);
         let (Some(path), Some(w)) = (self.state_path.as_ref(), self.weather.as_ref()) else { return };
         let text = state::to_text(&State { weather_ms: self.weather_ms, saved: w.saved(), pace: self.pace });
-        let tmp = path.with_extension("state.tmp");
-        if std::fs::write(&tmp, text).is_err() || std::fs::rename(&tmp, path).is_err() {
+        if !write_whole(path, &text) {
             dlog!("the weather state could not be written to {}", path.display());
         }
+    }
+
+    /// Whose weather the sky shows.
+    fn whose(&self) -> Whose {
+        match self.weather.as_ref() {
+            _ if self.mission_busy => Whose::Mission,
+            Some(w) if w.held.is_some() || w.blend.is_some() => Whose::Mod(w.spell_kind()),
+            _ => Whose::Game,
+        }
+    }
+
+    /// Keeps the schedule and its file, at the last look. `moved`: the clock has just jumped, so the
+    /// weather in the look is from before it; `skipped`: the mod's weather went along.
+    fn keep_schedule(&mut self, moved: bool, skipped: bool) {
+        let Some((look, game_min)) = self.last_look.filter(|_| self.weather.is_some()) else { return };
+        let Some(mut schedule) = self.schedule.take() else { return };
+        schedule.see(game_min, skipped, (!moved && !look.quiet).then(|| (look.shown(), self.whose())));
+        let due = schedule.news || self.last_schedule.is_none_or(|t| look.now_ms.wrapping_sub(t) >= SCHEDULE_MS);
+        if due && !moved && !look.quiet {
+            self.write_schedule(&mut schedule, &look, game_min);
+        }
+        self.schedule = Some(schedule);
+    }
+
+    fn write_schedule(&mut self, schedule: &mut Schedule, look: &Look, game_min: i64) {
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let coming: Option<Vec<Coming>> = self.look_ahead().map(<[Coming]>::to_vec);
+        let coming: Option<Vec<Next>> = coming.map(|list| {
+            let later = list.iter().filter(|c| c.from_min > look.clock_min);
+            let next = later.filter_map(|c| {
+                let minutes = c.from_min - look.clock_min;
+                let at = pace.min_after(game_min, minutes, minute_ms);
+                Some(Next { at, play: self.real(minutes), weather: c.weather?, spell: c.spell })
+            });
+            next.collect()
+        });
+        // Only PengVIn's build can answer the app.
+        let app = self.cfg.phone_forecast && cfg!(target_os = "linux");
+        let text = schedule.text(coming.as_deref(), self.mission_busy, app);
+        let path = &self.schedule_path;
+        if self.last_schedule.is_none() {
+            // The one from when the game last ran.
+            let _ = std::fs::rename(path, path.with_extension("previous.txt"));
+        }
+        if !write_whole(path, &text) {
+            dlog!("the weather schedule could not be written to {}", path.display());
+        }
+        schedule.news = false;
+        self.last_schedule = Some(look.now_ms);
     }
 
     /// Weather minutes per real minute of play (twice as many with the development fast clock).
@@ -479,10 +548,11 @@ impl Runtime {
 
     /// The scripts have moved the game's clock, now at `game_min`. If the player skipped the time
     /// (slept), the weather and its clock go along, to where the forecast had them for this hour.
-    fn clock_moved(&mut self, moved: Moved, look: &mut Look, game_min: i64) {
+    /// Whether they did.
+    fn clock_moved(&mut self, moved: Moved, look: &mut Look, game_min: i64) -> bool {
         let running = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Running && w.spell.is_some());
         let stays = match moved {
-            Moved::Skipped(_) if self.tour.is_some() => return,
+            Moved::Skipped(_) if self.tour.is_some() => return false,
             Moved::Skipped(_) if !running => "the mod doesn't have the weather",
             Moved::Skipped(_) => "",
             Moved::Mission(_) => "a mission did it",
@@ -496,7 +566,7 @@ impl Runtime {
             if m.abs() >= skip::LEAST_MIN {
                 log!("the game's scripts moved its clock by {by}: the weather stays ({stays})");
             }
-            return;
+            return false;
         };
         let (was, pace) = (game_min - m, self.pace);
         let minutes = pace.minutes_ahead(m as f32 / 60.0, was, minute_ms);
@@ -511,6 +581,7 @@ impl Runtime {
         self.apply(act);
         self.log_spell(look);
         self.save_state(look.now_ms);
+        true
     }
 
     /// Times the game's clock, for the forecast and for time skipped.
@@ -638,10 +709,9 @@ impl Runtime {
         }
     }
 
-    /// The mod's weather the phone's Weather app asks about, and its temperature. `None` leaves the
-    /// game's own answer: before the spells run, with the mod switched off, and for a time the mod
-    /// leaves the sky to the game.
-    fn forecast(&mut self, q: &Question) -> Option<(u32, f32)> {
+    /// The coming weathers from the last tick on, for as far ahead as the phone's app asks. `None`
+    /// before the spells run and with the mod switched off.
+    fn look_ahead(&mut self) -> Option<&[Coming]> {
         let (look, game_min) = self.last_look?;
         let minute_ms = 60_000 / self.speed();
         if self.tour.is_some() {
@@ -655,9 +725,22 @@ impl Runtime {
             let list = w.ahead(&look, most, minute_ms, |m| pace.hour_after(game_min, m, minute_ms));
             self.coming = Some((look.now_ms, list));
         }
-        let at = look.clock_min + pace.minutes_ahead(q.hours, game_min, minute_ms);
-        let (_, list) = self.coming.as_ref()?;
-        let weather = list.iter().rev().find(|c| c.from_min <= at)?.weather?;
+        self.coming.as_ref().map(|(_, list)| list.as_slice())
+    }
+
+    /// The mod's weather the phone's Weather app asks about, and its temperature. `None` leaves the
+    /// game's own answer: where [`Runtime::look_ahead`] has none, and for a time the mod leaves the
+    /// sky to the game.
+    fn forecast(&mut self, q: &Question) -> Option<(u32, f32)> {
+        let (look, game_min) = self.last_look?;
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let after = |hours: f32| look.clock_min + pace.minutes_ahead(hours, game_min, minute_ms);
+        let list = self.look_ahead()?;
+        let then = |at: i64| list.iter().rev().find(|c| c.from_min <= at)?.weather;
+        let at = after(q.hours);
+        let weather = then(at)?;
+        let near = NEAR_MIN as f32 / 60.0;
+        let around = [q.hours - near, q.hours + near].map(|h| then(after(h)).unwrap_or(weather));
         // SAFETY: in a script's call of a command, on its thread; (u32 weather, bool in the player's
         // unit) -> f32, a lookup.
         let t = unsafe { self.n.u32(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(weather), bool_arg(q.players_unit)]) }?;
@@ -672,7 +755,13 @@ impl Runtime {
             self.real(at - look.clock_min),
             brain::hash_name(weather)
         );
-        t.is_finite().then_some((weather, t))
+        if !t.is_finite() {
+            return None;
+        }
+        if let Some(s) = self.schedule.as_mut() {
+            s.told(game_min, q.hours, weather, t, around);
+        }
+        Some((weather, t))
     }
 
     fn holder(&self) -> Holder {
@@ -1027,10 +1116,9 @@ impl Runtime {
         self.time_the_clock(game_min, counting && !self.skips.moving());
         let hour = hour_of(game_min) as u32;
         let mut look = Look { now_ms: now, clock_min, busy: self.mission_busy, quiet, from, to, blend, holder, hour };
-        if let Some(moved) = moved {
-            self.clock_moved(moved, &mut look, game_min);
-        }
+        let skipped = moved.is_some_and(|moved| self.clock_moved(moved, &mut look, game_min));
         self.last_look = Some((look, game_min));
+        self.keep_schedule(moved.is_some(), skipped);
         if moved.is_some() {
             return; // what was read before may no longer hold
         }

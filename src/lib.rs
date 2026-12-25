@@ -20,6 +20,7 @@ pub mod pengvin;
 pub mod phone;
 pub mod rain;
 pub mod runtime;
+pub mod schedule;
 pub mod skip;
 pub mod state;
 

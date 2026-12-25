@@ -1085,6 +1085,8 @@ pub enum Idle {
 pub struct Coming {
     pub from_min: i64,
     pub weather: Option<u32>,
+    /// The spell it is from ([`Engine::spell_kind`]).
+    pub spell: Option<SpellKind>,
 }
 
 /// Weather minutes per real minute of play: a weather "hour" is two real minutes.
@@ -1215,6 +1217,11 @@ impl Engine {
         true
     }
 
+    /// The spell the weather is from. None with one weather held all the time.
+    pub fn spell_kind(&self) -> Option<SpellKind> {
+        self.spell.filter(|_| self.forced.is_none()).map(|s| s.kind)
+    }
+
     /// Weather minutes until the spell ends.
     pub fn spell_left(&self, l: &Look) -> Option<i64> {
         self.spell.map(|s| s.end_min - l.clock_min)
@@ -1277,9 +1284,9 @@ impl Engine {
     /// changes.
     pub fn ahead(&self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Vec<Coming> {
         let mut out: Vec<Coming> = Vec::new();
-        self.clone().play_on(l, minutes, minute_ms, hour_after, |from_min, weather| {
-            if out.last().is_none_or(|c| c.weather != weather) {
-                out.push(Coming { from_min, weather });
+        self.clone().play_on(l, minutes, minute_ms, hour_after, |now| {
+            if out.last().is_none_or(|c| c.weather != now.weather) {
+                out.push(now);
             }
         });
         out
@@ -1287,8 +1294,8 @@ impl Engine {
 
     /// Plays on by itself from `l` for `minutes` of the weather clock, a tick each, with nothing in
     /// the way; `minute_ms` is how long such a minute lasts (real ms) and `hour_after` gives the
-    /// hour of day so many minutes from now. `each` gets every minute and the weather of ours it
-    /// shows ([`Engine::showing`]). Every draw comes from the engine's own rng, so real play from
+    /// hour of day so many minutes from now. `each` gets every minute with the weather of ours
+    /// it shows ([`Engine::showing`]). Every draw comes from the engine's own rng, so real play from
     /// `l` on brings the same weathers. The game isn't told: what it shows and its timer are where
     /// they were, and a change left running is timed on a timer that went along.
     pub fn play_on(
@@ -1297,7 +1304,7 @@ impl Engine {
         minutes: i64,
         minute_ms: u64,
         hour_after: impl Fn(i64) -> u32,
-        mut each: impl FnMut(i64, Option<u32>),
+        mut each: impl FnMut(Coming),
     ) {
         let mut sky = (l.from, l.to, l.blend);
         for m in 0..=minutes {
@@ -1319,7 +1326,7 @@ impl Engine {
                 holder: if self.held.is_some() { Holder::Us } else { Holder::Nobody },
                 hour: hour_after(m),
             });
-            each(l.clock_min + m, self.showing(now_ms));
+            each(Coming { from_min: l.clock_min + m, weather: self.showing(now_ms), spell: self.spell_kind() });
         }
     }
 
@@ -1331,7 +1338,7 @@ impl Engine {
         let (held, blend) = (self.held, self.blend);
         // The dark screen is the skip's own: no spell starts partway through for it.
         self.snap = false;
-        self.play_on(l, minutes, minute_ms, hour_after, |_, _| {});
+        self.play_on(l, minutes, minute_ms, hour_after, |_| {});
         // A change left running is timed on a game timer that never got there: it is done.
         if let Some(b) = self.blend.take() {
             self.held = Some(b.to);
@@ -3014,7 +3021,7 @@ mod tests {
         let mut changes: Vec<Coming> = Vec::new();
         for (m, &weather) in played.iter().enumerate() {
             if changes.last().is_none_or(|c| c.weather != weather) {
-                changes.push(Coming { from_min: l.clock_min + m as i64, weather });
+                changes.push(Coming { from_min: l.clock_min + m as i64, weather, spell: None });
             }
         }
         // A change right at the end may fall on one side of it only.
@@ -3067,7 +3074,7 @@ mod tests {
             e.tick(&l);
             let told = e.ahead(&l, 1_200, 2_000, |_| 12);
             let mut last = None;
-            e.play_on(&l, 1_200, 2_000, |_| 12, |_, weather| last = weather);
+            e.play_on(&l, 1_200, 2_000, |_| 12, |now| last = now.weather);
             assert_eq!(last, told.last().unwrap().weather);
             assert!(e.spell_left(&Look { clock_min: 2_200, ..l }).unwrap() > 0);
         }
@@ -3082,7 +3089,7 @@ mod tests {
         let before = format!("{e:?}");
         let told = e.ahead(&l, 3_600, 2_000, |_| 12);
         assert_eq!(format!("{e:?}"), before);
-        assert_eq!(told[0], Coming { from_min: 1_000, weather: e.current.map(Kind::hash) });
+        assert_eq!(told[0], Coming { from_min: 1_000, weather: e.current.map(Kind::hash), spell: e.spell_kind() });
         assert!(told.windows(2).all(|w| w[0].from_min < w[1].from_min && w[0].weather != w[1].weather));
         assert_eq!(told, e.ahead(&l, 3_600, 2_000, |_| 12));
     }
@@ -3111,7 +3118,7 @@ mod tests {
         e.snap_next();
         let l = look(0, 1_000, false, Holder::Nobody);
         e.tick(&l);
-        assert_eq!(e.ahead(&l, 3_600, 2_000, |_| 3), [Coming { from_min: 1_000, weather: Some(hash::HURRICANE) }]);
+        assert_eq!(e.ahead(&l, 3_600, 2_000, |_| 3), [Coming { from_min: 1_000, weather: Some(hash::HURRICANE), spell: None }]);
     }
 
     #[test]
