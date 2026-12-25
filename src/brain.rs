@@ -3031,6 +3031,10 @@ impl Engine {
         if self.held.is_some() {
             let parts = Parts { main: weather, with: self.mixing.map(|m| (m.with, m.share)) };
             let at = At { min: on_time(self.current_end_min, l.clock_min), ..at };
+            // Not over a timed change of something else's: a mission's ends in a hold of its own (see
+            // [`Engine::is_done`]).
+            let waited = l.clock_min.saturating_sub(self.current_end_min);
+            let over = over && !(self.others_change && waited < (MOST_WAIT_MS / self.tuning.minute_ms()) as i64);
             return if over && self.move_on(parts, at, false) { self.blend_in(l) } else { self.stay(l) };
         }
         if snap {
@@ -4205,6 +4209,35 @@ mod tests {
         assert_eq!(stuck.tick(&heading(len_ms + MOST_WAIT_MS, 1, k)), Act::Hold(k));
         e.others_change = false;
         assert_eq!(e.tick(&heading(len_ms + 2_000, 1, k)), Act::Hold(k));
+    }
+
+    #[test]
+    fn no_change_begins_over_a_missions_timed_one() {
+        for seed in 1..=20 {
+            let (mut e, mut l) = midway(seed);
+            while e.held.is_none() || l.clock_min < e.current_end_min {
+                l = Look { now_ms: l.now_ms + 2_000, clock_min: l.clock_min + 1, ..l };
+                l.hour = hour_at(l.clock_min);
+                if l.clock_min == e.current_end_min && e.held.is_some() {
+                    break;
+                }
+                e.tick(&l);
+                shown_by(&e, &mut l);
+            }
+            e.others_change = true;
+            let current = e.current;
+            for _ in 0..30 {
+                assert!(matches!(e.tick(&l), Act::Nothing | Act::Mix { began: false, .. }), "seed {seed}");
+                l.now_ms += 1_000;
+            }
+            // One that never ends is waited for only so long.
+            let mut stuck = e.clone();
+            let late = Look { clock_min: l.clock_min + 150, now_ms: l.now_ms + 1_000, ..l };
+            assert!(matches!(stuck.tick(&late), Act::Step { .. }));
+            // It is over, and it was no mission's: ours comes now.
+            e.others_change = false;
+            assert!(e.current == current && matches!(e.tick(&l), Act::Step { .. }), "seed {seed}");
+        }
     }
 
     #[test]

@@ -12,6 +12,7 @@
   restart of the game no longer moves some of the hours by a few minutes (#17).
 - When another mod starts or stops running the game's clock (in real time, say), the weathers planned keep
   their minutes of play instead, so they come at other hours once (#17).
+- A change of the mod's no longer begins over one that a mission has just begun (#17).
 - The phone always has an icon and a temperature for the mod's weather. The light overcast that the mod
   used is one the phone knows nothing about: its home screen, the game's Weather app and Weather+ showed 0
   degrees and no icon in it. It is the game's other light overcast now, and at the start the mod leaves out
