@@ -16,6 +16,7 @@ pub mod fade;
 pub mod game;
 pub mod hook;
 pub mod log;
+pub mod names;
 pub mod os;
 #[cfg(target_os = "linux")]
 pub mod pengvin;

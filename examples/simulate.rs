@@ -182,15 +182,21 @@ fn main() {
             gaps[gaps.len() - 1]
         );
     }
+    fades.sort_unstable();
     let share = |lo: u64, hi: u64| fades.iter().filter(|s| (lo..hi).contains(*s)).count() as f64 * 100.0 / fades.len().max(1) as f64;
     println!(
-        "fades: {:.0}% under a minute, {:.0}% 1 to 2 minutes, {:.0}% longer; {} s on average, {} to {} s",
-        share(0, 60),
-        share(60, 120),
-        share(120, u64::MAX),
+        "fades: {:.1}% under 75 s, {:.0}% to 2 minutes, {:.0}% to 3, {:.0}% to 5, {:.0}% longer; {} s on average, half of them under {}, one of ten over {}, {} to {} s; the sky changes {:.0}% of the time",
+        share(0, 75),
+        share(75, 120),
+        share(120, 180),
+        share(180, 300),
+        share(300, u64::MAX),
         fades.iter().sum::<u64>() / fades.len().max(1) as u64,
-        fades.iter().min().unwrap_or(&0),
-        fades.iter().max().unwrap_or(&0)
+        fades.get(fades.len() / 2).unwrap_or(&0),
+        fades.get(fades.len() * 9 / 10).unwrap_or(&0),
+        fades.first().unwrap_or(&0),
+        fades.last().unwrap_or(&0),
+        fades.iter().sum::<u64>() as f64 / (play_hours * 36) as f64
     );
     if !mixed.is_empty() {
         let percent = |n: usize| n as f64 * 100.0 / mixed.len() as f64;

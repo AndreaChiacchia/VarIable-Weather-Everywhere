@@ -146,8 +146,8 @@ long_spells = rare
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
-;   varied = each its own: about half take 1 to 2 minutes, a quarter less (down to half a minute), and
-;            one in six or seven is a slow one of 4 to 10 minutes (at most about two thirds of the
+;   varied = each its own: about three quarters take 1 to 3 minutes (75 seconds at the quickest), and
+;            one in eight or nine is a slow one of 5 to 12 minutes (at most about two thirds of the
 ;            time the new weather lasts)
 ;   even   = always 45 to 90 seconds
 fades = varied
@@ -168,12 +168,11 @@ hurricanes = 1
 ; stays the same. 0 = the general versions only.
 seasonal = 1
 
-; 1 = rain that falls. Most of the game's rain weathers bring the clouds but no rain: their
-; precipitation presets are dry. This gives each one the game's own rainy preset of its kind, as
+; 1 = for a game where rain weathers bring the clouds but no rain. Most of their precipitation
+; presets are dry: this gives each one the game's own rainy preset of its kind, as
 ; VODKA's Rain Fix and the Larp Universal Rain Fix do (either can stay on alongside). Story
-; missions keep the game's presets. 0 = leave the presets alone: then only some of the
-; rain weathers rain, the others bring the clouds alone. The log lists which ones should rain, by
-; the game's own data, and a long rainy spell keeps to those.
+; missions keep the game's presets. 0 = leave the presets alone. It can rain all the same: under
+; PengVIn it does. The log tells how much it rained under each rain weather, after it.
 rain_fix = 0
 
 ; 1 = the phone's Weather app forecasts the mod's weather: its next hours and tomorrow. Under

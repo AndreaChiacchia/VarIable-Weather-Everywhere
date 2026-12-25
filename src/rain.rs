@@ -5,7 +5,9 @@
 //! at +0x28, whose `f32` at +0x18 is how hard it rains. The types the weather cycle uses (index 17
 //! on: `am_rain`, `am_thunder_storm`, the seasonal `_sp`/`_su`/`_au` ones, and the ones the mod
 //! picks) point at regional presets that are dry under larp, so rain clouds roll in and nothing
-//! falls. This points each rainy type whose preset is dry at the game's own rainy preset of its
+//! falls. (That number alone doesn't tell: under PengVIn it rained under types whose preset is dry.
+//! The game works out the rain at the camera anew each frame, at 0x2371230 on 1.0.2.1, from other
+//! values, and takes the preset's only where the weather is cut to.) This points each rainy type whose preset is dry at the game's own rainy preset of its
 //! kind: those of the base types 0 to 16 (drizzle, rain, thunderstorm, hurricane, shower), found
 //! by name and checked to rain before anything is changed.
 //!
@@ -117,14 +119,6 @@ fn rain(m: &impl Mem, preset: usize) -> Option<f32> {
         return None;
     }
     m.f32(preset + PRESET_RAIN).filter(|r| r.is_finite())
-}
-
-/// Whether the preset weather type `i` points at now rains (`None`: it can't be read).
-pub fn falls(m: &impl Mem, table: usize, i: usize) -> Option<bool> {
-    if table == 0 || i >= MAX_TYPES {
-        return None;
-    }
-    preset_of(m, table, i).and_then(|p| rain(m, p)).map(|r| r > 0.0)
 }
 
 impl RainFix {
@@ -441,13 +435,5 @@ mod tests {
         assert_eq!(r.restored, 2);
         assert_eq!(preset(&m, TABLE, 22), preset_at(20));
         assert_eq!(f.active(), 0);
-    }
-
-    #[test]
-    fn whether_a_preset_rains_is_read_off_the_table() {
-        let m = world(TABLE, &[(kind::RAIN, 20, 0.0), (kind::RAIN, 21, 0.7)]);
-        let told = [7, 8, 9, FIRST_CYCLE_TYPE, FIRST_CYCLE_TYPE + 1, FIRST_CYCLE_TYPE + 2, usize::MAX].map(|i| falls(&m, TABLE, i));
-        assert_eq!(told, [Some(true), Some(true), Some(false), Some(false), Some(true), None, None]);
-        assert_eq!(falls(&m, 0, 7), None);
     }
 }
