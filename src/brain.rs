@@ -538,10 +538,10 @@ impl SunnyBreaks {
 /// How long the changes from one weather to the next take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fades {
-    /// Each its own length, whatever the weathers: mostly a minute or two, now and then half a
-    /// minute or several minutes, and at most half of the time the new weather lasts (though never
-    /// under half a minute). One in five or so is a slow one, up to ten minutes and two thirds of
-    /// that time.
+    /// Each its own length, whatever the weathers: mostly two minutes or three, now and then a little
+    /// over one or up to five, and at most half of the time the new weather lasts. One in five or so is
+    /// a slow one, up to twelve minutes and two thirds of that time. Only for a weather that is over
+    /// within two minutes it is quicker, down to half a minute.
     Varied,
     /// All much alike: 45 to 90 seconds.
     Even,
@@ -1234,8 +1234,8 @@ impl Tuning {
     /// fits it to the weather.
     pub const fn blend_ms(&self) -> (u64, u64) {
         match (self.fades, self.fast) {
-            (Fades::Varied, false) => (30_000, 240_000),
-            (Fades::Varied, true) => (15_000, 120_000),
+            (Fades::Varied, false) => (75_000, 300_000),
+            (Fades::Varied, true) => (37_500, 150_000),
             (Fades::Even, false) => (45_000, 90_000),
             (Fades::Even, true) => (20_000, 30_000),
         }
@@ -1248,15 +1248,9 @@ impl Tuning {
         if self.fades == Fades::Even {
             return rng.between(lo, hi);
         }
-        let left_ms = left_min.saturating_mul(self.minute_ms());
         // A slow one, where the weather lasts long enough for it.
-        let slowest = self.slowest_ms().min(left_ms / 3 * 2);
-        let (lo, hi) = if rng.chance(SLOW_FADES) && slowest > hi {
-            (hi, slowest)
-        } else {
-            // Half of the weather's time at most: the rest of it shows the weather itself.
-            (lo, hi.min(left_ms / 2).max(lo))
-        };
+        let (usual, slow) = self.most_ms(left_min);
+        let (lo, hi) = if rng.chance(SLOW_FADES) && slow > hi { (hi, slow) } else { (lo.min(usual), usual) };
         // Two draws averaged, on a scale of ratios: the middle likeliest, both ends rare, and as
         // often half the usual length as twice it.
         let x = (rng.below(1_001) + rng.below(1_001)) as f64 / 2_000.0;
@@ -1268,27 +1262,37 @@ impl Tuning {
         match self.fades {
             Fades::Even => fade_ms,
             Fades::Varied => {
-                let (lo, hi) = self.blend_ms();
-                let left_ms = left_min.saturating_mul(self.minute_ms());
                 // (A slow one that is cut short is an ordinary one.)
-                let slowest = fade_ms.min(left_ms / 3 * 2);
-                if slowest > hi { slowest } else { fade_ms.min(hi).min(left_ms / 2).max(lo) }
+                let (usual, slow) = self.most_ms(left_min);
+                if fade_ms.min(slow) > self.blend_ms().1 { fade_ms.min(slow) } else { fade_ms.min(usual) }
             }
         }
+    }
+
+    /// Real ms an ordinary varied fade and a slow one take at most, to a weather with `left_min`
+    /// weather minutes: half of its time and two thirds, so that the rest shows the weather itself.
+    fn most_ms(&self, left_min: u64) -> (u64, u64) {
+        let (lo, hi) = self.blend_ms();
+        let left_ms = left_min.saturating_mul(self.minute_ms());
+        // (The quickest there is can take two thirds too. A weather that is over at once still takes
+        // a little while.)
+        let two_thirds = (left_ms / 3 * 2).max(lo / 5 * 2);
+        (hi.min(left_ms / 2).max(lo).min(two_thirds), self.slowest_ms().min(two_thirds))
     }
 
     /// Real ms the slowest change blends over.
     const fn slowest_ms(&self) -> u64 {
         match self.fades {
-            Fades::Varied => self.blend_ms().1 / 2 * 5,
+            Fades::Varied => self.blend_ms().1 / 5 * 12,
             Fades::Even => self.blend_ms().1,
         }
     }
 
-    /// Real ms a change drawn as `fade_ms` takes along `route`: one that has a longer way to go, out
-    /// of a mix or into one, isn't faster for it than the shortest there is.
-    fn over(&self, fade_ms: u64, route: &Route) -> u64 {
-        fade_ms.max((self.blend_ms().0 as f32 * route.len()) as u64)
+    /// Real ms a change drawn as `fade_ms` takes along `route`, to a weather with `left_min` weather
+    /// minutes: one that has a longer way to go, out of a mix or into one, isn't faster for it than the
+    /// shortest there is, where that weather lasts long enough.
+    fn over(&self, fade_ms: u64, left_min: u64, route: &Route) -> u64 {
+        fade_ms.max(self.fade_within((self.blend_ms().0 as f32 * route.len()) as u64, left_min))
     }
 
     /// Real ms a weather minute lasts.
@@ -1299,8 +1303,10 @@ impl Tuning {
     /// The settings in words (see [`Engine::settings`]).
     fn words(&self) -> String {
         let Tuning { variance, mix, fair_share, light_share, spell_min: (least, most), long, fades, mixes, fast } = self;
+        // (With the times of the fades: a plan with an older version's is drawn anew.)
+        let (quickest, usual) = self.blend_ms();
         format!(
-            "{} {} {} {fair_share} {light_share} {least} {most} {} {} {mixes} {}",
+            "{} {} {} {fair_share} {light_share} {least} {most} {} {} {quickest} {usual} {mixes} {}",
             variance.name(),
             mix.hurricanes as u8,
             mix.sunny.name(),
@@ -1920,7 +1926,8 @@ impl Engine {
                     break;
                 }
                 let partner = p.partner.filter(|x| x.weather != p.weather);
-                plan.push(Planned { start_min: from, partner, fade_ms: p.fade_ms.clamp(shortest, slowest), ..p });
+                let fade_ms = self.tuning.fade_within(p.fade_ms.clamp(shortest, slowest), (p.end_min - from) as u64);
+                plan.push(Planned { start_min: from, partner, fade_ms, ..p });
                 from = p.end_min;
             }
         }
@@ -2309,7 +2316,8 @@ impl Engine {
     /// is there, how long the change takes (real ms) and its way.
     fn change(&self, sky: Sky, from: u32, p: &Planned) -> (Option<(Weather, f32)>, u64, Route) {
         let with = |min: i64| p.partner.map(|x| (x.weather, x.share_at(min)));
-        let len_ms = self.tuning.over(p.fade_ms, &way(sky, from, p.weather, with(p.start_min)));
+        let left_min = (p.end_min - p.start_min).max(0) as u64;
+        let len_ms = self.tuning.over(p.fade_ms, left_min, &way(sky, from, p.weather, with(p.start_min)));
         let with = with(p.start_min + (len_ms / self.tuning.minute_ms()) as i64);
         (with, len_ms, way(sky, from, p.weather, with))
     }
@@ -3566,11 +3574,11 @@ mod tests {
         let mut rng = Rng::new(41);
         let secs: Vec<u64> = (0..20_000).map(|_| t.fade_ms(24 * 60, &mut rng) / 1_000).collect();
         let share = |lo: u64, hi: u64| secs.iter().filter(|s| (lo..hi).contains(*s)).count() as f64 / secs.len() as f64;
-        assert!(secs.iter().all(|s| (30..=600).contains(s)));
-        assert!((0.4..0.5).contains(&share(60, 120)), "medium {}", share(60, 120));
-        assert!((0.03..0.1).contains(&share(30, 45)), "quick {}", share(30, 45));
-        assert!((0.18..0.22).contains(&share(240, 601)), "slow {}", share(240, 601));
-        assert!(share(480, 601) > 0.02, "slowest {}", share(480, 601));
+        assert!(secs.iter().all(|s| (75..=720).contains(s)));
+        assert!((0.45..0.6).contains(&share(120, 210)), "medium {}", share(120, 210));
+        assert!((0.03..0.1).contains(&share(75, 100)), "quick {}", share(75, 100));
+        assert!((0.18..0.22).contains(&share(300, 721)), "slow {}", share(300, 721));
+        assert!(share(580, 721) > 0.02, "slowest {}", share(580, 721));
     }
 
     #[test]
@@ -3578,18 +3586,22 @@ mod tests {
         let mut rng = Rng::new(42);
         for (fast, minute_ms) in [(false, 2_000), (true, 1_000)] {
             let t = Tuning { fast, ..shipped() };
-            let (least, most) = t.blend_ms();
+            let (lo, hi) = t.blend_ms();
             for left in [0u64, 20, 60, 90, 120, 200, 600] {
-                let half = left * minute_ms / 2;
+                let what = format!("{left} min, fast {fast}");
+                // (A little while for a weather that is over at once.)
+                let two_thirds = (left * minute_ms / 3 * 2).max(30_000 / if fast { 2 } else { 1 });
+                let (least, half) = (lo.min(two_thirds), (left * minute_ms / 2).clamp(lo, hi).min(two_thirds));
                 let lens: Vec<u64> = (0..2_000).map(|_| t.fade_ms(left, &mut rng)).collect();
-                let (usual, slow): (Vec<u64>, Vec<u64>) = lens.into_iter().partition(|&len| len <= most);
-                assert!(usual.iter().all(|&len| len >= least && len <= half.clamp(least, most)), "{left} min, fast {fast}");
+                assert!(lens.iter().all(|&len| t.fade_within(len, left) == len), "{what}");
+                assert!(lens.iter().all(|&len| t.fade_within(len, left / 2) <= two_thirds), "{what}");
+                let (usual, slow): (Vec<u64>, Vec<u64>) = lens.into_iter().partition(|&len| len <= hi);
+                assert!(usual.iter().all(|len| (least..=half).contains(len)), "{what}");
                 // Still varied in what time there is.
                 let longest = *usual.iter().max().unwrap();
-                assert!(longest >= half.clamp(least, most) * 85 / 100, "{left} min, fast {fast}: {longest}");
-                let slowest = (half / 3 * 4).min(t.slowest_ms());
-                assert!(slow.is_empty() == (slowest <= most) && slow.iter().all(|&len| len <= slowest), "{left} min, fast {fast}: {slow:?}");
-                assert!(slow.iter().chain(&usual).all(|&len| t.fade_within(len, left) == len && t.fade_within(len, left / 2) >= least));
+                assert!(longest >= half * 85 / 100, "{what}: {longest}");
+                let slowest = two_thirds.min(t.slowest_ms());
+                assert!(slow.is_empty() == (slowest <= hi) && slow.iter().all(|&len| len <= slowest), "{what}: {slow:?}");
             }
         }
     }
@@ -3623,9 +3635,10 @@ mod tests {
                     }
                     (Act::Hold(k) | Act::Mix { main: k, began: true, .. }, Some((b, lasts))) => {
                         assert_eq!(k, b.to);
-                        // Held for at least about as long as it took to come (a tick either way), after
-                        // a slow one half as long.
-                        let most = if b.len_ms > 240_000 { lasts as u64 * 4_000 / 3 } else { lasts as u64 * 1_000 };
+                        // Held for at least as long as it took to come, after a slow one (and in a
+                        // weather that is over within two and a half minutes) half as long.
+                        let short = b.len_ms > 300_000 || lasts < 75;
+                        let most = if short { lasts as u64 * 4_000 / 3 } else { lasts as u64 * 1_000 };
                         assert!(b.len_ms <= most, "{v:?}: {k:?} fades in over {} ms of {lasts} min", b.len_ms);
                         fading = None;
                         fades += 1;
@@ -3645,7 +3658,7 @@ mod tests {
             e.current_end_min = l.clock_min + 40;
             assert!(matches!(e.tick(&l), Act::Step { to: Weather { kind: Kind::Thunderstorm, .. }, .. }));
             assert_eq!(e.current_end_min, l.clock_min + 40);
-            assert!((30_000..=40_000).contains(&e.blend.unwrap().len_ms), "{:?}", e.blend);
+            assert!((30_000..=80_000 * 2 / 3).contains(&e.blend.unwrap().len_ms), "{:?}", e.blend);
         }
     }
 
@@ -4629,12 +4642,13 @@ mod tests {
         let b = s.e.blend.unwrap();
         assert!(s.e.mixes_given_up && s.e.blends_broken == 0);
         assert!((s.l.sky().0, s.l.sky().1) == (Kind::Clouds.hash(), Kind::Rain.hash()) && s.l.blend > 0.1, "{:?}", s.l);
-        assert!(b.to.kind == Kind::Rain && (150_000..220_000).contains(&b.len_ms), "{b:?}");
-        assert!(s.e.planned.iter().all(|p| p.fade_ms <= 240_000));
-        s.play(250);
+        let usual = s.e.tuning.blend_ms().1;
+        assert!(b.to.kind == Kind::Rain && (usual * 5 / 8..usual * 11 / 12).contains(&b.len_ms), "{b:?}");
+        assert!(s.e.planned.iter().all(|p| p.fade_ms <= usual));
+        s.play(usual / 1_000 + 10);
         assert_eq!(s.e.held, Some(Kind::Rain.into()));
         s.e.plan(&s.l, 100_000, hour_at);
-        assert!(s.e.planned.len() > 100 && s.e.planned.iter().all(|p| p.fade_ms <= 240_000 && p.partner.is_none()));
+        assert!(s.e.planned.len() > 100 && s.e.planned.iter().all(|p| p.fade_ms <= usual && p.partner.is_none()));
         // One that shows the steps as given keeps them.
         let mut e = Sim::in_a_mix();
         e.play(2_000);
@@ -4820,11 +4834,12 @@ mod tests {
         assert!(s.e.planned.iter().all(|p| p.partner.is_none()));
         // Broken off again and again, outside missions.
         let mut s = Sim::in_a_mix();
+        let faded = s.e.tuning.blend_ms().1 / 1_000 + 10; // seconds
         for i in 1..=MIX_BREAKS {
             assert!(!s.e.mixes_given_up);
             (s.l.from, s.l.to) = (hash::SUNNY, hash::SUNNY);
             s.tick();
-            s.play(if i < MIX_BREAKS { 250 } else { 1 });
+            s.play(if i < MIX_BREAKS { faded } else { 1 });
         }
         assert!(s.e.mixes_given_up);
         // Now and then is no harm.
@@ -4832,7 +4847,7 @@ mod tests {
         for _ in 0..4 {
             (s.l.from, s.l.to) = (hash::SUNNY, hash::SUNNY);
             s.tick();
-            s.play(MIX_HOLDS_MS / 1_000 + 250);
+            s.play(MIX_HOLDS_MS / 1_000 + faded);
             s.e.current_end_min = s.l.clock_min + 1_000;
             s.e.spell.as_mut().unwrap().end_min = s.l.clock_min + 2_000;
         }
@@ -4857,7 +4872,10 @@ mod tests {
     fn a_change_is_no_faster_for_going_by_way_of_a_mix() {
         let t = shipped();
         let route = way((hash::CLOUDS, hash::OVERCAST, 0.4), hash::CLOUDS, Kind::Sunny.into(), None);
-        assert_eq!((t.over(30_000, &route), t.over(90_000, &route)), (42_000, 90_000));
+        let over = |ms, left| t.over(ms, left, &route);
+        assert_eq!((over(75_000, 600), over(150_000, 600)), (105_000, 150_000));
+        // But for a weather that is soon over.
+        assert_eq!((over(75_000, 60), over(75_000, 90)), (75_000, 90_000));
     }
 
     #[test]
@@ -5245,7 +5263,7 @@ mod tests {
         }
         for ms in [0, u64::MAX] {
             let plan = damaged(2, &move |p: &mut Planned| p.fade_ms = ms);
-            assert!((30_000..=240_000).contains(&plan[2].fade_ms) && plan.len() == right.len());
+            assert!((1..=e.tuning.slowest_ms()).contains(&plan[2].fade_ms) && plan.len() == right.len());
         }
         // The same for the weather now, and for when it began to rain.
         for since in [i64::MIN, i64::MIN + 1, -far, 0] {

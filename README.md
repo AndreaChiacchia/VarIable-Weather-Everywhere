@@ -71,9 +71,10 @@ fair spell is the same in every chapter. Missions keep their own weather.
   of building up from clear skies. The very first time, it starts partway through a spell, so
   you may load straight into a storm.
 * **No two fades alike.** Every change takes its own time, whatever the two weathers are: about
-  half take 1 to 2 minutes, a quarter less, down to half a minute, and one in six or seven is a slow one
-  of 4 to 10. A fade takes
-  half of the time the new weather lasts at most, a slow one two thirds, but never under half a minute
+  three quarters take 1 to 3 minutes, 75 seconds at the quickest, and one in eight or nine is a slow one
+  of 5 to 12. A fade takes
+  half of the time the new weather lasts at most, a slow one two thirds. Only for a weather that is over
+  within two minutes it is quicker, down to half a minute
   (`fades = even`: always 45 to 90 seconds). The
   mod moves the sky along a little every frame, the way the game's own weather changes go, so that
   all of it fades and nothing jumps at the end (only loading in and dark screens are instant). The log says
@@ -198,7 +199,7 @@ fade back to its own.
 | `spell_minutes_min` / `spell_minutes_max` | `10` / `90` | How long a spell lasts, in real minutes of play. |
 | `long_spells` | `rare` | Rainy, grey or sunny weather that settles in for half an in-game day to two: `off`, `rare` (one in about 10 in-game days) or `sometimes` (one in about 4). |
 | `variance` | `high` | How restless the weather is: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
-| `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 10 minutes, about half of them 1 to 2) or `even` (always 45 to 90 seconds). |
+| `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 75 seconds to 12 minutes, about three quarters of them 1 to 3) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `seasonal` | `1` | The weathers also come in the game's spring, summer and autumn versions, at random and in any chapter. `0`: the general versions only. |
