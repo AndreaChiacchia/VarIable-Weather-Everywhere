@@ -45,6 +45,11 @@ pub struct WeatherClock {
 }
 
 impl WeatherClock {
+    /// One that starts now. (It is a day on: a save from a little earlier may be loaded soon after.)
+    pub fn first() -> WeatherClock {
+        WeatherClock { ms: 24 * HOUR_MS * crate::brain::WEATHER_MINUTES_PER_REAL_MINUTE, ..WeatherClock::default() }
+    }
+
     /// Weather minutes so far.
     pub fn min(&self) -> i64 {
         (self.ms / 60_000) as i64
@@ -76,9 +81,12 @@ impl WeatherClock {
         self.ms += minutes.max(0) as u64 * MINUTE_MS * speed;
     }
 
-    /// The game's clock was set back by so many in-game minutes, and the plan's with it.
-    pub fn back(&mut self, minutes: i64, speed: u64) {
-        self.ms = self.ms.saturating_sub(minutes.max(0) as u64 * MINUTE_MS * speed);
+    /// The game's clock was set back by so many in-game minutes, and the plan's with it. `false`: this
+    /// one hasn't run for that long.
+    pub fn back(&mut self, minutes: i64, speed: u64) -> bool {
+        let earlier = self.ms.checked_sub(minutes.max(0) as u64 * MINUTE_MS * speed);
+        self.ms = earlier.unwrap_or(self.ms);
+        earlier.is_some()
     }
 }
 
@@ -322,10 +330,12 @@ mod tests {
             assert_eq!(Follow::of(ahead), follow);
         }
         let mut c = WeatherClock { ms: 100 * 150_000, ..WeatherClock::default() };
-        c.back(40, 30);
+        assert!(c.back(40, 30));
         assert_eq!(c.min(), 150);
-        c.back(61, 30);
-        assert_eq!(c.min(), 0);
+        // It hasn't run for that long.
+        assert!(!c.back(61, 30));
+        assert_eq!(c.min(), 150);
+        assert!(WeatherClock::first().back(MOST_BACK, 60));
     }
 
     #[test]

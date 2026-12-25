@@ -81,7 +81,7 @@ impl Options {
 /// How many sounds are left to ring out: one more ends the oldest.
 const MOST: usize = 4;
 
-/// How often in a row the sets are made without a sound being heard: then the game has none of them.
+/// How often in a row a set is made without the game having a sound of it: then it has no such set.
 const TRIES: u32 = 3;
 
 #[derive(Default)]
@@ -90,8 +90,8 @@ pub struct Sounds {
     sets: [Option<u32>; 2],
     /// The sounds made last, the oldest first.
     made: VecDeque<u32>,
-    /// Times the sets were made since a sound was last heard.
-    tries: u32,
+    /// Times each set was made since the game last had it.
+    tries: [u32; 2],
     /// Where the sounds come from, as last logged.
     logged: String,
     /// Which ones the game didn't make when asked, for the log.
@@ -112,29 +112,31 @@ unsafe fn has(n: &mut Natives, set: u32, sound: Sound) -> bool {
 
 impl Sounds {
     /// The app opens: the sets are made ready, as the phone's scripts do it. Those from the last time
-    /// stay while the game still has them (a loaded save may have cleared them away).
+    /// stay while the game still has them (a loaded save may have cleared them away, and the sounds made
+    /// with them: those are no longer ours to end then).
     ///
     /// # Safety
     /// On a game script thread.
     pub unsafe fn ready(&mut self, n: &mut Natives) {
-        let mut makes = false;
-        for (kept, set) in self.sets.iter_mut().zip(Set::ALL) {
-            // SAFETY: as the caller vouches; then (u32 name, i32 0) -> i32, and (i32 set).
+        // SAFETY: as the caller vouches.
+        let there = self.sets.map(|kept| kept.is_some_and(|set| Sound::ALL.iter().any(|&s| unsafe { has(n, set, s) })));
+        if there == [false; 2] {
+            self.made.clear();
+        }
+        for (((kept, set), tries), there) in self.sets.iter_mut().zip(Set::ALL).zip(&mut self.tries).zip(there) {
+            if there || *tries >= TRIES {
+                *tries = if there { 0 } else { *tries };
+                continue;
+            }
+            *tries += 1;
+            // SAFETY: as the caller vouches; (u32 name, i32 0) -> i32, and (i32 set).
             unsafe {
-                if kept.is_some_and(|set| Sound::ALL.iter().any(|&s| has(n, set, s))) {
-                    continue;
-                }
-                if self.tries >= TRIES {
-                    return;
-                }
-                makes = true;
                 *kept = handle(n.ask(id::SOUND_SET_CREATE, &[u32_arg(joaat(set.name())), 0]));
                 if let Some(set) = *kept {
                     n.ask(id::SOUND_SET_LOAD, &[u32_arg(set)]);
                 }
             }
         }
-        self.tries += makes as u32;
     }
 
     /// Logs where the sounds come from, when it isn't as last time. (Asked when one is played: the sets
@@ -191,7 +193,6 @@ impl Sounds {
                 return;
             };
             self.made.push_back(made);
-            self.tries = 0;
             n.ask(id::SOUND_PREPARE, &[u32_arg(made)]);
             n.ask(id::SOUND_PLAY, &[u32_arg(made), options.arg()]);
         }

@@ -97,6 +97,12 @@ longer. Otherwise the plan goes on from where it was, at other hours, unless the
 where the plan was. When the game's clock stands still for over five minutes of play, the weather goes on
 by play time.
 
+When another mod runs the game's clock (in real time, say), its hours would make weathers of hours of play,
+or of seconds. A clock whose minutes leave the range of the game's own (0.8 to 15 seconds), four times as
+fast or slow as before, for a minute of play, is taken for that: every hour of day is then taken to be as
+much faster or slower, and the weathers planned keep their minutes of play and move to other hours. So they do
+when that mod is gone.
+
 The plan, the mod's clock and the game's at that moment are saved to `VarIableWeather.state`, which every
 later version has to read. (Up to 1.0.0 the plan was in minutes of play, by the figures timed until then. Such
 a file has no `time`, and its plan is taken over at the hours it had.) It also has the settings last played

@@ -8,7 +8,10 @@
   the minutes of play give way. A weather is drawn to last minutes of play by how fast its hours usually go,
   also those not timed yet, and no change gets quicker than before (#17).
 - A loaded save or a mission that sets the game's clock leaves the plan at its hours too: up to a day on, the
-  weather is the one planned for then, and up to three hours back, the plan waits (#17).
+  weather is the one planned for then, and up to three hours back, the plan waits. And a
+  restart of the game no longer moves some of the hours by a few minutes (#17).
+- When another mod starts or stops running the game's clock (in real time, say), the weathers planned keep
+  their minutes of play instead, so they come at other hours once (#17).
 - The phone always has an icon and a temperature for the mod's weather. The light overcast that the mod
   used is one the phone knows nothing about: its home screen, the game's Weather app and Weather+ showed 0
   degrees and no icon in it. It is the game's other light overcast now, and at the start the mod leaves out

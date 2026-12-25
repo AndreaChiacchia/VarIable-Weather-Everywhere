@@ -63,9 +63,13 @@ const MOST_MINUTE_MS: u32 = 120_000;
 const ENOUGH_MINUTES: u32 = 10;
 /// A clock running at quite another speed than just before is believed after so many minutes in a row.
 const ENOUGH_ODD: u32 = 5;
-/// A clock so many times as fast or slow as it should be isn't the game's own doing: another mod sets
-/// it, at every hour.
-const ANOTHERS: u64 = 5;
+/// The game's own clock has minutes of 1.2 to 8.1 seconds, as timed in the game, and none out of this
+/// range (real ms).
+const GAMES_OWN_MS: std::ops::RangeInclusive<u64> = 800..=15_000;
+/// So one that leaves it, or comes back into it, and is so many times as fast or slow as before, for this
+/// long (ms of play), is set by another mod, or not any more: at every hour.
+const ANOTHERS: u64 = 4;
+const ANOTHERS_MS: u64 = 60_000;
 
 /// How long an in-game minute lasts at each hour of the day. The weather goes by the game's clock, and
 /// this says how much play an in-game hour holds, so that a weather is drawn to last minutes of play.
@@ -90,6 +94,15 @@ pub struct Pace {
     /// long they lasted together.
     timed: (u32, u64),
     odd: (u32, u64),
+    /// Those in a row that aren't of the clock there was ([`ANOTHERS`]): how many, how long they lasted together, and
+    /// how long they should have.
+    anothers: (u32, u64, u64),
+}
+
+/// Whether a minute of `ms` is none of a clock that has `usual` for one ([`ANOTHERS`]).
+fn is_anothers(ms: u64, usual: u64) -> bool {
+    let own = GAMES_OWN_MS.contains(&ms) && GAMES_OWN_MS.contains(&usual);
+    !own && (ms > usual * ANOTHERS || ms * ANOTHERS < usual)
 }
 
 impl Default for Pace {
@@ -111,6 +124,7 @@ impl Pace {
             began: None,
             timed: (0, 0),
             odd: (0, 0),
+            anothers: (0, 0, 0),
         }
     }
 
@@ -138,32 +152,60 @@ impl Pace {
 
     /// One look at the game's clock (`game_min`, in in-game minutes) at `play_ms` of play, with play
     /// time `counting` or not. Only whole minutes seen from their start to their end count.
-    pub fn watch(&mut self, game_min: i64, play_ms: u64, counting: bool) {
-        let Some(last) = self.last.replace(game_min) else { return };
+    /// `true`: another mod runs the clock now, or not any more, so every hour lasts so much longer or
+    /// shorter than up to now.
+    pub fn watch(&mut self, game_min: i64, play_ms: u64, counting: bool) -> bool {
+        let Some(last) = self.last.replace(game_min) else { return false };
         if game_min == last {
             if !counting {
                 self.began = None;
             }
-            return;
+            return false;
         }
         let hour = hour_of(last);
         let on = game_min == last + 1;
         let began = std::mem::replace(&mut self.began, (on && counting).then_some(play_ms));
+        let mut anothers = false;
         if let Some(began) = began.filter(|_| on && counting) {
-            self.timed_minute(hour, play_ms.saturating_sub(began));
+            let ms = play_ms.saturating_sub(began);
+            self.timed_minute(hour, ms);
+            anothers = self.is_anothers_now(hour, ms);
         }
         if !(0..60).contains(&(game_min - last)) {
             self.now = None; // another time of day
         }
         if hour_of(game_min) != hour || !(0..60).contains(&(game_min - last)) {
             let (n, ms) = std::mem::take(&mut self.timed);
-            if n >= ENOUGH_MINUTES {
-                let ms = (ms / n as u64) as u32;
+            let ms = ms / n.max(1) as u64;
+            if n >= ENOUGH_MINUTES && !is_anothers(ms, self.minute_ms(hour)) {
+                let ms = ms as u32;
                 // It differs from day to day: the middle of what it was and is.
                 let known = Some(self.hours[hour]).filter(|&ms| ms != 0).unwrap_or(ms);
                 self.hours[hour] = ((known + ms) / 2).clamp(LEAST_MINUTE_MS, MOST_MINUTE_MS);
             }
         }
+        anothers
+    }
+
+    /// A minute of `ms` at `hour`: whether another mod must have set the clock's speed by now. Then
+    /// every hour is taken to be as much faster or slower.
+    fn is_anothers_now(&mut self, hour: usize, ms: u64) -> bool {
+        let usual = self.minute_ms(hour);
+        let (n, sum, should) = self.anothers;
+        if !is_anothers(ms, usual) {
+            self.anothers = (0, 0, 0);
+            return false;
+        }
+        self.anothers = if n > 0 && (sum > should) == (ms > usual) { (n + 1, sum + ms, should + usual) } else { (1, ms, usual) };
+        let (n, sum, should) = self.anothers;
+        if n < ENOUGH_ODD || sum < ANOTHERS_MS {
+            return false;
+        }
+        let now = |ms: u32| (ms as u64 * sum / should).clamp(LEAST_MINUTE_MS as u64, MOST_MINUTE_MS as u64) as u32;
+        self.base = now(self.base);
+        self.hours = self.hours.map(|ms| if ms == 0 { 0 } else { now(ms) });
+        (self.timed, self.anothers) = ((0, 0), (0, 0, 0));
+        true
     }
 
     fn timed_minute(&mut self, hour: usize, ms: u64) {
@@ -185,12 +227,7 @@ impl Pace {
             }
             let (n, sum) = std::mem::take(&mut self.odd);
             add(&mut self.timed, (n, sum));
-            let (now, usual) = (sum / n as u64, self.minute_ms(hour));
-            if now > usual * ANOTHERS || now * ANOTHERS < usual {
-                let base = self.base as u64 * now / usual;
-                self.base = base.clamp(LEAST_MINUTE_MS as u64, MOST_MINUTE_MS as u64) as u32;
-            }
-            now
+            sum / n as u64
         };
         self.now = Some(now.clamp(LEAST_MINUTE_MS as u64, MOST_MINUTE_MS as u64) as u32);
     }
@@ -369,6 +406,47 @@ mod tests {
         run(&mut p, EVENING, 7, |_| 60_000.0);
         assert!((0..24).all(|h| (20_000..=MOST_MINUTE_MS as u64).contains(&p.minute_ms(h))), "{:?}", p.by_hour());
         assert!((59_000..=61_000).contains(&p.minute_ms(22)));
+        // Also with hours timed before, in the player's game, and after a restart in between.
+        let timed = [1999, 5591, 2990, 0, 0, 0, 3896, 0, 3139, 4981, 5786, 5049, 4368, 4200, 3431, 4535, 6230, 6895, 7132, 7132, 6756, 4310, 2721, 2071];
+        let at = 100 * 1440 + 14 * 60 + 10;
+        for ms in [60_000.0, 500.0] {
+            let mut p = Pace::known(5_000, timed);
+            let usual = p.by_hour();
+            run(&mut p, at, 300, |_| ms);
+            let other = p.by_hour();
+            let about = |a: u32, b: f64| (0.3..3.3).contains(&(a as f64 / b));
+            assert!(other.iter().all(|&a| about(a, ms)), "{other:?}");
+            let (base, hours) = p.figures();
+            let mut p = Pace::known(base, hours);
+            run(&mut p, at + 300, 300, |_| ms);
+            assert!(p.by_hour().iter().all(|&a| about(a, ms)), "{:?}", p.by_hour());
+            // And without that mod again.
+            run(&mut p, at + 600, 300, |h| usual[h] as f64);
+            assert!(p.by_hour().iter().zip(usual).all(|(&a, b)| about(a, b as f64)), "{:?}", p.by_hour());
+        }
+    }
+
+    #[test]
+    fn another_mods_clock_is_told_once_and_the_games_own_never() {
+        let told = |p: &mut Pace, from: i64, minutes: i64, ms: &dyn Fn(i64) -> u64| {
+            let (mut play, mut n) = (1_000, 0);
+            for m in from..from + minutes {
+                n += p.watch(m, play, true) as u32;
+                play += ms(m);
+            }
+            n
+        };
+        // The speeds timed in the game, from the fastest to the slowest, in stretches and by turns.
+        for step in [1, 7, 60, 600] {
+            let mut p = Pace::default();
+            let ms = |m: i64| [1_200, 7_400, 3_000, 8_133, 1_600, 6_300][(m / step % 6) as usize];
+            assert_eq!(told(&mut p, EVENING, 5_000, &ms), 0, "{step}");
+        }
+        // A real-time clock, and one that stops for a while now and then.
+        let mut p = Pace::default();
+        assert_eq!(told(&mut p, EVENING, 100, &|_| 60_000), 1);
+        let mut p = Pace::default();
+        assert_eq!(told(&mut p, EVENING, 1_000, &|m| if m % 6 < 3 { 5_000 } else { 90_000 }), 0);
     }
 
     #[test]
