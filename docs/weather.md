@@ -20,7 +20,10 @@ spell is the same in every chapter. Missions keep their own weather.
 lasts 8 to 24 minutes (`variance = high`), now and then up to about an hour and a half, storms most of
 all. A sunny break in a changeable spell lasts 8 to 16. In a fair spell the open sky lasts 24 to 60
 minutes at a time, and what passes through it 8 to 16. The sky is changing for about a quarter of the
-time, and settled for the rest.
+time, and settled for the rest. All of this is about: the plan goes by the game's clock, whose hours go by
+faster on one day than on the next, and its hours are what stays. An hour that goes twice as fast as it
+usually does has half as much of a weather in it. The changes don't get quicker than their shortest, two and
+a half minutes, but where the weather itself is soon over.
 
 **What follows what.** A fair or light spell is always followed by a changeable one or a storm system
 (unless their shares come to more than half). One stretch of steady rain and storms never outlasts
@@ -28,7 +31,7 @@ about three hours of play.
 
 **Long spells.** About once in 10 in-game days a long spell comes: rainy (almost half of them), grey
 or sunny. It lasts half an in-game day to a day, one in seven up to two, so it can rain for a day or
-two on end. An in-game day is two to three hours of play. The weather still changes now and then,
+two on end. An in-game day is about two hours of play. The weather still changes now and then,
 but only among that spell's few (one in a mix may be from outside them, mostly a close one), and a
 long rain eases to showers and drizzle in between. There is no thunder and no storm in one, there are
 never two in a row, and a rainy one doesn't come next to a storm system.
@@ -75,9 +78,11 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
 
 * **It is planned a day ahead.** The mod draws its weathers about a day of the game's ahead, writes
   the plan down and keeps to it: new ones are only ever added at its end. The phone's forecast, the
-  schedule and a night's sleep all go by it. It follows the game's clock, so a dark screen or a
-  cutscene doesn't shift it. If the game's clock is set (a mission, a loaded save), the weathers
-  planned stay the same, at other times of day.
+  schedule and a night's sleep all go by it. A weather planned for 15:00 comes at 15:00, however fast
+  the game's clock runs until then. If that clock is set (a mission, a loaded save), the plan stays at its
+  hours as well: up to a day on, the weather goes on to the one planned for then, and up to three hours
+  back, the weather there is lasts until the plan goes on. After a longer jump (another save, mostly) the
+  weathers planned are the same, at other times of day.
 * **The plan outlasts updates and new settings.** They count for the weathers planned after it. Only what
   you turn off is gone at once: hurricanes, sunny breaks, a share of 0 or long spells. The plan stays up
   to the first weather that can't come any more, and is new from there on (if that is the weather there
@@ -100,7 +105,7 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   Of a mix it shows the stronger one. A mission can still hold it up, or move it by setting the clock.
 * **It doesn't wait while you sleep.** It moves on with the clock, so you sleep through the rain and
   wake up in the weather the forecast had for that hour. The same goes for anything else that skips
-  time in free roam. Loading a save, or a mission that sets the clock, leaves the weather as it is.
+  time in free roam.
 
 ## Weather+
 

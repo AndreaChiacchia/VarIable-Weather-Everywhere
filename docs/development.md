@@ -72,6 +72,14 @@ The values are `variance`, the hours of play, a seed, `fair_share`, `light_share
 `long_spells`, how many real minutes an in-game day lasts, and `mixes`. All of them can be left out,
 from the end.
 
+`examples/clock_speeds.rs` plays the weather by a game's clock that runs as unevenly as the real one. It
+shows how long weathers and changes last in play by day and by night, and whether the hours told stay and
+come true. The values are `variance`, in-game days, a seed, and by how many percent an hour differs from day to day:
+
+```sh
+cargo run --release --example clock_speeds -- medium 40 1 60
+```
+
 ## Development mode
 
 Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:

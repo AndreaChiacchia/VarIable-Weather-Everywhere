@@ -48,30 +48,41 @@ impl Question {
     }
 }
 
-/// How long an in-game minute lasts where nothing says otherwise: the game's default (real ms).
+/// The game's own figure for how long an in-game minute lasts (real ms), until it is asked.
 const GAME_MINUTE_MS: u32 = 5_000;
+/// How long they last by hour of the day where that wasn't timed yet, with that figure: as timed in the
+/// game over some days. The evening goes slowly and the night quickly.
+const TYPICAL_MS: [u32; 24] = [
+    2_500, 2_800, 2_700, 3_000, 3_300, 3_600, 3_900, 4_200, 4_700, 4_700, 5_500, 5_200, 4_300, 4_200, 3_800, 4_700, 6_200, 7_000, 7_100,
+    7_100, 6_800, 5_500, 2_800, 2_000,
+];
 /// The shortest and longest it is taken to last: beyond that a script plays with the clock.
 const LEAST_MINUTE_MS: u32 = 250;
 const MOST_MINUTE_MS: u32 = 120_000;
-/// An hour of day is timed once this many of its minutes were, and a clock running at quite
-/// another speed than known is believed after as many.
+/// An hour of day is timed once this many of its minutes were.
 const ENOUGH_MINUTES: u32 = 10;
+/// A clock running at quite another speed than just before is believed after so many minutes in a row.
+const ENOUGH_ODD: u32 = 5;
+/// A clock so many times as fast or slow as it should be isn't the game's own doing: another mod sets
+/// it, at every hour.
+const ANOTHERS: u64 = 5;
 
-/// How long an in-game minute lasts at each hour of the day. The weather goes by the game's clock,
-/// and this says how much weather an in-game hour holds, so that a weather lasts the minutes of
-/// play it was drawn for. `GET_MILLISECONDS_PER_GAME_MINUTE` tells a base speed only: the clock was
-/// timed slower than that in the game, and at other speeds at other hours of the day. So it is
-/// timed as it goes.
+/// How long an in-game minute lasts at each hour of the day. The weather goes by the game's clock, and
+/// this says how much play an in-game hour holds, so that a weather is drawn to last minutes of play.
+/// `GET_MILLISECONDS_PER_GAME_MINUTE` tells a base speed only: the clock was timed at other speeds in
+/// the game, from 1.2 to 7.4 seconds a minute. It goes mostly by the hour, but the same hour can be
+/// half or twice as fast the next day. So it is timed as it goes.
 ///
-/// What is told ahead counts on it, so an hour's figure changes only when that hour is over: it
-/// comes next almost a day later. Nothing is forgotten when the game tells another base speed.
+/// Nothing that is planned counts on it ([`crate::clock::Hours`]), only how much play that is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pace {
     /// What an in-game minute lasts at each hour of the day (real ms), 0 where not timed yet.
     hours: [u32; 24],
-    /// What it is taken to last there, and whether the game has told that.
-    rest: u32,
+    /// The game's own figure, and whether it has told it.
+    base: u32,
     told: bool,
+    /// How long they last just now, if that was timed.
+    now: Option<u32>,
     /// The in-game minute of the last look, and when it began (play time in ms), if seen.
     last: Option<i64>,
     began: Option<u64>,
@@ -88,13 +99,14 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// One timed before (0 for an hour not timed), and what a minute is taken to last elsewhere.
-    pub fn known(rest: u32, hours: [u32; 24]) -> Pace {
+    /// One timed before (0 for an hour not timed), and the game's own figure.
+    pub fn known(base: u32, hours: [u32; 24]) -> Pace {
         let sane = |ms: u32| ms.clamp(LEAST_MINUTE_MS, MOST_MINUTE_MS);
         Pace {
             hours: hours.map(|ms| if ms == 0 { 0 } else { sane(ms) }),
-            rest: sane(rest),
+            base: sane(base),
             told: true,
+            now: None,
             last: None,
             began: None,
             timed: (0, 0),
@@ -102,20 +114,25 @@ impl Pace {
         }
     }
 
-    /// What [`Pace::known`] takes.
-    pub fn figures(&self) -> (u32, [u32; 24]) {
-        (self.rest, self.hours)
+    /// One with these hours timed, for which the game is still to tell its own figure.
+    pub fn timed(hours: [u32; 24]) -> Pace {
+        Pace { told: false, ..Pace::known(GAME_MINUTE_MS, hours) }
     }
 
-    /// Whether the game's base speed is still wanted.
+    /// What [`Pace::known`] takes.
+    pub fn figures(&self) -> (u32, [u32; 24]) {
+        (self.base, self.hours)
+    }
+
+    /// Whether the game's own figure is still wanted.
     pub fn wants_base(&self) -> bool {
         !self.told
     }
 
-    /// The game's base speed, for the hours not timed.
+    /// The game's own figure.
     pub fn set_base(&mut self, base: u32) {
         if !self.told && (LEAST_MINUTE_MS..=MOST_MINUTE_MS).contains(&base) {
-            (self.rest, self.told) = (base, true);
+            (self.base, self.told) = (base, true);
         }
     }
 
@@ -135,69 +152,65 @@ impl Pace {
         if let Some(began) = began.filter(|_| on && counting) {
             self.timed_minute(hour, play_ms.saturating_sub(began));
         }
+        if !(0..60).contains(&(game_min - last)) {
+            self.now = None; // another time of day
+        }
         if hour_of(game_min) != hour || !(0..60).contains(&(game_min - last)) {
             let (n, ms) = std::mem::take(&mut self.timed);
             if n >= ENOUGH_MINUTES {
-                self.hours[hour] = ((ms / n as u64) as u32).clamp(LEAST_MINUTE_MS, MOST_MINUTE_MS);
+                let ms = (ms / n as u64) as u32;
+                // It differs from day to day: the middle of what it was and is.
+                let known = Some(self.hours[hour]).filter(|&ms| ms != 0).unwrap_or(ms);
+                self.hours[hour] = ((known + ms) / 2).clamp(LEAST_MINUTE_MS, MOST_MINUTE_MS);
             }
         }
     }
 
     fn timed_minute(&mut self, hour: usize, ms: u64) {
-        let known = self.minute_ms(hour);
-        let add = |sum: &mut (u32, u64)| *sum = (sum.0 + 1, sum.1 + ms);
-        if ms <= known * 2 && ms * 2 >= known {
+        let known = self.now_ms(hour);
+        let add = |sum: &mut (u32, u64), (n, ms): (u32, u64)| *sum = (sum.0 + n, sum.1 + ms);
+        let now = if ms <= known * 2 && ms * 2 >= known {
             self.odd = (0, 0);
-            return add(&mut self.timed);
-        }
-        // Once: the clock was stopped or set, or the game hung. Time and again: it is the speed now.
-        add(&mut self.odd);
-        let (n, sum) = self.odd;
-        if n >= ENOUGH_MINUTES {
-            let ms = (sum / n as u64).clamp(LEAST_MINUTE_MS as u64, MOST_MINUTE_MS as u64) as u32;
-            (self.hours[hour], self.rest) = (ms, ms);
-            (self.timed, self.odd) = ((0, 0), (0, 0));
-        }
-    }
-
-    /// Real ms an in-game minute lasts at `hour`.
-    pub fn minute_ms(&self, hour: usize) -> u64 {
-        let ms = self.hours[hour];
-        if ms == 0 { self.rest as u64 } else { ms as u64 }
-    }
-
-    /// Weather minutes of `weather_minute_ms` (real ms) from `now_min` (in-game minutes) to `hours`
-    /// in-game hours later.
-    pub fn minutes_ahead(&self, hours: f32, now_min: i64, weather_minute_ms: u64) -> i64 {
-        let (mut left, mut at, mut ms) = (hours as f64 * 60.0, now_min, 0.0);
-        while left > 0.0 {
-            let to_the_hour = 60 - at.rem_euclid(60);
-            let part = left.min(to_the_hour as f64);
-            ms += part * self.minute_ms(hour_of(at)) as f64;
-            left -= part;
-            at += to_the_hour;
-        }
-        (ms / weather_minute_ms.max(1) as f64).round() as i64
-    }
-
-    /// The in-game minute it is `minutes` weather minutes after `now_min`.
-    pub fn min_after(&self, now_min: i64, minutes: i64, weather_minute_ms: u64) -> i64 {
-        let (mut left, mut at) = (minutes.max(0) as u64 * weather_minute_ms, now_min);
-        loop {
-            let to_the_hour = 60 - at.rem_euclid(60);
-            let minute_ms = self.minute_ms(hour_of(at));
-            let ms = to_the_hour as u64 * minute_ms;
-            if left < ms {
-                return at + (left / minute_ms) as i64;
+            add(&mut self.timed, (1, ms));
+            (known * 3 + ms) / 4
+        } else {
+            // Once: the clock was stopped or set, or the game hung. Time and again: it is the speed now.
+            let (n, sum) = self.odd;
+            if (sum > known * n as u64) != (ms > known) {
+                self.odd = (0, 0);
             }
-            left -= ms;
-            at += to_the_hour;
+            add(&mut self.odd, (1, ms));
+            if self.odd.0 < ENOUGH_ODD {
+                return;
+            }
+            let (n, sum) = std::mem::take(&mut self.odd);
+            add(&mut self.timed, (n, sum));
+            let (now, usual) = (sum / n as u64, self.minute_ms(hour));
+            if now > usual * ANOTHERS || now * ANOTHERS < usual {
+                let base = self.base as u64 * now / usual;
+                self.base = base.clamp(LEAST_MINUTE_MS as u64, MOST_MINUTE_MS as u64) as u32;
+            }
+            now
+        };
+        self.now = Some(now.clamp(LEAST_MINUTE_MS as u64, MOST_MINUTE_MS as u64) as u32);
+    }
+
+    /// Real ms an in-game minute lasts just now, at `hour`.
+    pub fn now_ms(&self, hour: usize) -> u64 {
+        self.now.map_or_else(|| self.minute_ms(hour), |ms| ms as u64)
+    }
+
+    /// Real ms an in-game minute lasts at `hour` as a rule.
+    pub fn minute_ms(&self, hour: usize) -> u64 {
+        match self.hours[hour] {
+            0 => (TYPICAL_MS[hour] as u64 * self.base as u64 / GAME_MINUTE_MS as u64).clamp(LEAST_MINUTE_MS as u64, MOST_MINUTE_MS as u64),
+            ms => ms as u64,
         }
     }
 
-    /// The in-game hour of day `minutes` weather minutes after `now_min` (in-game minutes).
-    pub fn hour_after(&self, now_min: i64, minutes: i64, weather_minute_ms: u64) -> u32 {
-        hour_of(self.min_after(now_min, minutes, weather_minute_ms)) as u32
+    /// As [`Pace::minute_ms`], for each hour.
+    pub fn by_hour(&self) -> [u32; 24] {
+        std::array::from_fn(|hour| self.minute_ms(hour) as u32)
     }
 }
 
@@ -255,23 +268,10 @@ mod tests {
     /// The game's clock at 22:30 one evening.
     const EVENING: i64 = 100 * 1440 + 22 * 60 + 30;
 
-    #[test]
-    fn in_game_hours_are_weather_minutes_of_play() {
-        // Nothing timed yet: an in-game hour is five real minutes, a weather minute two real seconds.
-        let p = Pace::default();
-        assert_eq!(p.minutes_ahead(1.0, EVENING, 2_000), 150);
-        assert_eq!(p.minutes_ahead(24.0, EVENING, 2_000), 3_600);
-        // The development fast clock.
-        assert_eq!(p.minutes_ahead(1.0, EVENING, 1_000), 300);
-        for (minutes, hour) in [(0, 22), (74, 22), (75, 23), (225, 0), (3_600, 22)] {
-            assert_eq!(p.hour_after(EVENING, minutes, 2_000), hour, "{minutes}");
-        }
-    }
-
     /// The game's clock running on from `from` for `minutes`, `ms(hour)` real ms a minute, looked
     /// at every 30 ms.
     fn run(p: &mut Pace, from: i64, minutes: i64, ms: impl Fn(usize) -> f64) {
-        let (mut min, mut into, mut play) = (from, 0.0, 77_777);
+        let (mut min, mut into, mut play) = (from, 0.0, p.began.unwrap_or(77_777));
         while min < from + minutes {
             p.watch(min, play, true);
             play += 30;
@@ -281,43 +281,47 @@ mod tests {
                 min += 1;
             }
         }
+        p.watch(min, play, true);
+    }
+
+    fn near(is: u64, ms: f64) -> bool {
+        (is as f64 - ms).abs() < 40.0
     }
 
     #[test]
     fn the_clock_is_timed_by_the_hour() {
-        let ms = |h: usize| if (6..20).contains(&h) { 7_500.0 } else { 4_000.0 };
+        let ms = |h: usize| if (6..20).contains(&h) { 7_500.0 } else { 2_000.0 };
         let mut p = Pace::default();
         run(&mut p, EVENING, 1_500, ms);
         for h in 0..24 {
-            assert!((p.minute_ms(h) as f64 - ms(h)).abs() < 40.0, "hour {h}: {}", p.minute_ms(h));
+            // (Up to five minutes of another speed are taken for something else.)
+            assert!((p.minute_ms(h) as f64 / ms(h) - 1.0).abs() < 0.03, "hour {h}: {}", p.minute_ms(h));
         }
-        // From 22:30 to 7:30: seven and a half hours of the night and one and a half of the day.
-        let real = 7.5 * 60.0 * 4_000.0 + 1.5 * 60.0 * 7_500.0;
-        let told = p.minutes_ahead(9.0, EVENING, 2_000);
-        assert!((told as f64 - real / 2_000.0).abs() < 12.0, "{told}");
-        assert_eq!(p.hour_after(EVENING, told - 20, 2_000), 7);
-        // There and back agree.
-        for h in 1..=24 {
-            let m = p.minutes_ahead(h as f32, EVENING, 2_000);
-            assert_eq!(p.hour_after(EVENING, m, 2_000), hour_of(EVENING + h * 60) as u32);
-            assert!((p.min_after(EVENING, m, 2_000) - (EVENING + h * 60)).abs() <= 1);
-        }
-        let (rest, hours) = p.figures();
-        assert_eq!(Pace::known(rest, hours).minute_ms(5), p.minute_ms(5));
+        assert!(near(p.now_ms(12), 2_000.0), "{}", p.now_ms(12));
+        let (base, hours) = p.figures();
+        assert_eq!(Pace::known(base, hours).by_hour(), p.by_hour());
+        // Another day, twice as fast at noon: the middle.
+        run(&mut p, EVENING + 1_440, 1_440, |h| if h == 12 { 3_750.0 } else { ms(h) });
+        assert!((p.minute_ms(12) as f64 / 5_600.0 - 1.0).abs() < 0.05 && near(p.minute_ms(13), 7_500.0), "{:?}", p.by_hour());
     }
 
     #[test]
-    fn an_hours_figure_changes_only_once_the_hour_is_over() {
+    fn an_hour_not_timed_yet_is_as_it_mostly_is() {
         let mut p = Pace::default();
-        run(&mut p, EVENING, 29, |_| 6_000.0);
-        assert!((0..24).all(|h| p.minute_ms(h) == GAME_MINUTE_MS as u64));
-        run(&mut p, EVENING + 29, 3, |_| 6_000.0);
-        assert!((5_960..=6_040).contains(&p.minute_ms(22)), "{}", p.minute_ms(22));
-        assert!((0..24).all(|h| h == 22 || p.minute_ms(h) == GAME_MINUTE_MS as u64));
+        assert_eq!(p.by_hour(), TYPICAL_MS);
+        assert!(p.wants_base());
+        p.set_base(10_000);
+        assert!(!p.wants_base() && (0..24).all(|h| p.minute_ms(h) == TYPICAL_MS[h] as u64 * 2));
+        // Timed ones are what they are.
+        let p = Pace::known(10_000, std::array::from_fn(|h| if h == 3 { 4_321 } else { 0 }));
+        assert_eq!((p.minute_ms(3), p.minute_ms(18)), (4_321, 14_200));
         // A few minutes of an hour are not enough.
         let mut p = Pace::default();
-        run(&mut p, EVENING + 25, 7, |_| 6_000.0);
-        assert_eq!(p, Pace { last: p.last, began: p.began, timed: p.timed, ..Pace::default() });
+        run(&mut p, EVENING + 25, 7, |_| 3_000.0);
+        assert_eq!(p.by_hour(), TYPICAL_MS);
+        let mut p = Pace::default();
+        run(&mut p, EVENING, 32, |_| 3_000.0);
+        assert!(near(p.minute_ms(22), 3_000.0) && (0..24).all(|h| h == 22 || p.minute_ms(h) == TYPICAL_MS[h] as u64));
     }
 
     #[test]
@@ -330,40 +334,50 @@ mod tests {
         p.watch(500, 64_000, true);
         p.watch(501, 65_000, true);
         p.watch(501, 66_000, false);
-        p.watch(502, 70_000, true);
-        assert_eq!((p.timed, p.began), ((0, 0), Some(70_000)));
-        p.watch(503, 76_000, true);
-        assert_eq!(p.timed, (1, 6_000));
-    }
-
-    #[test]
-    fn the_base_speed_is_asked_for_once_and_another_changes_nothing() {
-        let mut p = Pace::default();
-        assert!(p.wants_base());
-        p.set_base(0);
-        p.set_base(5_000_000);
-        assert!(p.wants_base());
-        p.set_base(6_000);
-        assert!(!p.wants_base() && p.minute_ms(8) == 6_000);
-        run(&mut p, EVENING, 1_500, |_| 7_500.0);
-        let before = p;
-        p.set_base(60_000);
-        assert_eq!(p, before);
-        assert!(!Pace::known(5_000, [0; 24]).wants_base());
+        p.watch(502, 68_000, true);
+        assert_eq!((p.timed, p.by_hour(), p.now), ((0, 0), TYPICAL_MS, None));
+        // Then two whole ones, the hour's first.
+        p.watch(503, 72_500, true);
+        p.watch(504, 77_000, true);
+        assert_eq!(p.timed, (2, 9_000));
     }
 
     #[test]
     fn a_clock_at_quite_another_speed_is_soon_believed() {
-        // Another mod makes it run in real time.
+        // As timed in the game: 8.1 s a minute, then 3 from one minute to the next, and 6.3 later on.
+        let mut p = Pace::known(5_000, std::array::from_fn(|h| if h == 8 { 8_133 } else { 0 }));
+        let at = |h: i64, m: i64| 100 * 1440 + h * 60 + m;
+        run(&mut p, at(8, 0), 20, |_| 8_133.0);
+        assert!(near(p.now_ms(8), 8_133.0));
+        run(&mut p, at(8, 20), 4, |_| 3_037.0);
+        assert!(near(p.now_ms(8), 8_133.0));
+        run(&mut p, at(8, 24), 4, |_| 3_037.0);
+        assert!(near(p.now_ms(8), 3_037.0), "{}", p.now_ms(8));
+        // No other hour is taken to be as fast.
+        assert_eq!(p.minute_ms(18), TYPICAL_MS[18] as u64);
+        run(&mut p, at(8, 28), 45, |_| 6_309.0);
+        assert!((p.now_ms(9) as f64 / 6_309.0 - 1.0).abs() < 0.05, "{}", p.now_ms(9));
+        assert!((5_500..8_133).contains(&p.minute_ms(8)), "{}", p.minute_ms(8));
+        // After a jump it is anybody's guess again.
+        p.watch(at(20, 0), 1, true);
+        assert_eq!(p.now_ms(20), TYPICAL_MS[20] as u64);
+    }
+
+    #[test]
+    fn a_clock_that_another_mod_runs_in_real_time_is_soon_known_at_every_hour() {
         let mut p = Pace::default();
-        run(&mut p, EVENING, 10, |_| 60_000.0);
-        assert_eq!(p.minute_ms(22), 5_000);
+        run(&mut p, EVENING, 7, |_| 60_000.0);
+        assert!((0..24).all(|h| (20_000..=MOST_MINUTE_MS as u64).contains(&p.minute_ms(h))), "{:?}", p.by_hour());
+        assert!((59_000..=61_000).contains(&p.minute_ms(22)));
+    }
+
+    #[test]
+    fn what_a_file_or_a_script_says_stays_sane() {
+        let p = Pace::known(1, [0, u32::MAX, 3].repeat(8).try_into().unwrap());
+        assert_eq!((p.minute_ms(1), p.minute_ms(2)), (MOST_MINUTE_MS as u64, LEAST_MINUTE_MS as u64));
+        assert_eq!(p.minute_ms(0), LEAST_MINUTE_MS as u64);
         let mut p = Pace::default();
-        run(&mut p, EVENING, 15, |_| 60_000.0);
-        assert!((0..24).all(|h| (59_000..=61_000).contains(&p.minute_ms(h))));
-        // The hours timed keep their figure until they come: days and nights may differ that much.
-        let mut p = Pace::known(5_000, [6_000; 24]);
-        run(&mut p, EVENING, 15, |_| 2_000.0);
-        assert!((1_900..=2_100).contains(&p.minute_ms(22)) && p.minute_ms(23) == 6_000);
+        p.set_base(0);
+        assert!(p.wants_base());
     }
 }

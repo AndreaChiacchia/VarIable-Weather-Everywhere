@@ -76,15 +76,31 @@ The weathers are drawn about a day of the game's ahead and kept as a plan, which
 end. A weather gives way only where it can't come any more: one that can't come out of the sky a
 mission left, or fog planned for what has become midday. Then a short one leads back to the plan.
 
-Spells last minutes of play, but they are timed on the game's clock, so that a weather planned for
-15:00 comes at 15:00. Each in-game minute counts for the play time it takes, which the mod times for
-each hour of the day (the game tells only a base speed, and the clock has been seen running slower
-than that). An hour's new figure counts once that hour is over, so it doesn't shift what is coming
-next. When the game's clock jumps (a loaded save, a checkpoint, a mission), the mod's own doesn't, and
-when it stands still for over five minutes of play, the weather goes on by play time. The plan and the
-mod's clock are saved to `VarIableWeather.state`, which every later version has to read. It also has the
-settings last played with, but only for the log to say that they changed. Time slept is added to the mod's clock
-([Sleep](#sleep)).
+The plan is on the mod's own clock (`src/clock.rs`), which goes with the game's: every in-game minute is
+as long on it, five seconds, however long it really takes. So a weather planned for 15:00 comes at 15:00.
+The game's own clock isn't that even. Timed in the game, a minute of it took 1.2 to 8 seconds: about 7 in
+the evening, 2 to 3 at night, 4 to 6 in between, and the same hour half or twice as long on another day.
+(The game tells only a base speed, five seconds.)
+
+Weathers and changes should last minutes of play, though. So the mod times the game's clock by the hour of
+day (`src/phone.rs`), starting from what was timed in the game. When a weather is drawn, its minutes of play
+become hours of the game's by those figures: it gets more of them at night. From then on its hours stay, and
+new figures count only for what is drawn later. A change is timed as it goes: it is given so many
+seconds that it is done when the plan has it done, at the speed the clock has just now. But it takes no
+less than the shortest change there is (two and a half minutes, as far as the weather lasts long enough), and
+then it is a few in-game minutes late.
+
+When the game's clock jumps and it wasn't sleep ([Sleep](#sleep)), the mod waits until that clock has stood
+by it for two seconds and the screen is light. Up to a day on, the mod's clock goes along. Between five
+minutes and three hours back (the last save, mostly), it goes back too, and the weather there is lasts so much
+longer. Otherwise the plan goes on from where it was, at other hours, unless the clock jumps back to
+where the plan was. When the game's clock stands still for over five minutes of play, the weather goes on
+by play time.
+
+The plan, the mod's clock and the game's at that moment are saved to `VarIableWeather.state`, which every
+later version has to read. (Up to 1.0.0 the plan was in minutes of play, by the figures timed until then. Such
+a file has no `time`, and its plan is taken over at the hours it had.) It also has the settings last played
+with, but only for the log to say that they changed.
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
 timed it (taken as 4 hours of play at most, so a clock slowed down to real time doesn't make it rain
@@ -179,9 +195,9 @@ moves the clock: scripts do it with a few commands (`SET_CLOCK_TIME`, `ADD_TO_CL
 and a load, as far as the decompiled scripts show, without them. The mod watches those calls too and
 adds up how far each one moved the clock. Once it has rested for half a second and the screen is light
 again (or for three seconds in plain sight), and no mission flag and no loading screen, that time was
-skipped: the mod's clock goes on by as much, and the weather is the one the plan has there. On a dark
+skipped: the mod's clock goes on by as much at once, and the weather is the one the plan has there. On a dark
 screen that weather is there at once, else it fades in over 15 seconds. A move back, or of less than
-five minutes or more than two days, doesn't count. The log has a line for each of five minutes or
+five minutes or more than two days, isn't sleep ([The plan and the clock](#the-plan-and-the-clock)). The log has a line for each of five minutes or
 more.
 
 ## Safety

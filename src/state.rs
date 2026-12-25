@@ -5,12 +5,25 @@
 use crate::brain::{Partner, Planned, Saved, Spell, SpellKind, Weather};
 use crate::phone::Pace;
 
-/// The weather clock (in weather ms), the engine's saved state and the speed of the game's clock.
+/// The weather clock (in weather ms), the time of day it was, the engine's saved state and the speed of
+/// the game's clock.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub weather_ms: u64,
+    pub time: Time,
     pub saved: Saved,
     pub pace: Pace,
+}
+
+/// How the weather clock of a saved state goes with the game's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Time {
+    /// Every in-game minute is as long on it ([`crate::clock`]). It was this one, counted from the game's
+    /// date and time.
+    Even(i64),
+    /// As versions up to 1.0.0 had it: each in-game minute counted for as long as it lasted, by the
+    /// hour of day (real ms), or as they took it to.
+    ByPlay([u32; 24]),
 }
 
 fn spell_word(k: SpellKind) -> &'static str {
@@ -66,7 +79,11 @@ pub fn to_text(s: &State) -> String {
     let spell = v.spell.map_or("none".to_string(), spell_words);
     let weather = v.current.map_or("none".to_string(), |w| weather_words(w, v.current_end_min));
     let stormy = v.stormy_since.map_or("none".to_string(), |t| t.to_string());
-    let (rest, hours) = s.pace.figures();
+    let time = match s.time {
+        Time::Even(min) => format!("time = {min}\n"),
+        Time::ByPlay(_) => String::new(), // (told by its absence)
+    };
+    let (base, hours) = s.pace.figures();
     let hours: Vec<String> = hours.iter().map(|ms| ms.to_string()).collect();
     let mix = v.partner.map_or(String::new(), |p| format!("mix = {}\n", partner_words(p)));
     let plan = v.planned.iter().map(|p| {
@@ -76,9 +93,10 @@ pub fn to_text(s: &State) -> String {
     format!(
         "; VarIable Weather Everywhere: where the weather is, so it carries on after a restart.\n\
          ; Written by the mod; delete this file to start the weather afresh.\n\
-         clock = {}\nspell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
-         ; How long an in-game minute lasts (ms): where not timed, then as timed by hour of day.\n\
-         game_minute = {rest} {}\n\
+         ; The weather's own clock, and the game's then (in-game minutes).\n\
+         clock = {}\n{time}spell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
+         ; How long an in-game minute lasts (ms): by the game's own figure, then as timed by hour of day.\n\
+         game_minute = {base} {}\n\
          ; The settings last played with, and the weather planned after that (other settings leave it as it is).\n\
          settings = {}\n{}",
         s.weather_ms,
@@ -89,11 +107,12 @@ pub fn to_text(s: &State) -> String {
     )
 }
 
-/// The speed of the game's clock in a state file; one that doesn't read is timed afresh.
-fn pace(words: &[&str]) -> Option<Pace> {
+/// The speed of the game's clock in a state file: elsewhere, and by the hour (0 where not timed). One
+/// that doesn't read is timed afresh.
+fn speeds(words: &[&str]) -> Option<(u32, [u32; 24])> {
     let ms: Vec<u32> = words.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
     let (&rest, hours) = ms.split_first()?;
-    Some(Pace::known(rest, hours.try_into().ok()?))
+    Some((rest, hours.try_into().ok()?))
 }
 
 /// A weather of the plan, coming at `start_min`.
@@ -117,7 +136,8 @@ pub fn parse(text: &str) -> Option<State> {
     let mut mix = None;
     let mut stormy = None;
     let mut rng = None;
-    let mut clock_pace = Pace::default();
+    let mut time = None;
+    let mut timed = None;
     let mut settings = String::new();
     let mut plan: Vec<Planned> = Vec::new();
     let mut plan_reads = true;
@@ -148,7 +168,8 @@ pub fn parse(text: &str) -> Option<State> {
             "mix" => mix = partner(&words),
             "stormy_since" => stormy = Some(if v.trim() == "none" { None } else { Some(v.trim().parse::<i64>().ok()?) }),
             "rng" => rng = Some(v.trim().parse::<u64>().ok()?),
-            "game_minute" => clock_pace = pace(&words).unwrap_or_default(),
+            "time" => time = Some(v.trim().parse::<i64>().ok()?),
+            "game_minute" => timed = speeds(&words),
             "settings" => settings = v.trim().into(),
             // One that doesn't read ends the plan: the rest is planned afresh.
             "next" if plan_reads => {
@@ -162,10 +183,23 @@ pub fn parse(text: &str) -> Option<State> {
         }
     }
     let (current, current_end_min) = weather?;
+    let (time, pace) = match (time, timed) {
+        (Some(min), Some((base, hours))) => (Time::Even(min), Pace::known(base, hours)),
+        (Some(min), None) => (Time::Even(min), Pace::default()),
+        (None, timed) => {
+            // (What an old one has for the hours not timed isn't the game's figure, but any speed the
+            // clock once had.)
+            let (rest, hours) = timed.unwrap_or((crate::clock::MINUTE_MS as u32, [0; 24]));
+            let pace = Pace::known(rest, hours);
+            let (rest, hours) = pace.figures();
+            (Time::ByPlay(hours.map(|ms| if ms == 0 { rest } else { ms })), Pace::timed(hours))
+        }
+    };
     Some(State {
         weather_ms: clock?,
+        time,
         saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, settings },
-        pace: clock_pace,
+        pace,
     })
 }
 
@@ -191,7 +225,7 @@ mod tests {
     #[test]
     fn a_plan_that_doesnt_read_ends_there() {
         let saved = Saved { planned: plan(), settings: "high 1 few 25 20 300 2700 varied 0".into(), ..saved(Some(Kind::Rain.into())) };
-        let text = to_text(&State { weather_ms: 5, saved, pace: Pace::default() });
+        let text = to_text(&State { weather_ms: 5, time: Time::Even(0), saved, pace: Pace::default() });
         assert_eq!(parse(&text).unwrap().saved.planned, plan());
         for (line, left) in [("Sunny 1300", 1), ("Dark_overcast 900", 0)] {
             for bad in ["Banana 1300", "Sunny", "Sunny x", "Sunny 1300 5"] {
@@ -222,6 +256,7 @@ mod tests {
         ] {
             let s = State {
                 weather_ms: 123_456_789,
+                time: Time::Even(1_003_679_999),
                 saved: Saved {
                     spell,
                     stormy_since: stormy,
@@ -244,14 +279,19 @@ mod tests {
     #[test]
     fn every_weather_is_read_back() {
         for w in Kind::ALL.into_iter().map(Weather::from).chain(Weather::seasonal()) {
-            let state = State { weather_ms: 5, saved: saved(Some(w)), pace: Pace::default() };
+            let state = State { weather_ms: 5, time: Time::Even(77), saved: saved(Some(w)), pace: Pace::default() };
             assert_eq!(parse(&to_text(&state)).map(|s| s.saved.current), Some(Some(w)));
         }
     }
 
     #[test]
     fn a_mix_that_doesnt_read_is_none() {
-        let state = State { weather_ms: 5, saved: Saved { partner: mix(), planned: plan(), ..saved(Some(Kind::Rain.into())) }, pace: Pace::known(5_000, [0; 24]) };
+        let state = State {
+            weather_ms: 5,
+            time: Time::Even(600),
+            saved: Saved { partner: mix(), planned: plan(), ..saved(Some(Kind::Rain.into())) },
+            pace: Pace::known(5_000, [0; 24]),
+        };
         let text = to_text(&state);
         assert_eq!(parse(&text), Some(state));
         let line = "Clouds_(summer) 35 12 4294967295";
@@ -310,7 +350,10 @@ next = long_rainy 1606 6555 Drizzle 2277 126309
     fn without_the_speed_of_the_clock_it_is_still_a_state() {
         let old = "clock = 5\nspell = none\nweather = none\nstormy_since = none\nrng = 1\n";
         for more in ["", "game_minute = 5000\n", "game_minute = 5000 1 2\n", "game_minute = fast\n"] {
-            assert_eq!(parse(&format!("{old}{more}")).map(|s| s.pace), Some(Pace::default()), "{more}");
+            let s = parse(&format!("{old}{more}")).unwrap();
+            assert_eq!((s.pace, s.time), (Pace::default(), Time::ByPlay([5_000; 24])), "{more}");
+            let s = parse(&format!("{old}{more}time = 600\n")).unwrap();
+            assert_eq!((s.pace, s.time), (Pace::default(), Time::Even(600)), "{more}");
         }
     }
 
