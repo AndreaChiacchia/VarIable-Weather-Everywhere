@@ -1,6 +1,6 @@
 //! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
 
-use crate::brain::{Kind, SunnyBreaks, Variance};
+use crate::brain::{Fades, Kind, SunnyBreaks, Variance};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -16,6 +16,8 @@ pub struct Config {
     pub spell_minutes_min: u64,
     pub spell_minutes_max: u64,
     pub variance: Variance,
+    /// How long the changes from one weather to the next take.
+    pub fades: Fades,
     pub hurricanes: bool,
     /// Rainy weathers whose precipitation preset is dry get the game's own rainy one.
     pub rain_fix: bool,
@@ -47,6 +49,7 @@ impl Default for Config {
             spell_minutes_min: 10,
             spell_minutes_max: 90,
             variance: Variance::High,
+            fades: Fades::Varied,
             hurricanes: true,
             rain_fix: true,
             force: None,
@@ -107,6 +110,12 @@ spell_minutes_max = 90
 ;   extreme = 3 to 8 minutes, storm systems half the time
 ; Now and then one weather lasts longer (up to about 45 minutes), storms most of all.
 variance = high
+
+; How long the change from one weather to the next takes, whatever the two weathers are:
+;   varied = each its own: mostly 1 to 2 minutes, now and then only half a minute, or up to 4
+;            (never more than half of the time the new weather lasts)
+;   even   = always 45 to 90 seconds
+fades = varied
 
 ; 1 = a rare hurricane in storm systems.
 hurricanes = 1
@@ -214,6 +223,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(600)).is_some(),
             "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(600)).is_some(),
             "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
+            "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
             "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
             "force" => {
@@ -281,13 +291,14 @@ mod tests {
     fn values_are_read() {
         let mut p = Vec::new();
         let c = parse(
-            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nspell_minutes_max = 72\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
+            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nfades = Even\nspell_minutes_max = 72\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
             &mut p,
         );
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(c.variance, Variance::Extreme);
         assert_eq!((c.fair_share, c.light_share), (35, 15));
         assert_eq!(c.sunny_breaks, SunnyBreaks::Many);
+        assert_eq!(c.fades, Fades::Even);
         assert_eq!(c.spell_minutes_max, 72);
         assert!(c.dev);
         assert_eq!(c.key_storm, 0x76);
@@ -298,12 +309,13 @@ mod tests {
     #[test]
     fn bad_values_keep_defaults_and_say_so() {
         let mut p = Vec::new();
-        let c = parse("variance = wild\nfair_share = 140\nsunny_breaks = 7\nfoo = 1\nnonsense\nstorm = sunny\n", &mut p);
+        let c = parse("variance = wild\nfair_share = 140\nsunny_breaks = 7\nfades = slow\nfoo = 1\nnonsense\nstorm = sunny\n", &mut p);
         assert_eq!(c.variance, Variance::High);
         assert_eq!(c.fair_share, 25);
         assert_eq!(c.sunny_breaks, SunnyBreaks::Normal);
+        assert_eq!(c.fades, Fades::Varied);
         assert_eq!(c.storm_kind, Kind::TropicalStorm);
-        assert_eq!(p.len(), 6, "{p:?}");
+        assert_eq!(p.len(), 7, "{p:?}");
         let mut p = Vec::new();
         let c = parse("spell_minutes_min = 10\nspell_minutes_max = 5\n", &mut p);
         assert_eq!((c.spell_minutes_min, c.spell_minutes_max), (10, 10));
