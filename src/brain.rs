@@ -1417,7 +1417,8 @@ pub enum Mission {
 /// Whether a running mission has the weather. A mission that leaves the weather alone (a side
 /// job) doesn't stop the spells; one that sets its own weather, or clears the engine's, keeps the
 /// weather until it ends. Where it may be no mission at all, it has the weather for as long as
-/// something holds one, and a little after.
+/// something holds one, and a little after. Our hold being gone is no sign of one then: a loaded save
+/// clears it too.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MissionWeather {
     took: bool,
@@ -1451,7 +1452,7 @@ impl MissionWeather {
         self.left = self.left.filter(|_| self.left == held);
         self.took |= match holder {
             Holder::Us => false,
-            Holder::Nobody => ours,
+            Holder::Nobody => ours && mission == Mission::Yes,
             Holder::Other | Holder::Unknown => self.left.is_none() || mission == Mission::Yes,
         };
         if !self.took || mission == Mission::Yes {
@@ -4333,15 +4334,14 @@ mod tests {
     fn what_is_maybe_no_mission_has_the_weather_only_while_it_holds_one() {
         const S: u64 = 1_000;
         let mut m = MissionWeather::default();
-        // It clears ours, and a little later holds its own for ten minutes.
-        assert!(m.update(Mission::Maybe, NOBODY, true, 0));
-        assert!((1..50).all(|s| m.update(Mission::Maybe, NOBODY, false, s * S)));
+        // Ours is cleared (a load does that), and a little later something holds its own for ten minutes.
+        assert!((0..50).all(|s| !m.update(Mission::Maybe, NOBODY, s < 5, s * S)));
         assert!((50..650).all(|s| m.update(Mission::Maybe, OTHER, false, s * S)));
         // It lets go: the weather is free a minute later, and stays so.
         assert!((650..710).all(|s| m.update(Mission::Maybe, NOBODY, false, s * S)));
         assert!((710..9_000).all(|s| !m.update(Mission::Maybe, NOBODY, false, s * S)));
         // The game's timer goes back (a load): counted anew.
-        assert!(m.update(Mission::Maybe, NOBODY, true, 9_000 * S));
+        assert!(m.update(Mission::Maybe, OTHER, true, 9_000 * S));
         assert!((0..60).all(|s| m.update(Mission::Maybe, NOBODY, false, s * S)));
         assert!(!m.update(Mission::Maybe, NOBODY, false, 60 * S));
     }

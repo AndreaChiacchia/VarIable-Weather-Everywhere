@@ -90,6 +90,11 @@ pub struct Runtime {
     other_held: bool,
     /// Something else broke off a fade at the last tick.
     fade_broken: bool,
+    /// A loading screen was up since the engine last had its say. A load clears the mod's hold and ends
+    /// its fade: that is no mission's doing.
+    loaded: bool,
+    /// The mod's hold went that way, until it holds a weather again.
+    lost_in_load: bool,
     /// Something else holds a weather outside a mission: said once until it lets go.
     other_hold_logged: bool,
     last_season_check: u64,
@@ -211,6 +216,8 @@ impl Runtime {
             flag_logged: Some(false),
             other_held: false,
             fade_broken: false,
+            loaded: false,
+            lost_in_load: false,
             other_hold_logged: false,
             last_season_check: 0,
             last_status: 0,
@@ -1361,7 +1368,12 @@ impl Runtime {
             self.check_mission(now);
         }
         self.other_held = holder == Holder::Other;
-        let ours = broken || self.weather.as_ref().is_some_and(|w| w.holding());
+        // SAFETY: no arguments.
+        let loading = unsafe { self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) }.unwrap_or(false);
+        self.loaded |= loading;
+        let holding = self.weather.as_ref().is_some_and(|w| w.holding());
+        self.lost_in_load = holding && holder == Holder::Nobody && (self.loaded || self.lost_in_load);
+        let ours = broken || holding && !self.lost_in_load;
         let was_busy = self.mission_busy;
         self.mission_busy = self.mission_weather.update(self.mission, (holder, self.eng.persisting().unwrap_or(-1)), ours, now);
         if self.mission_busy && !was_busy {
@@ -1374,7 +1386,7 @@ impl Runtime {
             );
         }
         self.rain_fix(now);
-        let quiet = self.quiet();
+        let quiet = loading || self.quiet();
         let (from, to, blend) = self.weather_state();
         let (game_min, moved) = self.watch_clock(now, quiet);
         if let Some(last) = self.last_clock_min {
@@ -1441,6 +1453,7 @@ impl Runtime {
         }
         self.other_hold_logged = other || (self.other_hold_logged && look.holder == Holder::Other);
         w.others_change = self.eng.timed_change();
+        let loaded = if quiet { self.loaded } else { std::mem::take(&mut self.loaded) };
         let act = w.tick(&look);
         let up = match (w.blend, w.mixing) {
             (Some(_), _) => None,
@@ -1451,12 +1464,12 @@ impl Runtime {
         let shows = || format!("it is on {} -> {} ({:.0}%)", name(from), name(to), blend * 100.0);
         if w.blends_broken != self.blends_broken_logged {
             self.blends_broken_logged = w.blends_broken;
-            self.fade_broken = true;
-            log!("weather: something else changed the weather while ours blended in (a mission, a menu or a script?): {}", shows());
+            self.fade_broken = !loaded;
+            log!("weather: something else changed the weather while ours blended in (a mission, a menu, a script or a load?): {}", shows());
         }
         if w.mixes_broken != self.mixes_broken_logged {
             self.mixes_broken_logged = w.mixes_broken;
-            self.fade_broken = true;
+            self.fade_broken = !loaded;
             log!("weather: something else changed the weather while a mix of ours was up (a mission, a menu, a script or a load?): {}", shows());
         }
         if w.mixes_given_up && !self.mixes_given_up_logged {

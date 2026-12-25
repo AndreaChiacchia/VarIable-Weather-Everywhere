@@ -370,9 +370,11 @@ Missions are recognised by the game's mission flag (`GET_MISSION_FLAG`, what `SE
 has been seen off in the session and for no more than an hour on end, since only scripts clear it. The
 mod steps aside only once the mission sets its own weather (or clears the mod's), until the mission ends.
 The mission controller module being loaded (one of the modules a script thread links, found as VIper finds
-it) only says that there may be one: the game has it loaded in free roam too. Then the mod steps aside in
-the same way, but takes the weather again once nothing has held one for a minute, or the same one has been
-held for 20 (a minute, once the flag has told a mission in this session). Where the flag can't be read, the
+it) only says that there may be one: the game has it loaded in free roam too. Then the mod steps aside only
+for a weather that something else holds, and takes the weather again once nothing has held one for a minute,
+or the same one has been held for 20 (a minute, once the flag has told a mission in this session). A loaded
+save clears the mod's hold. That is no mission's doing: the mod's weather is there again as the screen
+clears. Where the flag can't be read, the
 module counts as a mission.
 
 The phone's Weather app shows the weather the game runs as the weather now, so that part follows the
