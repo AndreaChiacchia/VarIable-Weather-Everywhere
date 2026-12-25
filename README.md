@@ -57,9 +57,10 @@ fair spell is the same in every chapter. Missions keep their own weather.
   you may load straight into a storm.
 * **No two fades alike.** Every change takes its own time, whatever the two weathers are: mostly 1
   to 2 minutes, now and then only half a minute, or up to 4. That is half of the time the new
-  weather lasts at most, but never under half a minute (`fades = even`: always 45 to 90 seconds). Each is a transition the game
-  runs itself, and the result is held just before it ends, so nothing snaps (only loading in is
-  instant).
+  weather lasts at most, but never under half a minute (`fades = even`: always 45 to 90 seconds). The
+  mod moves the sky along a little every frame, the way the game's own weather changes go, so that
+  all of it fades and nothing jumps at the end (only loading in and dark screens are instant). The log says
+  how each fade went.
 * Thundery weathers add lightning flashes, each at its own pace: now and then in plain thunder,
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
   or a hurricane. They start and stop halfway through a fade.
@@ -263,10 +264,23 @@ sites are checked the same way. `src/os/` holds what differs between the two.
 
 Weather changes go through the game's own commands, each of which takes the game's weather lock:
 
-* A change starts the game's own timed transition (`SET_WEATHER_TYPE` with blend and seconds),
-  which the game's weather update runs even while a weather is held. The result is held with
-  `SET_WEATHER_TYPE(now, hold)` just before the transition ends. Both weathers are checked against
-  the game's type table first, because the game stores their indices unchecked.
+* A change is stepped every frame with `SET_CURR_WEATHER_STATE` (from, to, how far). That sets the
+  state the game's own cycle moves, which everything the weather drives reads, and it goes before a
+  hold. At the end the state is put wholly on the new weather, and that is held with
+  `SET_WEATHER_TYPE(now, hold)`. Both weathers are checked against the game's type table first,
+  because the game stores their indices unchecked.
+* The game's timed transition (`SET_WEATHER_TYPE` with blend and seconds) isn't used any more. It
+  lays the new weather over that state with a weight of its own, and many of the functions that read
+  the state don't look at it: what they drive stays on the old weather and jumps when the new one is
+  held. A hold over a state that is still on another weather also takes an
+  extra step in the game (at `0x1D9081B`, a hard cut by the look of it), which is why stepping used
+  to snap at the hold: it was held with the state still between the two.
+* A change left alone would be finished by the game in a minute, and then the game goes its own way.
+  So it waits, re-sent as it is, while the screen is dark, and is ended at once if a mission takes
+  the weather or the mod is switched off.
+* Each fade is logged when it is done: how many of its steps the game took, what the game showed a
+  quarter, half and three quarters of the way, and the largest step it showed. A real fade has nearly
+  all its steps taken, about 25%, 50% and 75%, and steps well under 1%.
 * The weather is handed back with `CLEAR_WEATHER_TYPE_PERSIST`, which blends back to the natural
   cycle.
 
