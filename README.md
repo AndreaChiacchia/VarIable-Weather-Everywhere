@@ -25,6 +25,9 @@ fair spell is the same in every chapter. Missions keep their own weather.
 
 * **Nothing is a fixed preset.** Each next weather in a spell is drawn, so no two spells are the
   same. It moves back and forth freely, not in a line, and similar weathers are likelier.
+* **Every version of a weather.** The game has most weathers in up to four versions: a general one and
+  one each for spring, summer and autumn. The mod uses them all in every chapter: each time a weather
+  comes, it is one of its versions at random. How likely each weather is stays the same (`seasonal`).
 * **Changes develop.** The sun goes in behind clouds, mist or an overcast, never straight into rain.
   It comes back out of clouds or a passing shower: steady rain or a storm eases off first, also
   when a fair spell follows. A shower under an open sky comes out of clouds too.
@@ -174,11 +177,12 @@ fade back to its own.
 | `variance` | `high` | How restless the weather is: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
 | `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 4 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
+| `seasonal` | `1` | The weathers also come in the game's spring, summer and autumn versions, at random and in any chapter. `0`: the general versions only. |
 | `rain_fix` | `0` | `1`: rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. `0`: the presets are left alone, and a tropical storm and a hurricane may be the only weathers with real rain. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
 | `sleep` | `1` | The weather moves on while you sleep, or skip time some other way (PengVIn 0.3.1 or newer). `0`: it waits, as it was when you went to bed. |
 | `schedule` | `1` | Keep `VarIableWeather.schedule.txt` up to date as you play ([below](#the-schedule)). `0`: no such file. |
-| `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm`. |
+| `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm` or `Rain (summer)`. |
 | `dev` | `0` | Development mode (below). |
 
 ## The schedule
@@ -290,10 +294,16 @@ The season still counts wherever the mod has let go of the weather, so with
 `SET_SEASON_AND_CYCLE` (the command the game's own season script uses) the mod puts the game on the
 season of the chapter the save has reached (from the game's story flags, read with the read-only
 `IS_STORY_FLAG_SET`), as that script would. It does so only while nothing holds the weather: when the
-game starts, and in the moments after a mission that had it. The showers under an open sky exist only
-as spring, summer and autumn types; the mod uses spring's in every chapter, since the game's type
-table holds every season's types at once. Missions are
-recognised by the mission controller module being loaded: the game runs few script threads, and the
+game starts, and in the moments after a mission that had it.
+
+The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`...), so the mod can
+hold any of them in any chapter. The spells are drawn in kinds of weather, and the version is drawn
+when a weather is planned, so the plan, the phone, the schedule and the state file all know it. Three
+kinds have a general version only (light overcast, heavy mixed sky, dark overcast), and half of the rest
+lack a season or two. The showers under an open sky exist only as seasonal types, so spring's stand in
+for a general one.
+
+Missions are recognised by the mission controller module being loaded: the game runs few script threads, and the
 controller is one of the modules a thread links (found as VIper finds it). The game's mission flag
 (`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets) counts too, once it has been seen off in the
 session and for no more than an hour on end, since only scripts clear it. The mod steps aside

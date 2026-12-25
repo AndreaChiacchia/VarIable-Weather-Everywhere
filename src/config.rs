@@ -1,6 +1,6 @@
 //! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
 
-use crate::brain::{Fades, Kind, SunnyBreaks, Variance};
+use crate::brain::{Fades, Kind, SunnyBreaks, Variance, Weather};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -19,6 +19,8 @@ pub struct Config {
     /// How long the changes from one weather to the next take.
     pub fades: Fades,
     pub hurricanes: bool,
+    /// The game's spring, summer and autumn versions of the weathers come too, in any season.
+    pub seasonal: bool,
     /// Rainy weathers whose precipitation preset is dry get the game's own rainy one.
     pub rain_fix: bool,
     /// The phone's Weather app forecasts the mod's weather (PengVIn).
@@ -28,7 +30,7 @@ pub struct Config {
     /// A file with the weather to come and what the phone was told, for people to read.
     pub schedule: bool,
     /// One weather all the time instead of spells.
-    pub force: Option<Kind>,
+    pub force: Option<Weather>,
     /// Development: fast clock, hotkeys, a detailed log.
     pub dev: bool,
     /// With `dev`: the mod's timing runs twice as fast.
@@ -57,6 +59,7 @@ impl Default for Config {
             variance: Variance::High,
             fades: Fades::Varied,
             hurricanes: true,
+            seasonal: true,
             rain_fix: false,
             phone_forecast: true,
             sleep: true,
@@ -133,6 +136,11 @@ fades = varied
 ; 1 = a rare hurricane in storm systems.
 hurricanes = 1
 
+; 1 = the weathers also come in the versions the game has for spring, summer and autumn: each time
+; the general version or one of those, at random, whatever your chapter. How likely each weather is
+; stays the same. 0 = the general versions only.
+seasonal = 1
+
 ; 1 = rain that falls. Most of the game's rain weathers bring the clouds but no rain: their
 ; precipitation presets are dry. This gives each one the game's own rainy preset of its kind, as
 ; VODKA's Rain Fix and the Larp Universal Rain Fix do (either can stay on alongside). Story
@@ -156,7 +164,7 @@ sleep = 1
 schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
-; Thunderstorm, Rain...). It is there as soon as you load in.
+; Thunderstorm, Rain, Rain (summer)...). It is there as soon as you load in.
 ; Story missions still get their own weather. none = the spells as usual.
 force = none
 
@@ -255,6 +263,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
             "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
             "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
+            "seasonal" => flag(v).map(|b| c.seasonal = b).is_some(),
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
             "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
             "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
@@ -264,7 +273,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
                     c.force = None;
                     true
                 } else {
-                    Kind::parse(v).map(|k| c.force = Some(k)).is_some()
+                    Weather::parse(v).map(|w| c.force = Some(w)).is_some()
                 }
             }
             "dev" => flag(v).map(|b| c.dev = b).is_some(),
@@ -318,6 +327,14 @@ mod tests {
     fn the_ini_beside_the_dll_matches_the_defaults() {
         let file = include_str!("../VarIableWeather.ini").replace("\r\n", "\n");
         assert_eq!(file, DEFAULT_INI, "VarIableWeather.ini and DEFAULT_INI differ");
+    }
+
+    #[test]
+    fn a_version_can_be_forced() {
+        let mut p = Vec::new();
+        let c = parse("seasonal = 0\nforce = Rain (summer) ; to look at it\n", &mut p);
+        assert_eq!((c.seasonal, c.force.map(Weather::name)), (false, Some("Rain (summer)".into())));
+        assert!(p.is_empty(), "{p:?}");
     }
 
     #[test]

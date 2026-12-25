@@ -8,7 +8,7 @@
 
 use std::fmt::Write;
 
-use crate::brain::{Kind, SpellKind, hash_name};
+use crate::brain::{Kind, SpellKind, Weather, hash_name};
 use crate::skip::LEAST_MIN;
 
 /// A weather that came within this long (in-game minutes) of when it was told is still right.
@@ -127,8 +127,8 @@ fn alike(a: u32, b: u32) -> bool {
 }
 
 fn weather_name(h: u32) -> String {
-    match (Kind::from_hash(h), Kind::of_sky(h)) {
-        (Some(k), _) => k.name().into(),
+    match (Weather::from_hash(h), Kind::of_sky(h)) {
+        (Some(w), _) => w.name(),
         (_, Some(k)) => format!("{} ({})", k.name(), hash_name(h)),
         _ => hash_name(h),
     }
@@ -457,7 +457,7 @@ mod tests {
             s.see(m, false, Some((crate::brain::joaat("am_rain_su"), Whose::Game)));
         }
         assert_eq!(came_of(&s), [Some(Came::Right)]);
-        assert!(s.text(None, false, true).contains("The game's own: Rain (am_rain_su)"));
+        assert!(s.text(None, false, true).contains("The game's own: Rain (summer)"));
     }
 
     #[test]

@@ -50,13 +50,13 @@ fn main() {
             e.tick(&Look { now_ms: now, ..l });
         }
         let spell = e.spell.unwrap();
-        let label = format!("{} [{}]", e.current.map_or("-", |c| c.name()), spell.kind.name());
+        let label = format!("{} [{}]", e.current.map_or("-", |c| c.kind.name()), spell.kind.name());
         let of_spell = by_spell.entry(spell.kind).or_insert((0, 0));
         of_spell.0 += 5;
-        if e.current.is_some_and(|c| c.is_fair()) {
+        if e.current.is_some_and(|c| c.kind.is_fair()) {
             of_spell.1 += 5;
         }
-        let shown_now = e.current.map_or("-", |c| c.name());
+        let shown_now = e.current.map_or("-", |c| c.kind.name());
         *by.entry(shown_now.to_string()).or_insert(0) += 5;
         *in_spell.entry((spell.kind, shown_now)).or_insert(0) += 5;
         match &mut shown {

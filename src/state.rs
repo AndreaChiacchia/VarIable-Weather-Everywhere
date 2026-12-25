@@ -2,7 +2,7 @@
 //! the weather in it) and the plan for what comes, so it carries on after the game is restarted.
 //! Deleting it starts afresh.
 
-use crate::brain::{Kind, Planned, Saved, Spell, SpellKind};
+use crate::brain::{Planned, Saved, Spell, SpellKind, Weather};
 use crate::phone::Pace;
 
 /// The weather clock (in weather ms), the engine's saved state and the speed of the game's clock.
@@ -40,14 +40,14 @@ fn spell(kind: &str, start: &str, end: &str) -> Option<Spell> {
     Some(Spell { kind: spell_kind(kind)?, start_min: start.parse().ok()?, end_min: end.parse().ok()? })
 }
 
-fn weather_words(k: Kind, end_min: i64) -> String {
-    format!("{} {end_min}", k.name().replace(' ', "_"))
+fn weather_words(w: Weather, end_min: i64) -> String {
+    format!("{} {end_min}", w.name().replace(' ', "_"))
 }
 
 pub fn to_text(s: &State) -> String {
     let v = &s.saved;
     let spell = v.spell.map_or("none".to_string(), spell_words);
-    let weather = v.current.map_or("none".to_string(), |k| weather_words(k, v.current_end_min));
+    let weather = v.current.map_or("none".to_string(), |w| weather_words(w, v.current_end_min));
     let stormy = v.stormy_since.map_or("none".to_string(), |t| t.to_string());
     let (rest, hours) = s.pace.figures();
     let hours: Vec<String> = hours.iter().map(|ms| ms.to_string()).collect();
@@ -80,7 +80,7 @@ fn planned(words: &[&str], start_min: i64) -> Option<Planned> {
     let &[kind, start, end, weather, end_min, fade_ms] = words else { return None };
     Some(Planned {
         spell: spell(kind, start, end)?,
-        weather: Kind::parse(weather)?,
+        weather: Weather::parse(weather)?,
         start_min,
         end_min: end_min.parse().ok()?,
         fade_ms: fade_ms.parse().ok()?,
@@ -117,7 +117,7 @@ pub fn parse(text: &str) -> Option<State> {
             "weather" => {
                 weather = Some(match words.as_slice() {
                     ["none"] => (None, 0),
-                    [name, end] => (Some(Kind::parse(name)?), end.parse::<i64>().ok()?),
+                    [name, end] => (Some(Weather::parse(name)?), end.parse::<i64>().ok()?),
                     _ => return None,
                 })
             }
@@ -147,42 +147,43 @@ pub fn parse(text: &str) -> Option<State> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::brain::Kind;
 
     /// Two weathers planned after minute 777.
     fn plan() -> Vec<Planned> {
         let spell = Spell { kind: SpellKind::Light, start_min: 900, end_min: 2_000 };
         let old = Spell { kind: SpellKind::StormSystem, start_min: 5, end_min: 900 };
         vec![
-            Planned { spell: old, weather: Kind::DarkOvercast, start_min: 777, end_min: 900, fade_ms: 45_678 },
-            Planned { spell, weather: Kind::Sunny, start_min: 900, end_min: 1_300, fade_ms: 240_000 },
+            Planned { spell: old, weather: Kind::DarkOvercast.into(), start_min: 777, end_min: 900, fade_ms: 45_678 },
+            Planned { spell, weather: Kind::Sunny.into(), start_min: 900, end_min: 1_300, fade_ms: 240_000 },
         ]
     }
 
     #[test]
     fn a_plan_that_doesnt_read_ends_there() {
-        let saved = Saved { planned: plan(), settings: "high 1 few 25 20 300 2700 varied 0".into(), ..saved(Some(Kind::Rain)) };
+        let saved = Saved { planned: plan(), settings: "high 1 few 25 20 300 2700 varied 0".into(), ..saved(Some(Kind::Rain.into())) };
         let text = to_text(&State { weather_ms: 5, saved, pace: Pace::default() });
         assert_eq!(parse(&text).unwrap().saved.planned, plan());
         for (line, left) in [("Sunny 1300", 1), ("Dark_overcast 900", 0)] {
             for bad in ["Banana 1300", "Sunny", "Sunny x", "Sunny 1300 5"] {
                 let s = parse(&text.replace(line, bad)).unwrap().saved;
-                assert_eq!((s.planned, s.current), (plan()[..left].to_vec(), Some(Kind::Rain)), "{bad}");
+                assert_eq!((s.planned, s.current), (plan()[..left].to_vec(), Some(Kind::Rain.into())), "{bad}");
             }
         }
     }
 
-    fn saved(current: Option<Kind>) -> Saved {
+    fn saved(current: Option<Weather>) -> Saved {
         Saved { spell: None, current, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), settings: String::new() }
     }
 
     #[test]
     fn round_trips() {
         for (spell, current, stormy) in [
-            (Some(Spell { kind: SpellKind::StormSystem, start_min: 100, end_min: 2_900 }), Some(Kind::TropicalStorm), Some(150)),
-            (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::DarkOvercast), None),
-            (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::Sunny), None),
-            (Some(Spell { kind: SpellKind::Light, start_min: 7, end_min: 640 }), Some(Kind::LightOvercast), None),
-            (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), Some(Kind::HighPressure), None),
+            (Some(Spell { kind: SpellKind::StormSystem, start_min: 100, end_min: 2_900 }), Some(Kind::TropicalStorm.into()), Some(150)),
+            (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::DarkOvercast.into()), None),
+            (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::Sunny.into()), None),
+            (Some(Spell { kind: SpellKind::Light, start_min: 7, end_min: 640 }), Some(Kind::LightOvercast.into()), None),
+            (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), Some(Kind::HighPressure.into()), None),
             // As versions that left fair spells to the game wrote it.
             (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), None, None),
             (None, None, None),
@@ -209,9 +210,9 @@ mod tests {
 
     #[test]
     fn every_weather_is_read_back() {
-        for k in Kind::ALL {
-            let state = State { weather_ms: 5, saved: saved(Some(k)), pace: Pace::default() };
-            assert_eq!(parse(&to_text(&state)).map(|s| s.saved.current), Some(Some(k)));
+        for w in Kind::ALL.into_iter().map(Weather::from).chain(Weather::seasonal()) {
+            let state = State { weather_ms: 5, saved: saved(Some(w)), pace: Pace::default() };
+            assert_eq!(parse(&to_text(&state)).map(|s| s.saved.current), Some(Some(w)));
         }
     }
 

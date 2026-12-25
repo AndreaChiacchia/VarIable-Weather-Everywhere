@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind};
+use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
 use crate::config::Config;
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
@@ -63,7 +63,7 @@ pub struct Runtime {
     seed: u64,
     possible: bool,
     pub weather: Option<brain::Engine>,
-    pub index: HashMap<Kind, i32>,
+    pub index: HashMap<Weather, i32>,
     /// The season the game is kept on: the chapter reached's. It shows only where the mod has let go
     /// of the weather and a mission sets none.
     story_season: Option<Season>,
@@ -436,9 +436,19 @@ impl Runtime {
         let mut available = Vec::new();
         for k in Kind::ALL {
             if let Some(i) = self.eng.weather_index(k.hash()) {
-                self.index.insert(k, i);
+                self.index.insert(k.into(), i);
                 available.push(k);
             }
+        }
+        let mut seasonal = Vec::new();
+        for w in Weather::seasonal() {
+            if let Some(i) = self.eng.weather_index(w.hash) {
+                self.index.insert(w, i);
+                seasonal.push(w);
+            }
+        }
+        if !self.cfg.seasonal {
+            seasonal.clear();
         }
         let missing: Vec<&str> = Kind::ALL.iter().filter(|k| !available.contains(k)).map(|k| k.name()).collect();
         log!(
@@ -446,13 +456,16 @@ impl Runtime {
             available.iter().map(|k| k.name()).collect::<Vec<_>>().join(", "),
             if missing.is_empty() { String::new() } else { format!("; not in this game: {}", missing.join(", ")) }
         );
+        log!("spring, summer and autumn versions of them that come too: {}", seasonal.len());
         if self.cfg.phone_forecast && self.n.has(id::GET_WEATHER_NAME) {
             // SAFETY: (u32 weather) -> u64: a lookup, of a weather the game has.
             let n = &mut self.n;
-            let nameless: Vec<&str> = available
+            let nameless: Vec<String> = available
                 .iter()
-                .filter(|k| unsafe { n.call(id::GET_WEATHER_NAME, &[u32_arg(k.hash())]) }.is_some_and(|r| r[0] == 0))
-                .map(|k| k.name())
+                .map(|&k| Weather::from(k))
+                .chain(seasonal.iter().copied())
+                .filter(|w| unsafe { n.call(id::GET_WEATHER_NAME, &[u32_arg(w.hash)]) }.is_some_and(|r| r[0] == 0))
+                .map(Weather::name)
                 .collect();
             if !nameless.is_empty() {
                 log!("the phone's Weather app has no name for: {}", nameless.join(", "));
@@ -470,6 +483,7 @@ impl Runtime {
             .with_sun(self.cfg.light_share, self.cfg.sunny_breaks)
             .with_fades(self.cfg.fades);
             let mut engine = brain::Engine::new(tuning, self.seed, available);
+            engine.seasonal = seasonal;
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 if engine.restore(saved, clock_min) {
@@ -491,7 +505,7 @@ impl Runtime {
             // Coming in: the weather is there at once (a new spell starts partway through).
             engine.snap_next();
             if let Some(k) = self.cfg.force {
-                if engine.available.contains(&k) {
+                if self.index.contains_key(&k) {
                     engine.forced = Some(k);
                     log!("force = {}: holding it all the time instead of the spells", k.name());
                 } else {
@@ -584,7 +598,7 @@ impl Runtime {
         self.clock.skip(minutes);
         look.clock_min += minutes;
         self.coming = None;
-        let name = |k: Option<Kind>| k.map_or("-", Kind::name);
+        let name = |w: Option<Weather>| w.map_or("-".into(), Weather::name);
         log!("{by} of game time skipped (sleep?): the weather goes on by {} of play, {} -> {}", self.real(minutes), name(before), name(after));
         self.apply(act);
         self.log_spell(look);
@@ -981,7 +995,7 @@ impl Runtime {
                     // while a weather is held); the hold lands just before it ends.
                     if t == 0.0 {
                         let secs = len_ms as f32 / 1000.0 * TRANSITION_STRETCH;
-                        self.transition(to.hash(), secs);
+                        self.transition(to.hash, secs);
                         log!("weather: {} -> {} (the game blends over {:.0} s)", brain::hash_name(from), to.name(), secs);
                     }
                     return;
@@ -991,7 +1005,7 @@ impl Runtime {
                 }
                 // SAFETY: (u32 from, u32 to, f32 blend, bool), both weathers checked above.
                 unsafe {
-                    self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to.hash()), f32_arg(t), bool_arg(false)])
+                    self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to.hash), f32_arg(t), bool_arg(false)])
                 };
             }
             Act::Hold(k) => {
@@ -1001,7 +1015,7 @@ impl Runtime {
                 // call is the fallback.
                 let by_command = self.index.contains_key(&k) && self.n.has(id::SET_WEATHER_TYPE);
                 if by_command {
-                    self.hold_hash(k.hash());
+                    self.hold_hash(k.hash);
                 }
                 if !by_command && self.hold_by_engine {
                     if let Some(&i) = self.index.get(&k) {
@@ -1099,9 +1113,9 @@ impl Runtime {
             w.map(|w| w.idle),
             w.and_then(|w| w.spell).map_or("-", |s| s.kind.name()),
             w.and_then(|w| w.spell_left(l)).map_or("-".into(), |m| self.real(m)),
-            w.and_then(|w| w.current).map_or("-", |k| k.name()),
+            w.and_then(|w| w.current).map_or("-".into(), Weather::name),
             w.and_then(|w| w.weather_left(l)).map_or("-".into(), |m| self.real(m)),
-            w.and_then(|w| w.held).map(|k| k.name()),
+            w.and_then(|w| w.held).map(Weather::name),
             w.map_or(0, |w| w.changes),
             w.map_or(0, |w| w.spells),
             self.ticks,
