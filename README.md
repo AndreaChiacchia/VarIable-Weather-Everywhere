@@ -15,19 +15,28 @@ This mod fixes that, without making you play further into the story. The weather
 
 | Spell | Share of the time | Weather in it | For example |
 |---|---|---|---|
-| **Fair** | 25% (`fair_share`) | Settled: long stretches of sunny, clear or high pressure skies, with scattered clouds, a few clouds, some haze or an early morning mist passing through | High pressure → scattered clouds → sunny |
-| **Light** | 20% (`light_share`) | On the move: sunny, clear, scattered clouds, clouds, sometimes a light overcast, a little haze or mist | Sunny → clouds → sunny |
-| **Changeable** | about 37% | Anything from sunny breaks (`sunny_breaks`) to thunderstorms, with mixed skies and showers under an open sky | Sunny → clouds → overcast → sunny → clouds → showers |
-| **Storm system** | about 18% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; no sun | Overcast → rain → thunderstorm → rain |
+| **Fair** | about 23% (`fair_share`) | Settled: long stretches of sunny, clear or high pressure skies, with scattered clouds, a few clouds, some haze or an early morning mist passing through | High pressure → scattered clouds → sunny |
+| **Light** | about 18% (`light_share`) | On the move: sunny, clear, scattered clouds, clouds, sometimes a light overcast, a little haze or mist | Sunny → clouds → sunny |
+| **Changeable** | about 34% | Anything from sunny breaks (`sunny_breaks`) to thunderstorms, with mixed skies and showers under an open sky | Sunny → clouds → overcast → sunny → clouds → showers |
+| **Storm system** | about 17% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; no sun | Overcast → rain → thunderstorm → rain |
+| **Long spell** (rare) | about 8% (`long_spells`) | One of three, for half an in-game day to two: *rainy* (drizzle, showers and rain, with short overcast breaks), *grey* (overcast, clouds and mist) or *sunny* (sunny, clear and high pressure skies, with a few clouds); no storms | Drizzle → rain → shower → overcast → rain |
 
 All of it is the mod's: the game's own weather for the chapter no longer plays in free roam, so a
 fair spell is the same in every chapter. Missions keep their own weather.
 
 * **Nothing is a fixed preset.** Each next weather in a spell is drawn, so no two spells are the
   same. It moves back and forth freely, not in a line, and similar weathers are likelier.
+* **Now and then the weather settles in.** About once in 10 in-game days a long spell comes: rainy
+  (almost half of them), grey or sunny. It lasts half an in-game day to a day, one in seven up to two, so
+  it can rain for a day or two on end. The weather still changes every few minutes, but only among that
+  spell's few. There is no thunder and no storm in one, never two in a row, and a rainy one doesn't
+  come next to a storm system. The phone shows it coming, and sleep takes you through it.
+  (`long_spells`: `off`, `rare` or `sometimes`, one in about 4 days.)
 * **Every version of a weather.** The game has most weathers in up to four versions: a general one and
   one each for spring, summer and autumn. The mod uses them all in every chapter: each time a weather
   comes, it is one of its versions at random. How likely each weather is stays the same (`seasonal`).
+  Only a long rainy spell is choosier without the rain fix: it takes the versions whose
+  precipitation preset rains, as far as the game's own table tells, so that its rain falls.
 * **Changes develop.** The sun goes in behind clouds, mist or an overcast, never straight into rain.
   It comes back out of clouds or a passing shower: steady rain or a storm eases off first, also
   when a fair spell follows. A shower under an open sky comes out of clouds too.
@@ -43,7 +52,9 @@ fair spell is the same in every chapter. Missions keep their own weather.
   sunny break in a changeable spell lasts 4 to 8. In a fair spell the open sky lasts 12 to 30
   minutes at a time, and what passes through it 4 to 8. A fair or light spell is always
   followed by a changeable one or a storm system (unless their shares come to more than half), and
-  one stretch of rain and storms never outlasts about an hour and a half.
+  one stretch of steady rain and storms never outlasts about an hour and a half. (A long spell lasts
+  longer, by the game's clock: an in-game day is two to three hours of play. Its rain eases to
+  showers and drizzle in between.)
 * **It is planned a day ahead.** The mod draws its weathers about a day of the game's ahead, writes
   the plan down and keeps to it: new ones are only ever added at its end. The phone's forecast, the
   schedule and a night's sleep all go by it. It follows the game's clock, so a dark screen or a
@@ -93,13 +104,14 @@ found that only the tropical storm and the hurricane put real rain on the player
 rain and thunder brought clouds and nothing else.
 
 Over 30,000 simulated hours of play at `variance = high` (`cargo run --release --example simulate
--- high 30000`), the time comes out as: clear 13.5%, sunny 13.5%, clouds 9.5%, overcast 7.5%, high
-pressure 7%, scattered clouds 7%, light overcast 4.5%, rain 4.5%, dark overcast 4.5%, showers 4%,
-drizzle 3%, heavy rain 3%, mist 2.5%, heavy mixed sky 2.5%, mixed sky 2.5%, heat haze 2%, thunder
-2%, thunderstorms 2%, thunder and lightning 1.5%, clear-sky showers 1%, mixed-sky showers 1%,
-tropical storms 1%, fog 1%, hurricanes 0.1%. So the sky is open (sunny, clear or high pressure) for
-about a third of the time in every chapter, and rain and storms take about 23%. For more storms,
-lower `fair_share` and `light_share`.
+-- high 30000`), the time comes out as: clear 13%, sunny 13%, clouds 9.5%, overcast 8%, high
+pressure 7.5%, scattered clouds 6.5%, rain 5%, showers 4.5%, light overcast 4.5%, dark overcast 4.5%,
+drizzle 3.5%, heavy rain 3%, mist 3%, heavy mixed sky 2%, mixed sky 2%, thunder 2%, thunderstorms
+1.5%, heat haze 1.5%, thunder and lightning 1.5%, fog 1%, clear-sky showers 1%, mixed-sky showers 1%,
+tropical storms 0.5%, hurricanes 0.1%. So the sky is open (sunny, clear or high pressure) for
+about a third of the time in every chapter, and rain and storms take about 24%. The long spells
+change little about that: without them rain and storms take 23%. For more storms, lower `fair_share`
+and `light_share`.
 
 ## Install
 
@@ -170,10 +182,11 @@ fade back to its own.
 | Setting | Default | |
 |---|---|---|
 | `enabled` | `1` | `0` turns the whole mod off. |
-| `fair_share` | `25` | Percent of the time in fair spells (settled, mostly sun). |
-| `light_share` | `20` | Percent of the time in light spells (sun and clouds by turns). `0`: none. |
+| `fair_share` | `25` | Percent of the time in fair spells (settled, mostly sun), leaving out the long spells. |
+| `light_share` | `20` | Percent of the time in light spells (sun and clouds by turns), leaving out the long spells. `0`: none. |
 | `sunny_breaks` | `normal` | Sun in changeable spells: `off`, `few`, `normal` (about a tenth of them) or `many`. |
 | `spell_minutes_min` / `spell_minutes_max` | `10` / `90` | How long a spell lasts, in real minutes of play. |
+| `long_spells` | `rare` | Rainy, grey or sunny weather that settles in for half an in-game day to two: `off`, `rare` (one in about 10 in-game days) or `sometimes` (one in about 4). |
 | `variance` | `high` | How restless the weather is: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
 | `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 4 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
@@ -289,6 +302,11 @@ that). An hour's new figure counts once that hour is over, so it doesn't shift w
 the game's clock jumps (a loaded save, a checkpoint, a mission), the mod's own doesn't, and when it
 stands still for over five minutes of play, the weather goes on by play time. The plan and the mod's clock
 are saved to `VarIableWeather.state`. Time slept is added to the mod's clock (below).
+
+Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
+timed it (taken as 4 hours of play at most, so a clock slowed down to real time doesn't make it rain
+for two days of play). The odds that the next spell is a long one follow from that length too, so
+that they come as far apart with any spell lengths and at any speed of the clock.
 
 The season still counts wherever the mod has let go of the weather, so with
 `SET_SEASON_AND_CYCLE` (the command the game's own season script uses) the mod puts the game on the

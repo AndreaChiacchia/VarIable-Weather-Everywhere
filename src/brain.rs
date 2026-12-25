@@ -10,6 +10,9 @@
 //! * **Unsettled spells** (the rest): a wider range. A *changeable* spell ([`SpellKind::Mixed`])
 //!   wanders over everything from sunny breaks (`sunny_breaks`) to thunderstorms; a *storm system*
 //!   stays on the stormy end, with no sun, and can last for days.
+//! * **Long spells** (`long_spells`, rare by default): now and then rainy, grey or sunny weather
+//!   settles in for half a day of the game's to two. It still changes, but within its own few
+//!   weathers, and there are no storms in it ([`Engine::draw_long`]).
 //!
 //! All of it is the mod's: the game's own weather for the chapter never plays in free roam.
 //!
@@ -30,8 +33,8 @@
 //! "hour" is two real minutes). It never goes back: loading a save, a mission setting the time or a
 //! restart of the game (the clock is saved) don't start the weather over.
 //!
-//! Spells last 10 to 90 real minutes by default (both kinds drawn alike, so the time share follows
-//! the odds). Within a spell each weather lasts a few minutes, sometimes half an hour.
+//! Spells last 10 to 90 real minutes by default (all but the long ones drawn alike, so the time share
+//! follows the odds). Within a spell each weather lasts a few minutes, sometimes half an hour.
 //!
 //! During story missions (and loading / faded screens) nothing is changed; in a mission the mod
 //! lets go, so the mission plays with its own weather, and takes over again a little after.
@@ -538,6 +541,44 @@ impl Fades {
     }
 }
 
+/// How often a long spell comes: rainy, grey or sunny weather for half a day of the game's to two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LongSpells {
+    Off,
+    /// One in about ten in-game days.
+    Rare,
+    /// One in about four.
+    Sometimes,
+}
+
+impl LongSpells {
+    pub fn parse(s: &str) -> Option<LongSpells> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "0" | "off" | "none" | "no" => Some(LongSpells::Off),
+            "1" | "on" | "rare" | "yes" => Some(LongSpells::Rare),
+            "sometimes" => Some(LongSpells::Sometimes),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            LongSpells::Off => "off",
+            LongSpells::Rare => "rare",
+            LongSpells::Sometimes => "sometimes",
+        }
+    }
+
+    /// In-game days of other weather between two of them, on average (`None`: they never come).
+    const fn days_apart(self) -> Option<f64> {
+        match self {
+            LongSpells::Off => None,
+            LongSpells::Rare => Some(10.0),
+            LongSpells::Sometimes => Some(4.0),
+        }
+    }
+}
+
 /// `SplitMix64`: small, seedable, good enough for weather.
 #[derive(Clone, Copy, Debug)]
 pub struct Rng(u64);
@@ -691,6 +732,12 @@ pub enum SpellKind {
     Mixed,
     /// The stormy end: rain, thunder, storms.
     StormSystem,
+    /// Long: drizzle, showers and rain by turns, with short overcast breaks.
+    LongRainy,
+    /// Long: overcast, clouds and mist, dry.
+    LongGrey,
+    /// Long: sunny, clear and high pressure skies, with a few clouds.
+    LongSunny,
 }
 
 impl SpellKind {
@@ -700,13 +747,21 @@ impl SpellKind {
             SpellKind::Light => "light",
             SpellKind::Mixed => "changeable",
             SpellKind::StormSystem => "storm system",
+            SpellKind::LongRainy => "long rainy",
+            SpellKind::LongGrey => "long grey",
+            SpellKind::LongSunny => "long sunny",
         }
     }
 
-    /// Fair or light: the sunny side, which an unsettled spell follows (see
+    /// Fair, light or long and sunny: the sunny side, which an unsettled spell follows (see
     /// [`Engine::draw_spell_kind`]).
     pub const fn is_bright(self) -> bool {
-        matches!(self, SpellKind::Fair | SpellKind::Light)
+        matches!(self, SpellKind::Fair | SpellKind::Light | SpellKind::LongSunny)
+    }
+
+    /// One that lasts in-game days, not minutes of play.
+    pub const fn is_long(self) -> bool {
+        matches!(self, SpellKind::LongRainy | SpellKind::LongGrey | SpellKind::LongSunny)
     }
 }
 
@@ -785,6 +840,30 @@ const fn base_weight(spell: SpellKind, k: Kind, mix: Mix) -> u64 {
             Kind::Thunderstorm => 22,
             Kind::TropicalStorm => 16,
             Kind::Hurricane => if mix.hurricanes { 3 } else { 0 },
+            _ => 0,
+        },
+        SpellKind::LongRainy => match k {
+            Kind::Drizzle => 24,
+            Kind::Shower => 28,
+            Kind::Rain => 40,
+            Kind::Overcast => 8,
+            Kind::DarkOvercast => 8,
+            _ => 0,
+        },
+        SpellKind::LongGrey => match k {
+            Kind::Overcast => 34,
+            Kind::Clouds => 26,
+            Kind::LightOvercast => 18,
+            Kind::DarkOvercast => 10,
+            Kind::Misty => 14,
+            _ => 0,
+        },
+        SpellKind::LongSunny => match k {
+            Kind::Sunny => 40,
+            Kind::Clear => 32,
+            Kind::HighPressure => 30,
+            Kind::ScatteredClouds => 24,
+            Kind::Clouds => 8,
             _ => 0,
         },
     }
@@ -896,14 +975,15 @@ pub struct Tuning {
     pub light_share: u64,
     /// Weather minutes a spell lasts (min, max).
     pub spell_min: (u64, u64),
+    pub long: LongSpells,
     pub fades: Fades,
     /// Development: the weather clock runs twice as fast, and changes blend faster with it.
     pub fast: bool,
 }
 
 impl Tuning {
-    /// With no light spells and no sunny breaks ([`Tuning::with_sun`] adds them), and even fades
-    /// ([`Tuning::with_fades`]).
+    /// With no light spells and no sunny breaks ([`Tuning::with_sun`] adds them), no long spells
+    /// ([`Tuning::with_long`]), and even fades ([`Tuning::with_fades`]).
     pub fn new(variance: Variance, hurricanes: bool, fair_share: u64, spell_min: (u64, u64), fast: bool) -> Self {
         Tuning {
             variance,
@@ -911,6 +991,7 @@ impl Tuning {
             fair_share: fair_share.min(100),
             light_share: 0,
             spell_min,
+            long: LongSpells::Off,
             fades: Fades::Even,
             fast,
         }
@@ -921,6 +1002,11 @@ impl Tuning {
     pub fn with_sun(mut self, light_share: u64, sunny: SunnyBreaks) -> Self {
         self.light_share = light_share.min(100 - self.fair_share);
         self.mix.sunny = sunny;
+        self
+    }
+
+    pub fn with_long(mut self, long: LongSpells) -> Self {
+        self.long = long;
         self
     }
 
@@ -969,12 +1055,13 @@ impl Tuning {
 
     /// The settings in words (see [`Engine::settings`]).
     fn words(&self) -> String {
-        let Tuning { variance, mix, fair_share, light_share, spell_min: (least, most), fades, fast } = self;
+        let Tuning { variance, mix, fair_share, light_share, spell_min: (least, most), long, fades, fast } = self;
         format!(
-            "{} {} {} {fair_share} {light_share} {least} {most} {} {}",
+            "{} {} {} {fair_share} {light_share} {least} {most} {} {} {}",
             variance.name(),
             mix.hurricanes as u8,
             mix.sunny.name(),
+            long.name(),
             fades.name(),
             *fast as u8
         )
@@ -983,12 +1070,30 @@ impl Tuning {
     /// Weather minutes a spell lasts: anything from the minimum to the maximum, the shorter end
     /// likelier (about 37 real minutes on average with 10 to 90).
     pub fn spell_minutes(&self, rng: &mut Rng) -> u64 {
-        let lo = self.spell_min.0.max(60);
-        let hi = self.spell_min.1.max(lo);
+        let (lo, hi) = self.spell_range();
         // The smaller of two draws: skewed short, the long end still reachable.
         let a = rng.between(lo, hi);
         let b = rng.between(lo, hi);
         a.min(b)
+    }
+
+    /// The least and most [`Tuning::spell_minutes`] gives.
+    fn spell_range(&self) -> (u64, u64) {
+        let lo = self.spell_min.0.max(60);
+        (lo, self.spell_min.1.max(lo))
+    }
+
+    /// The most weather minutes a spell of `kind` is drawn for.
+    fn longest(&self, kind: SpellKind) -> i64 {
+        if kind.is_long() { 2 * LONG_SPELL_DAY.1 } else { self.spell_range().1 as i64 }
+    }
+
+    /// The odds that the next spell is a long one, with an in-game day of `day_min` weather minutes:
+    /// what puts [`LongSpells::days_apart`] days of other spells between two.
+    fn long_odds(&self, day_min: i64) -> f64 {
+        let (lo, hi) = self.spell_range();
+        let usual = lo as f64 + (hi - lo) as f64 / 3.0; // of the smaller of two draws
+        self.long.days_apart().map_or(0.0, |days| (usual / (days * day_min as f64)).min(1.0))
     }
 
     /// Weather minutes one weather lasts inside a spell.
@@ -996,9 +1101,10 @@ impl Tuning {
         let (lo, hi) = self.variance.usual_minutes();
         match (spell, k.is_fair()) {
             // Settled: the open sky stays, and what drifts through it is soon gone.
-            (SpellKind::Fair, true) => return rng.between(hi, hi * 5 / 2),
-            // A sunny break is a short one.
-            (SpellKind::Fair, false) | (SpellKind::Mixed, true) => return rng.between(lo, (lo + hi) / 2),
+            (SpellKind::Fair | SpellKind::LongSunny, true) => return rng.between(hi, hi * 5 / 2),
+            // A sunny break is a short one, and so is one in a long rain.
+            (SpellKind::Fair | SpellKind::LongSunny, false) | (SpellKind::Mixed, true) => return rng.between(lo, (lo + hi) / 2),
+            (SpellKind::LongRainy, _) if !k.is_wet() => return rng.between(lo, (lo + hi) / 2),
             _ => {}
         }
         let long_pct = match (spell, is_stormy_stretch(k)) {
@@ -1232,6 +1338,11 @@ pub struct Coming {
 
 /// Weather minutes per real minute of play: a weather "hour" is two real minutes.
 pub const WEATHER_MINUTES_PER_REAL_MINUTE: u64 = 30;
+/// An in-game day of the usual length (5 real seconds a minute), in weather minutes.
+const USUAL_DAY_MIN: i64 = 3_600;
+/// The shortest and longest in-game day long spells go by, in weather minutes (48 real minutes to 4
+/// hours): with a clock slowed down to real time, two days of rain would be two days of play.
+const LONG_SPELL_DAY: (i64, i64) = (1_440, 7_200);
 /// The longest one stretch of rain and storms may last, in weather minutes (96 real minutes).
 pub const MAX_STORMY_MIN: i64 = 48 * 60;
 /// A weather that would end this close to its spell's end runs to the end instead (weather minutes).
@@ -1259,6 +1370,10 @@ pub struct Engine {
     pub available: Vec<Kind>,
     /// The seasonal versions that come too, in any season (none: only the general ones).
     pub seasonal: Vec<Weather>,
+    /// Rainy versions that bring no rain: a long rainy spell goes without them.
+    pub dry: Vec<Weather>,
+    /// How long a day of the game's is, in weather minutes: long spells last by it.
+    pub day_min: i64,
     pub on: bool,
     pub idle: Idle,
     pub spell: Option<Spell>,
@@ -1308,6 +1423,8 @@ impl Engine {
             rng: Rng::new(seed),
             available,
             seasonal: Vec::new(),
+            dry: Vec::new(),
+            day_min: USUAL_DAY_MIN,
             on: true,
             idle: Idle::Running,
             spell: None,
@@ -1365,25 +1482,27 @@ impl Engine {
     pub fn restore(&mut self, s: Saved, clock_min: i64) -> bool {
         self.rng = Rng::resume(s.rng);
         let Some(mut spell) = s.spell else { return false };
+        let bright = self.tuning.fair_share + self.tuning.light_share;
         let share_ok = match spell.kind {
             SpellKind::Fair => self.tuning.fair_share > 0,
             SpellKind::Light => self.tuning.light_share > 0,
-            _ => self.tuning.fair_share + self.tuning.light_share < 100,
-        };
+            SpellKind::LongSunny => bright > 0,
+            _ => bright < 100,
+        } && !(spell.kind.is_long() && self.tuning.long == LongSpells::Off);
         // Sun only where the settings still have it. (No weather: a fair spell saved by a version
         // that left those to the game.)
         let weather_ok = s
             .current
             .map(|w| w.kind)
             .is_some_and(|k| self.available.contains(&k) && (!k.is_fair() || base_weight(spell.kind, k, self.tuning.mix) > 0));
-        let longest = self.tuning.spell_min.1.max(60) as i64 + MIN_TAIL_MIN;
+        let longest = |kind| self.tuning.longest(kind) + MIN_TAIL_MIN;
         let mut plan = Vec::new();
         if s.settings == self.settings() {
             let (shortest, slowest) = self.tuning.blend_ms();
             let mut from = s.current_end_min.min(spell.end_min);
             for p in s.planned.into_iter().take(MOST_PLANNED) {
                 // Nothing the mod plans is longer than a spell: a number that is can't be right.
-                let latest = from.saturating_add(longest);
+                let latest = from.saturating_add(longest(p.spell.kind));
                 if p.end_min <= from || p.end_min.max(p.spell.end_min) > latest || !self.has(p.weather) {
                     break;
                 }
@@ -1395,7 +1514,7 @@ impl Engine {
         if !share_ok || !weather_ok || over || spell.start_min > clock_min {
             return false;
         }
-        spell.end_min = spell.end_min.min(clock_min + longest);
+        spell.end_min = spell.end_min.min(clock_min + longest(spell.kind));
         self.spell = Some(spell);
         // A version that doesn't come any more: the general one.
         self.current = s.current.map(|w| if self.has(w) { w } else { w.kind.into() });
@@ -1675,8 +1794,12 @@ impl Engine {
     /// ones, a bright spell is always followed by an unsettled one (so sun never outlasts one
     /// spell) and an unsettled one by a bright one with odds `s / (1 - s)`; above 50%, every
     /// unsettled spell is followed by a bright one and a bright one by another with odds
-    /// `2 - 1/s`. A storm system is never followed by another.
+    /// `2 - 1/s`. A storm system is never followed by another, and doesn't follow a long rain. The
+    /// shares are of the time outside the long spells ([`Engine::draw_long`]), which come first.
     fn draw_spell_kind(&mut self, previous: Option<SpellKind>) -> SpellKind {
+        if let Some(long) = previous.and_then(|p| self.draw_long(p)) {
+            return long;
+        }
         let s = (self.tuning.fair_share + self.tuning.light_share) as f64 / 100.0;
         let bright_odds = match previous {
             Some(p) if p.is_bright() && s <= 0.5 => 0.0,
@@ -1688,11 +1811,46 @@ impl Engine {
         if s >= 1.0 || (self.rng.below(1_000_000) as f64) < bright_odds * 1_000_000.0 {
             return self.draw_bright();
         }
-        if previous != Some(SpellKind::StormSystem) && self.rng.chance(self.tuning.variance.storm_system_percent()) {
+        let after_rain = matches!(previous, Some(SpellKind::StormSystem | SpellKind::LongRainy));
+        if !after_rain && self.rng.chance(self.tuning.variance.storm_system_percent()) {
             SpellKind::StormSystem
         } else {
             SpellKind::Mixed
         }
+    }
+
+    /// Now and then the next spell is a long one ([`LongSpells`]): never straight after another, a
+    /// rainy one not after a storm system, and a sunny one not after a bright spell (so sun and rain
+    /// don't add up). Rain comes most. The sunny one only comes where there are bright spells,
+    /// the other two where there are unsettled ones.
+    fn draw_long(&mut self, previous: SpellKind) -> Option<SpellKind> {
+        let day = self.long_day();
+        if self.tuning.long == LongSpells::Off || previous.is_long() {
+            return None;
+        }
+        if self.rng.below(1_000_000) as f64 >= self.tuning.long_odds(day) * 1_000_000.0 {
+            return None;
+        }
+        let bright = self.tuning.fair_share + self.tuning.light_share;
+        let rainy = bright < 100 && previous != SpellKind::StormSystem;
+        let sunny = bright >= 100 || bright > 0 && !previous.is_bright();
+        self.rng.pick(&[
+            (SpellKind::LongRainy, if rainy { 4 } else { 0 }),
+            (SpellKind::LongGrey, if bright < 100 { 2 } else { 0 }),
+            (SpellKind::LongSunny, if sunny { 5 } else { 0 }),
+        ])
+    }
+
+    /// The day of the game's that long spells go by, in weather minutes.
+    fn long_day(&self) -> i64 {
+        self.day_min.clamp(LONG_SPELL_DAY.0, LONG_SPELL_DAY.1)
+    }
+
+    /// Weather minutes a long spell lasts: mostly half a day of the game's to a day, now and then up
+    /// to two.
+    fn long_minutes(&mut self) -> u64 {
+        let day = self.long_day() as u64;
+        if self.rng.chance(15) { self.rng.between(day, 2 * day) } else { self.rng.between(day / 2, day) }
     }
 
     /// Fair or light, by their shares (fair when neither has one: a development key).
@@ -1713,7 +1871,7 @@ impl Engine {
 
     /// A spell of `kind` from `min` on; `partway`: some of it is gone already.
     fn draw_spell(&mut self, kind: SpellKind, min: i64, partway: bool) -> Spell {
-        let len = self.tuning.spell_minutes(&mut self.rng);
+        let len = if kind.is_long() { self.long_minutes() } else { self.tuning.spell_minutes(&mut self.rng) };
         let into = if partway { self.rng.below(len * 2 / 3) } else { 0 };
         let start_min = min - into as i64;
         Spell { kind, start_min, end_min: start_min + len as i64 }
@@ -1742,11 +1900,14 @@ impl Engine {
     }
 
     /// The version of `k` that comes: the general one or a seasonal one, each as likely, whatever the
-    /// season.
-    fn draw_version(&mut self, k: Kind) -> Weather {
-        let mut versions = self.seasonal.iter().filter(|w| w.kind == k);
-        let n = self.rng.below(versions.clone().count() as u64 + 1) as usize;
-        n.checked_sub(1).and_then(|n| versions.nth(n)).copied().unwrap_or(k.into())
+    /// season. A long rain is one that falls: of its weathers, only versions that rain come (if any).
+    fn draw_version(&mut self, k: Kind, spell: SpellKind) -> Weather {
+        let mut versions = vec![Weather::from(k)];
+        versions.extend(self.seasonal.iter().filter(|w| w.kind == k));
+        if spell == SpellKind::LongRainy && versions.iter().any(|w| !self.dry.contains(w)) {
+            versions.retain(|w| !self.dry.contains(w));
+        }
+        versions[self.rng.below(versions.len() as u64) as usize]
     }
 
     /// `k` as the spell's weather from `min` on, for a time drawn now and with a fade that fits it.
@@ -1772,7 +1933,7 @@ impl Engine {
         }
         let end_min = end.max(min + 1);
         let fade_ms = self.tuning.fade_ms((end_min - min) as u64, &mut self.rng).max(1);
-        Planned { spell, weather: self.draw_version(k), start_min: min, end_min, fade_ms }
+        Planned { spell, weather: self.draw_version(k, spell.kind), start_min: min, end_min, fade_ms }
     }
 
     /// Changes to `k` now, out of turn (a development key): what comes after is planned afresh.
@@ -2249,7 +2410,159 @@ mod tests {
 
     /// The settings as shipped.
     fn shipped() -> Tuning {
-        Tuning { fair_share: 25, ..tuning(Variance::High) }.with_sun(20, SunnyBreaks::Normal).with_fades(Fades::Varied)
+        Tuning { fair_share: 25, ..tuning(Variance::High) }.with_sun(20, SunnyBreaks::Normal).with_long(LongSpells::Rare).with_fades(Fades::Varied)
+    }
+
+    /// Puts `e` in a long spell from now on.
+    fn settle_in(e: &mut Engine, kind: SpellKind, l: &Look) {
+        let spell = e.draw_spell(kind, l.clock_min, false);
+        let k = pick_any(kind, l.hour, e.tuning.mix, &Kind::ALL, &mut e.rng).unwrap();
+        e.change_to(spell, k, l);
+    }
+
+    const LONG: [SpellKind; 3] = [SpellKind::LongRainy, SpellKind::LongGrey, SpellKind::LongSunny];
+
+    /// The spells `t` gives over `days` in-game days of `day_min` weather minutes, in order.
+    fn spells_of(t: Tuning, seed: u64, day_min: i64, days: i64) -> Vec<Spell> {
+        let mut e = Engine { day_min, ..Engine::new(t, seed, Kind::ALL.to_vec()) };
+        let (mut min, mut kind) = (0, None);
+        let mut out = Vec::new();
+        while min < days * day_min {
+            let next = e.draw_spell_kind(kind);
+            let spell = e.draw_spell(next, min, false);
+            out.push(spell);
+            (min, kind) = (spell.end_min, Some(next));
+        }
+        out
+    }
+
+    #[test]
+    fn a_long_spell_comes_as_often_as_set_and_lasts_half_a_day_to_two() {
+        for (long, apart) in [(LongSpells::Rare, 10.0), (LongSpells::Sometimes, 4.0)] {
+            for (day_min, spell_min) in [(3_600, (300, 2_700)), (5_400, (450, 2_250)), (5_400, (300, 2_700))] {
+                let t = Tuning { spell_min, ..shipped() }.with_long(long);
+                let spells = spells_of(t, 3, day_min, 40_000);
+                let lens: Vec<f64> =
+                    spells.iter().filter(|s| s.kind.is_long()).map(|s| (s.end_min - s.start_min) as f64 / day_min as f64).collect();
+                let got = (40_000.0 - lens.iter().sum::<f64>()) / lens.len() as f64;
+                assert!((got / apart - 1.0).abs() < 0.08, "{long:?}, {day_min}, {spell_min:?}: {got:.1} days apart");
+                assert!(lens.iter().all(|d| (0.499..=2.0).contains(d)), "{lens:?}");
+                let over = lens.iter().filter(|&&d| d > 1.0).count() as f64 / lens.len() as f64;
+                assert!((0.10..=0.20).contains(&over), "over a day: {over:.2}");
+                // Rain comes most, and none is left out.
+                let count = |k: SpellKind| spells.iter().filter(|s| s.kind == k).count() as f64 / lens.len() as f64;
+                let [rainy, grey, sunny] = LONG.map(count);
+                assert!(rainy > sunny && rainy > grey && rainy < 0.55 && grey > 0.18 && sunny > 0.18, "{rainy:.2} {grey:.2} {sunny:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_spell_stands_alone() {
+        for (fair, light) in [(25, 20), (30, 25), (60, 20), (0, 20), (0, 0), (60, 40), (0, 100)] {
+            let bright = fair + light;
+            let t = Tuning { fair_share: fair, ..shipped() }.with_sun(light, SunnyBreaks::Normal).with_long(LongSpells::Sometimes);
+            let kinds: Vec<SpellKind> = spells_of(t, bright + 1, 3_600, 8_000).iter().map(|s| s.kind).collect();
+            for w in kinds.windows(2) {
+                assert!(!(w[0].is_long() && w[1].is_long()), "{bright}: {w:?}");
+                let rain_with_storms = [[SpellKind::LongRainy, SpellKind::StormSystem], [SpellKind::StormSystem, SpellKind::LongRainy]];
+                assert!(!rain_with_storms.iter().any(|p| p == w), "{bright}: {w:?}");
+                assert!(bright >= 100 || !(w[0].is_bright() && w[1] == SpellKind::LongSunny), "{bright}: {w:?}");
+            }
+            // The sort of weather the shares leave out doesn't come as a long spell either.
+            assert_eq!(LONG.map(|k| kinds.contains(&k)), [bright < 100, bright < 100, bright > 0], "{fair} {light}");
+        }
+    }
+
+    #[test]
+    fn the_shares_hold_outside_the_long_spells() {
+        for (fair, light) in [(25, 20), (30, 25), (10, 60)] {
+            let t = Tuning { fair_share: fair, ..shipped() }.with_sun(light, SunnyBreaks::Normal).with_long(LongSpells::Sometimes);
+            let mut by: HashMap<SpellKind, i64> = HashMap::new();
+            for s in spells_of(t, 8, 5_400, 20_000) {
+                *by.entry(s.kind).or_default() += s.end_min - s.start_min;
+            }
+            let usual: i64 = by.iter().filter(|(k, _)| !k.is_long()).map(|(_, m)| m).sum();
+            for (kind, share) in [(SpellKind::Fair, fair), (SpellKind::Light, light)] {
+                let got = by[&kind] as f64 * 100.0 / usual as f64;
+                assert!((got - share as f64).abs() < 3.0, "{fair} {light}: {kind:?} {got:.1}%");
+            }
+        }
+    }
+
+    #[test]
+    fn no_long_spells_when_they_are_off() {
+        let off = shipped().with_long(LongSpells::Off);
+        assert!(spells_of(off, 1, 3_600, 5_000).iter().all(|s| !s.kind.is_long()));
+        // One under way when they are turned off is over.
+        for kind in LONG {
+            let (mut e, l) = midway(1);
+            settle_in(&mut e, kind, &l);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            assert!(!versioned(e.tuning.with_long(LongSpells::Off), 1).restore(e.saved(), l.clock_min), "{kind:?}");
+            // Else it carries on, however long it is.
+            for day_min in [1_000, 5_400, 1_000_000] {
+                e.day_min = day_min;
+                settle_in(&mut e, kind, &l);
+                e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+                let mut new = versioned(e.tuning, 1);
+                assert!(new.restore(e.saved(), l.clock_min), "{kind:?}");
+                assert_eq!((new.spell, &new.planned), (e.spell, &e.planned), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_spell_keeps_to_its_weathers_and_keeps_changing() {
+        for kind in LONG {
+            let mut e = versioned(shipped(), 9);
+            // Out of a storm and out of the sun, day and night.
+            for (seed, from) in [Kind::Thunderstorm, Kind::Hurricane, Kind::Sunny, Kind::Fog, Kind::Clouds].into_iter().enumerate() {
+                e.rng = Rng::new(seed as u64);
+                let l = Look { hour: hour_at(500_000), ..look(1_000, 500_000, false, Holder::Us) };
+                (e.held, e.current) = (Some(from.into()), Some(from.into()));
+                (e.stormy_since, e.current_end_min) = (stormy_since(None, from, l.clock_min - 100), l.clock_min);
+                e.planned.clear();
+                // As long as they get.
+                e.spell = Some(Spell { kind, start_min: l.clock_min, end_min: l.clock_min + 2 * LONG_SPELL_DAY.1 });
+                e.plan(&l, 2 * LONG_SPELL_DAY.1 - 60, |m| hour_at(l.clock_min + m));
+                let weathers: Vec<Planned> = e.planned.iter().filter(|p| p.spell.kind == kind).copied().collect();
+                let end = weathers.last().unwrap().end_min;
+                assert!(end >= l.clock_min + 2 * LONG_SPELL_DAY.1 && weathers.len() > 20, "{kind:?}: cut short, {weathers:?}");
+                let mut last = from;
+                for p in &weathers {
+                    let k = p.weather.kind;
+                    assert!(k != last && develops(last, k), "{kind:?}: {last:?} -> {k:?}");
+                    assert!(!k.is_stormy() && k != Kind::HeavyRain, "{kind:?}: {k:?}");
+                    assert!(k.is_wet() <= (kind == SpellKind::LongRainy) && k.is_fair() <= (kind == SpellKind::LongSunny), "{kind:?}: {k:?}");
+                    last = k;
+                }
+                if kind == SpellKind::LongRainy {
+                    let time = |wet: bool| weathers.iter().filter(|p| p.weather.kind.is_wet() == wet).map(|p| p.end_min - p.start_min).sum::<i64>();
+                    let wet = time(true) as f64 / (time(true) + time(false)) as f64;
+                    assert!(wet > 0.75, "out of {from:?}: raining {wet:.2} of the time");
+                    // A break is over in minutes (the one at the very end can run on with the spell).
+                    let breaks = weathers.iter().rev().skip(1).filter(|p| !p.weather.kind.is_wet());
+                    assert!(breaks.clone().count() > 0 && breaks.into_iter().all(|p| p.end_min - p.start_min <= 240), "{weathers:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_rain_is_one_that_falls() {
+        let mut e = versioned(shipped(), 4);
+        // As in the game without the rain fix: the seasonal versions are dry.
+        e.dry = e.seasonal.iter().copied().filter(|w| w.kind.is_wet()).collect();
+        let drawn = |e: &mut Engine, k, kind| (0..200).map(|_| e.draw_version(k, kind)).collect::<std::collections::HashSet<_>>();
+        for k in [Kind::Drizzle, Kind::Shower, Kind::Rain] {
+            assert_eq!(drawn(&mut e, k, SpellKind::LongRainy), [k.into()].into(), "{k:?}");
+            assert_eq!(drawn(&mut e, k, SpellKind::Mixed).len(), 4, "{k:?}");
+        }
+        assert_eq!(drawn(&mut e, Kind::Overcast, SpellKind::LongRainy).len(), 3);
+        // With none that rains, any of them.
+        e.dry.push(Kind::Rain.into());
+        assert_eq!(drawn(&mut e, Kind::Rain, SpellKind::LongRainy).len(), 4);
     }
 
     /// An engine that brings the seasonal versions too, as shipped.
@@ -3379,6 +3692,10 @@ mod tests {
         let start = 1_000_000 + seed as i64 * 977;
         let mut l = Look { hour: hour_at(start), ..look(50_000, start, false, Holder::Nobody) };
         e.tick(&l);
+        // Some in a long spell.
+        if seed % 4 == 3 {
+            settle_in(&mut e, LONG[seed as usize / 4 % 3], &l);
+        }
         let into = (seed as i64 * 131) % 900;
         play_finely(&mut e, &l, into, 400);
         l = Look { now_ms: l.now_ms + (into as u64 * 2_000 + 400) / 400 * 400, clock_min: start + into, ..l };
@@ -3679,6 +3996,7 @@ mod tests {
 
     #[test]
     fn the_plan_stays_sound_whatever_happens() {
+        let mut long = 0;
         for seed in 1..=60u64 {
             let mut rng = Rng::new(seed ^ 0xF00D);
             let v = [Variance::Low, Variance::High, Variance::Extreme][seed as usize % 3];
@@ -3686,7 +4004,10 @@ mod tests {
             if seed % 4 == 0 {
                 t = t.with_fades(Fades::Even);
             }
-            let mut e = versioned(t, seed);
+            // With many long spells, in short days.
+            t = t.with_long(LongSpells::Sometimes);
+            let engine = |rng: u64| Engine { day_min: 1_440, ..versioned(t, rng) };
+            let mut e = engine(seed);
             e.snap_next();
             // The hour of day the game's clock is off by, against the weather clock's.
             let mut off = 0;
@@ -3705,7 +4026,7 @@ mod tests {
                     }
                     2 => {
                         // A restart of the game.
-                        let mut new = versioned(t, 77);
+                        let mut new = engine(77);
                         new.snap_next();
                         if new.restore(e.saved(), l.clock_min) {
                             assert_eq!(new.planned, e.planned, "{what}");
@@ -3734,10 +4055,12 @@ mod tests {
                     shown_by(&e, &mut l);
                     if e.is_up() {
                         sound(&e, &l, hour, &what);
+                        long += e.spell_kind().is_some_and(SpellKind::is_long) as u32;
                     }
                 }
             }
         }
+        assert!(long > 20_000, "in a long spell for {long} s only");
     }
 
     #[test]
@@ -3829,7 +4152,7 @@ mod tests {
         for (k, versions) in [(Kind::Rain, 4), (Kind::Overcast, 3), (Kind::ShowerClear, 3), (Kind::Hurricane, 2), (Kind::MixedHeavy, 1)] {
             let mut came: HashMap<Weather, u32> = HashMap::new();
             for _ in 0..4_000 {
-                *came.entry(e.draw_version(k)).or_default() += 1;
+                *came.entry(e.draw_version(k, SpellKind::Mixed)).or_default() += 1;
             }
             assert!(came.contains_key(&k.into()) && came.keys().all(|w| w.kind == k));
             assert_eq!(came.len(), versions, "{k:?}: {came:?}");

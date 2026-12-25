@@ -357,12 +357,13 @@ impl Runtime {
         self.possible = can_step && can_hold && can_clear && can_check && can_clock;
         if self.possible {
             log!(
-                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; variance {}; fades {}{}",
+                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; long spells {}; variance {}; fades {}{}",
                 self.cfg.fair_share,
                 self.cfg.light_share,
                 self.cfg.sunny_breaks.name(),
                 self.cfg.spell_minutes_min,
                 self.cfg.spell_minutes_max,
+                self.cfg.long_spells.name(),
                 self.cfg.variance.name(),
                 self.cfg.fades.name(),
                 if self.fast() { "; DEVELOPMENT FAST CLOCK: the weather runs twice as fast" } else { "" }
@@ -486,9 +487,11 @@ impl Runtime {
                 self.fast(),
             )
             .with_sun(self.cfg.light_share, self.cfg.sunny_breaks)
+            .with_long(self.cfg.long_spells)
             .with_fades(self.cfg.fades);
+            let dry = self.dry_rain(available.iter().map(|&k| k.into()).chain(seasonal.iter().copied()));
             let mut engine = brain::Engine::new(tuning, self.seed, available);
-            engine.seasonal = seasonal;
+            (engine.seasonal, engine.dry) = (seasonal, dry);
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 if engine.restore(saved, clock_min) {
@@ -531,6 +534,24 @@ impl Runtime {
         } else {
             log!("weather spells: OFF (fewer than three usable weathers)");
         }
+    }
+
+    /// The rainy ones of `weathers` whose precipitation preset brings no rain, by the game's own
+    /// table: a long rainy spell goes without them. None with the rain fix, which makes them rain.
+    fn dry_rain(&self, weathers: impl Iterator<Item = Weather>) -> Vec<Weather> {
+        let Some((table, _)) = self.eng.type_table().filter(|_| !self.cfg.rain_fix) else { return Vec::new() };
+        let falls = |w: &Weather| self.index.get(w).and_then(|&i| rain::falls(&GameMem, table, i as usize));
+        let (mut dry, mut wet, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+        for w in weathers.filter(|w| w.kind.is_wet()) {
+            match falls(&w) {
+                Some(true) => wet.push(w),
+                Some(false) => dry.push(w),
+                None => unknown.push(w),
+            }
+        }
+        let names = |list: &[Weather]| if list.is_empty() { "none".into() } else { list.iter().map(|w| w.name()).collect::<Vec<_>>().join(", ") };
+        log!("rainy weathers whose preset rains: {}; dry: {}; can't be read: {}", names(&wet), names(&dry), names(&unknown));
+        dry
     }
 
     // --- Reading the game --------------------------------------------------------------------------
@@ -622,7 +643,9 @@ impl Runtime {
                 self.pace.set_base(base);
             }
         }
-        if self.weather.is_some() {
+        if let Some(w) = self.weather.as_mut() {
+            // (Not by the fast clock: long spells take half as long with it, as all others do.)
+            w.day_min = self.pace.minutes_ahead(24.0, game_min, 60_000 / brain::WEATHER_MINUTES_PER_REAL_MINUTE);
             self.clock.tick(game_min, played, &self.pace, self.speed(), self.mission_busy);
         }
         self.pace.watch(game_min, self.play_ms, counting);

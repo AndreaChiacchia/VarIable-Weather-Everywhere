@@ -1,6 +1,6 @@
 //! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
 
-use crate::brain::{Fades, Kind, SunnyBreaks, Variance, Weather};
+use crate::brain::{Fades, Kind, LongSpells, SunnyBreaks, Variance, Weather};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -15,6 +15,8 @@ pub struct Config {
     /// Real minutes of play a spell lasts (min, max).
     pub spell_minutes_min: u64,
     pub spell_minutes_max: u64,
+    /// How often rainy, grey or sunny weather settles in for an in-game day or so.
+    pub long_spells: LongSpells,
     pub variance: Variance,
     /// How long the changes from one weather to the next take.
     pub fades: Fades,
@@ -56,6 +58,7 @@ impl Default for Config {
             sunny_breaks: SunnyBreaks::Normal,
             spell_minutes_min: 10,
             spell_minutes_max: 90,
+            long_spells: LongSpells::Rare,
             variance: Variance::High,
             fades: Fades::Varied,
             hurricanes: true,
@@ -87,6 +90,8 @@ pub const DEFAULT_INI: &str = "\
 ;   light spells      sunny, clear and cloudy by turns, sometimes a light overcast; no rain
 ;   changeable spells anything from sunny breaks to thunderstorms, moving back and forth freely
 ;   storm systems     overcast, rain, thunder and storms, with no sun until they are over
+;   long spells       rare: rainy, grey or sunny weather that settles in for half a day of the game's
+;                     to a day, now and then two; it keeps changing a little, and has no storms
 ; All of it is the mod's: the game's own weather for your chapter no longer plays in free roam.
 ; Each next weather is drawn, so no two spells are the same; similar weathers are likelier.
 ; A spell lasts from spell_minutes_min to spell_minutes_max (about 35 minutes on average).
@@ -105,7 +110,7 @@ pub const DEFAULT_INI: &str = "\
 enabled = 1
 
 ; Percent of the time in fair spells, and in light spells. The rest is changeable spells and
-; storm systems. light_share = 0: no light spells.
+; storm systems. light_share = 0: no light spells. (The time in long spells, below, is extra.)
 fair_share = 25
 light_share = 20
 
@@ -116,6 +121,14 @@ sunny_breaks = normal
 ; How long a spell lasts, in real minutes of play.
 spell_minutes_min = 10
 spell_minutes_max = 90
+
+; Long spells, on top of those: rainy (drizzle, showers and rain, with short breaks), grey (overcast,
+; clouds and mist) or sunny (open skies and a few clouds), for half a day of the game's to a day, now
+; and then up to two. No thunder or storms, and never two in a row.
+;   off       = none
+;   rare      = one in about 10 in-game days
+;   sometimes = one in about 4
+long_spells = rare
 
 ; How restless the weather is (the game's weather drifts in over the map, so a storm
 ; takes a couple of real minutes to roll over you):
@@ -260,6 +273,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             // Before 0.2: in-game hours, about two real minutes each on the mod's clock now.
             "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(600)).is_some(),
             "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(600)).is_some(),
+            "long_spells" => LongSpells::parse(v).map(|x| c.long_spells = x).is_some(),
             "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
             "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
             "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
@@ -341,7 +355,7 @@ mod tests {
     fn values_are_read() {
         let mut p = Vec::new();
         let c = parse(
-            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nfades = Even\nspell_minutes_max = 72\nschedule = 0\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
+            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nfades = Even\nspell_minutes_max = 72\nlong_spells = Sometimes\nschedule = 0\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
             &mut p,
         );
         assert!(p.is_empty(), "{p:?}");
@@ -350,6 +364,7 @@ mod tests {
         assert_eq!(c.sunny_breaks, SunnyBreaks::Many);
         assert_eq!(c.fades, Fades::Even);
         assert_eq!(c.spell_minutes_max, 72);
+        assert_eq!(c.long_spells, LongSpells::Sometimes);
         assert!(!c.schedule);
         assert!(c.dev);
         assert_eq!(c.key_storm, 0x76);
@@ -360,13 +375,14 @@ mod tests {
     #[test]
     fn bad_values_keep_defaults_and_say_so() {
         let mut p = Vec::new();
-        let c = parse("variance = wild\nfair_share = 140\nsunny_breaks = 7\nfades = slow\nfoo = 1\nnonsense\nstorm = sunny\n", &mut p);
+        let c = parse("variance = wild\nfair_share = 140\nsunny_breaks = 7\nlong_spells = 9\nfades = slow\nfoo = 1\nnonsense\nstorm = sunny\n", &mut p);
         assert_eq!(c.variance, Variance::High);
         assert_eq!(c.fair_share, 25);
         assert_eq!(c.sunny_breaks, SunnyBreaks::Normal);
+        assert_eq!(c.long_spells, LongSpells::Rare);
         assert_eq!(c.fades, Fades::Varied);
         assert_eq!(c.storm_kind, Kind::TropicalStorm);
-        assert_eq!(p.len(), 7, "{p:?}");
+        assert_eq!(p.len(), 8, "{p:?}");
         let mut p = Vec::new();
         let c = parse("spell_minutes_min = 10\nspell_minutes_max = 5\n", &mut p);
         assert_eq!((c.spell_minutes_min, c.spell_minutes_max), (10, 10));

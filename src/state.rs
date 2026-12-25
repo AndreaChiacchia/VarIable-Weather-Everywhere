@@ -19,6 +19,9 @@ fn spell_word(k: SpellKind) -> &'static str {
         SpellKind::Light => "light",
         SpellKind::Mixed => "unsettled",
         SpellKind::StormSystem => "storm_system",
+        SpellKind::LongRainy => "long_rainy",
+        SpellKind::LongGrey => "long_grey",
+        SpellKind::LongSunny => "long_sunny",
     }
 }
 
@@ -28,6 +31,9 @@ fn spell_kind(w: &str) -> Option<SpellKind> {
         "light" => Some(SpellKind::Light),
         "unsettled" => Some(SpellKind::Mixed),
         "storm_system" => Some(SpellKind::StormSystem),
+        "long_rainy" => Some(SpellKind::LongRainy),
+        "long_grey" => Some(SpellKind::LongGrey),
+        "long_sunny" => Some(SpellKind::LongSunny),
         _ => None,
     }
 }
@@ -184,6 +190,9 @@ mod tests {
             (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::Sunny.into()), None),
             (Some(Spell { kind: SpellKind::Light, start_min: 7, end_min: 640 }), Some(Kind::LightOvercast.into()), None),
             (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), Some(Kind::HighPressure.into()), None),
+            (Some(Spell { kind: SpellKind::LongRainy, start_min: 5, end_min: 9_000 }), Some(Kind::Drizzle.into()), None),
+            (Some(Spell { kind: SpellKind::LongGrey, start_min: 5, end_min: 9_000 }), Some(Kind::Misty.into()), None),
+            (Some(Spell { kind: SpellKind::LongSunny, start_min: 5, end_min: 9_000 }), Some(Kind::HighPressure.into()), None),
             // As versions that left fair spells to the game wrote it.
             (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), None, None),
             (None, None, None),
