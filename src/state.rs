@@ -13,6 +13,7 @@ pub struct State {
 fn spell_word(k: SpellKind) -> &'static str {
     match k {
         SpellKind::Fair => "fair",
+        SpellKind::Light => "light",
         SpellKind::Mixed => "unsettled",
         SpellKind::StormSystem => "storm_system",
     }
@@ -21,6 +22,7 @@ fn spell_word(k: SpellKind) -> &'static str {
 fn spell_kind(w: &str) -> Option<SpellKind> {
     match w {
         "fair" => Some(SpellKind::Fair),
+        "light" => Some(SpellKind::Light),
         "unsettled" => Some(SpellKind::Mixed),
         "storm_system" => Some(SpellKind::StormSystem),
         _ => None,
@@ -93,6 +95,8 @@ mod tests {
         for (spell, current, stormy) in [
             (Some(Spell { kind: SpellKind::StormSystem, start_min: 100, end_min: 2_900 }), Some(Kind::TropicalStorm), Some(150)),
             (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::DarkOvercast), None),
+            (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::Sunny), None),
+            (Some(Spell { kind: SpellKind::Light, start_min: 7, end_min: 640 }), Some(Kind::LightOvercast), None),
             (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), None, None),
             (None, None, None),
         ] {

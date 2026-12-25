@@ -13,25 +13,30 @@ build the story never moves the season on, so most playthroughs see sun, sun and
 This mod fixes that, without making you play further into the story. The weather comes in
 **spells**, timed in minutes of play:
 
-* **Fair spells** take about 40% of the time (`fair_share`). The mod lets go completely and the
-  game plays its own weather for the chapter you've reached (in chapter 1, mostly sun and clear
-  skies), as before.
-* **Unsettled spells** take the rest. This is the mod's own weather, never plain sun. Within a
-  spell it moves around freely, not in a line: clouds → overcast → thunder → rain → storm → rain →
-  overcast → storm... Nearby changes are likelier, but anything can follow anything. Some
-  unsettled spells are **storm systems** that stay on the stormy end (rain, heavy rain, thunder,
-  thunder and lightning, thunderstorms, tropical storms, a rare hurricane).
+| Spell | Share of the time | Weather in it | For example |
+|---|---|---|---|
+| **Fair** | 25% (`fair_share`) | The game's own, for the chapter you've reached: the mod lets go completely | Mostly sun in chapter 1 |
+| **Light** | 20% (`light_share`) | Sunny, clear, clouds, sometimes a light overcast | Sunny → clouds → sunny |
+| **Changeable** | about 37% | Anything from sunny breaks (`sunny_breaks`) to thunderstorms | Sunny → clouds → overcast → sunny → clouds → showers |
+| **Storm system** | about 18% | Overcast, rain, heavy rain, thunder, storms, a rare hurricane; no sun | Overcast → rain → thunderstorm → rain |
+
+* **Nothing is a fixed preset.** Each next weather in a spell is drawn, so no two spells are the
+  same. It moves back and forth freely, not in a line, and similar weathers are likelier.
+* **Changes develop.** The sun goes in behind clouds, mist or an overcast, never straight into rain.
+  It comes back out of clouds or a passing shower: steady rain or a storm eases off first, also
+  before the game's own weather takes over in a fair spell.
 * **The day has a shape.** The time of day weighs each weather. Mist gathers towards dawn and
   thins by day, fog forms overnight and is gone by mid-morning (10 o'clock), heat haze hangs
   over the midday hours. Thunderstorms build through the afternoon and fade overnight; showers
   favour the morning and the afternoon, and heavy rain comes in the afternoon. And a storm has
-  to build: out of a light sky (sun, mist, haze, low cloud or overcast) thunder and worse never
+  to build: out of a light sky (mist, haze, low cloud or overcast) thunder and worse never
   drop straight away. Clouds thicken, or rain starts first, and the storm follows. (Loading
   partway into a storm can still land on any weather.)
-* A spell lasts **10 to 90 minutes of play** (about 35 on average). Within an unsettled spell a
+* A spell lasts **10 to 90 minutes of play** (about 35 on average). Within the mod's own spells a
   weather usually lasts 4 to 12 minutes (`variance = high`), now and then up to about 45, storms
-  most of all. A fair spell is always followed by an unsettled one, and one stretch of rain and
-  storms never outlasts about an hour and a half.
+  most of all; a sunny break in a changeable spell lasts 4 to 8. A fair or light spell is always
+  followed by a changeable one or a storm system (unless their shares come to more than half), and
+  one stretch of rain and storms never outlasts about an hour and a half.
 * **The weather carries on.** Loading a save, a mission setting the time, or quitting and
   restarting the game doesn't start it over: it picks up where it was (`VarIableWeather.state`,
   next to the DLL, remembers it). When you load in, the weather is there straight away instead
@@ -47,7 +52,8 @@ This mod fixes that, without making you play further into the story. The weather
   rains, the game's own rain in fair spells included (`rain_fix`).
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather
   back so the mission plays with it, and takes over again about 20 seconds after the mission
-  ends. Side jobs that leave the weather alone keep the mod's weather. Loading screens, fades and character switches pause it without undoing anything.
+  ends. It goes on from the sky the mission left: over a clear one the clouds build first, so a
+  storm from before the mission doesn't drop straight back in. Side jobs that leave the weather alone keep the mod's weather. Loading screens, fades and character switches pause it without undoing anything.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
@@ -56,11 +62,12 @@ found that only the tropical storm and the hurricane put real rain on the player
 rain and thunder brought clouds and nothing else.
 
 Over 30,000 simulated hours of play at `variance = high` (`cargo run --release --example simulate
--- high 30000`), the time comes out as: fair 40%, overcast 10.5%, dark overcast 8%, rain 6.5%,
-clouds 6.5%, showers 6%, drizzle 4.5%, heavy rain 4%, thunder 3%, thunderstorms 3%, thunder and
-lightning 2%, mist and fog 3%, tropical storms 1.5%, heat haze 1.5%, hurricanes 0.1%. So the
-mod's own rain and storms take about a third of the time (plus whatever rain the fair spells
-bring); with `fair_share = 0`, about two thirds.
+-- high 30000`), the time comes out as: fair 25%, the mod's own sunny and clear skies 15.5%, clouds
+13%, overcast 12.5%, dark overcast 5%, showers 4.5%, rain 4.5%, drizzle 3.5%, heavy rain 3%, mist
+and fog 3%, light overcast 2.5%, thunder 2%, thunderstorms 2%, thunder and lightning 1.5%, heat haze
+1.5%, tropical storms 1%, hurricanes 0.1%. So the sun is out for up to about 40% of the time in chapter 1,
+and the mod's own rain and storms take about 22% (plus whatever rain the fair spells bring). For
+more storms, lower `fair_share` and `light_share`.
 
 ## Install
 
@@ -126,9 +133,11 @@ folder. The development keys show a short message instead of a beep.
 | Setting | Default | |
 |---|---|---|
 | `enabled` | `1` | `0` turns the whole mod off. |
-| `fair_share` | `40` | Percent of the time in fair spells (the game's own weather for your chapter). |
+| `fair_share` | `25` | Percent of the time in fair spells (the game's own weather for your chapter). |
+| `light_share` | `20` | Percent of the time in light spells (sun and clouds by turns). `0`: none. |
+| `sunny_breaks` | `normal` | Sun in changeable spells: `off`, `few`, `normal` (about a tenth of them) or `many`. |
 | `spell_minutes_min` / `spell_minutes_max` | `10` / `90` | How long a spell lasts, in real minutes of play. |
-| `variance` | `high` | How restless unsettled spells are: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
+| `variance` | `high` | How restless the mod's own spells are: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `rain_fix` | `1` | Rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. |
 | `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm`. |
@@ -143,9 +152,9 @@ Set `dev = 1` to see it working straight away:
 
   | Key | |
   |---|---|
-  | Page Up | The next weather now (starts an unsettled spell if it was fair) |
+  | Page Up | The next weather now (starts a changeable spell if it was fair) |
   | Page Down | A storm system now (`storm =` sets which weather it starts with) |
-  | Home | End the spell now (fair ↔ unsettled) |
+  | Home | End the spell now (fair or light ↔ changeable or a storm system) |
   | End | The mod off / on (off = the game's own weather) |
   | Delete | Write a status line to the log |
 

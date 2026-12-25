@@ -258,8 +258,10 @@ impl Runtime {
         self.possible = can_step && can_hold && can_clear && can_check && can_clock;
         if self.possible {
             log!(
-                "weather spells: {}% fair (the game's own weather for the chapter reached), the rest unsettled; spells of {} to {} minutes of play; variance {}{}",
+                "weather spells: {}% fair (the game's own weather for the chapter reached), {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; variance {}{}",
                 self.cfg.fair_share,
+                self.cfg.light_share,
+                self.cfg.sunny_breaks.name(),
                 self.cfg.spell_minutes_min,
                 self.cfg.spell_minutes_max,
                 self.cfg.variance.name(),
@@ -358,7 +360,8 @@ impl Runtime {
                 self.cfg.fair_share,
                 (self.cfg.spell_minutes_min * per, self.cfg.spell_minutes_max * per),
                 self.fast(),
-            );
+            )
+            .with_sun(self.cfg.light_share, self.cfg.sunny_breaks);
             let mut engine = brain::Engine::new(tuning, self.seed, available);
             let clock_min = (self.weather_ms / 60_000) as i64;
             if let Some(saved) = self.pending.take() {
