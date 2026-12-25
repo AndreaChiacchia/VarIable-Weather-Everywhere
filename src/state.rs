@@ -97,6 +97,8 @@ mod tests {
             (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::DarkOvercast), None),
             (Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 600 }), Some(Kind::Sunny), None),
             (Some(Spell { kind: SpellKind::Light, start_min: 7, end_min: 640 }), Some(Kind::LightOvercast), None),
+            (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), Some(Kind::HighPressure), None),
+            // As versions that left fair spells to the game wrote it.
             (Some(Spell { kind: SpellKind::Fair, start_min: 5, end_min: 900 }), None, None),
             (None, None, None),
         ] {
@@ -109,6 +111,14 @@ mod tests {
                 back.saved.current_end_min = 777;
             }
             assert_eq!(back, s);
+        }
+    }
+
+    #[test]
+    fn every_weather_is_read_back() {
+        for k in Kind::ALL {
+            let saved = Saved { spell: None, current: Some(k), current_end_min: 9, stormy_since: None, rng: 1 };
+            assert_eq!(parse(&to_text(&State { weather_ms: 5, saved })).map(|s| s.saved.current), Some(Some(k)));
         }
     }
 

@@ -17,8 +17,8 @@ const MISSION_CHECK_MS: u64 = 500;
 const DATA_CHECK_MS: u64 = 1_000;
 /// How often the rain fix looks at the weather type table (a load makes it again).
 const RAIN_CHECK_MS: u64 = 2_000;
-/// In a fair spell, how often the season is checked (a mission may have changed it).
-const FAIR_SEASON_CHECK_MS: u64 = 10_000;
+/// After a mission, how often the season is checked (the mission may have changed it).
+const SEASON_CHECK_MS: u64 = 10_000;
 /// A gap in the game timer longer than this (a pause, a load) doesn't count as play time.
 const MAX_TICK_GAP_MS: u64 = 2_000;
 /// How often the weather is written to the state file (and at every change).
@@ -29,9 +29,9 @@ const TRANSITION_STRETCH: f32 = 1.03;
 /// Development tour: the rain and storm types, each blended to and held for a while, with the rain
 /// that reaches the camera measured.
 const TOUR: &[&str] = &[
-    "am_drizzle", "am_shower", "am_rain", "am_heavyrain", "am_thunder", "am_thunder_lightning", "am_thunder_storm",
-    "am_tropical_storm", "am_hurricane", "am_rain_su", "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au",
-    "am_tropical_storm_au",
+    "am_mixed_heavy", "am_drizzle", "am_shower_clear_sp", "am_shower_mixed_sp", "am_shower", "am_rain", "am_heavyrain",
+    "am_thunder", "am_thunder_lightning", "am_thunder_storm", "am_tropical_storm", "am_hurricane", "am_rain_su",
+    "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au", "am_tropical_storm_au",
 ];
 const TOUR_BLEND_MS: u64 = 15_000;
 const TOUR_HOLD_MS: u64 = 45_000;
@@ -54,8 +54,9 @@ pub struct Runtime {
     possible: bool,
     pub weather: Option<brain::Engine>,
     pub index: HashMap<Kind, i32>,
-    /// The season fair spells put the game on: the chapter reached's.
-    fair_season: Option<Season>,
+    /// The season the game is kept on: the chapter reached's. It shows only where the mod has let go
+    /// of the weather and a mission sets none.
+    story_season: Option<Season>,
     data_ready: bool,
     last_data_check: u64,
     hold_by_engine: bool,
@@ -73,7 +74,7 @@ pub struct Runtime {
     flag_logged: Option<bool>,
     /// Something else holds a weather outside a mission: said once until it lets go.
     other_hold_logged: bool,
-    last_fair_check: u64,
+    last_season_check: u64,
     last_status: u64,
     last_idle: Option<brain::Idle>,
     last_spell: Option<(SpellKind, i64)>,
@@ -137,7 +138,7 @@ impl Runtime {
             possible: false,
             weather: None,
             index: HashMap::new(),
-            fair_season: None,
+            story_season: None,
             data_ready: false,
             last_data_check: 0,
             hold_by_engine: false,
@@ -151,7 +152,7 @@ impl Runtime {
             mission_flag: MissionFlag::default(),
             flag_logged: Some(false),
             other_hold_logged: false,
-            last_fair_check: 0,
+            last_season_check: 0,
             last_status: 0,
             last_idle: None,
             last_spell: None,
@@ -250,7 +251,7 @@ impl Runtime {
             if can_clock { "readable" } else { "NOT READABLE" },
         );
         if !self.n.has(id::SET_SEASON_AND_CYCLE) || !self.n.has(id::GET_SEASON) || !self.n.has(id::GET_SEASON_CYCLE) {
-            log!("season commands missing: fair spells use whatever season the game is on");
+            log!("season commands missing: the game stays on whatever season it is on");
         }
         if self.eng.threads.is_none() {
             log!("story missions can't be told apart in this build: the mod changes the weather in missions too");
@@ -258,7 +259,7 @@ impl Runtime {
         self.possible = can_step && can_hold && can_clear && can_check && can_clock;
         if self.possible {
             log!(
-                "weather spells: {}% fair (the game's own weather for the chapter reached), {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; variance {}; fades {}{}",
+                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; variance {}; fades {}{}",
                 self.cfg.fair_share,
                 self.cfg.light_share,
                 self.cfg.sunny_breaks.name(),
@@ -331,15 +332,14 @@ impl Runtime {
                 log!("  preset {gi}{}: {}", if Some(*p) == rain_preset { " (am_rain's)" } else { "" }, v.join(", "));
             }
         }
-        // Fair spells: the season of the chapter the save has reached (the game's own weather for
-        // where you are in the story).
-        self.fair_season = self.chapter_season(season, cycle);
+        // The season of the chapter the save has reached, while nothing holds the weather yet.
+        self.story_season = self.chapter_season(season, cycle);
         log!(
-            "the save is on {} ({season:#010x}/{cycle:#010x}); fair spells use {}",
+            "the save is on {} ({season:#010x}/{cycle:#010x}); its chapter's season: {}",
             brain::season_name(season, cycle),
-            self.fair_season.map_or("the game's season as it is (no chapter reached yet)", |s| s.name)
+            self.story_season.map_or("none yet (no chapter reached): left as it is", |s| s.name)
         );
-        self.ensure_fair_season();
+        self.ensure_story_season();
         let mut available = Vec::new();
         for k in Kind::ALL {
             if let Some(i) = self.eng.weather_index(k.hash()) {
@@ -373,7 +373,7 @@ impl Runtime {
                         "carrying on: {} ({} left){}",
                         spell.kind.name(),
                         self.real(spell.end_min - clock_min),
-                        engine.current.filter(|_| spell.kind != SpellKind::Fair).map_or(String::new(), |k| format!(
+                        engine.current.map_or(String::new(), |k| format!(
                             ", {} ({} left)",
                             k.name(),
                             self.real(engine.current_end_min - clock_min)
@@ -688,17 +688,17 @@ impl Runtime {
     }
 
     /// Puts the game on the season of the chapter reached, if it isn't on it.
-    fn ensure_fair_season(&mut self) {
+    fn ensure_story_season(&mut self) {
         let (s0, c0) = self.season();
         if s0 != 0 {
             if let Some(now) = self.chapter_season(s0, c0) {
-                if self.fair_season != Some(now) {
+                if self.story_season != Some(now) {
                     log!("chapter season: {}", now.name);
                 }
-                self.fair_season = Some(now);
+                self.story_season = Some(now);
             }
         }
-        let Some(want) = self.fair_season else { return };
+        let Some(want) = self.story_season else { return };
         if !self.n.has(id::SET_SEASON_AND_CYCLE) {
             return;
         }
@@ -775,12 +775,6 @@ impl Runtime {
                 self.release();
                 log!("weather: handed back to the game");
             }
-            Act::Fair { release } => {
-                if release {
-                    self.release();
-                }
-                self.ensure_fair_season();
-            }
         }
     }
 
@@ -792,8 +786,8 @@ impl Runtime {
         }
         self.last_spell = Some((s.kind, s.start_min));
         let first = match w.current {
-            Some(k) if s.kind != SpellKind::Fair => format!(", starting with {} for {}", k.name(), self.real(w.current_end_min - l.clock_min)),
-            _ => String::new(),
+            Some(k) => format!(", starting with {} for {}", k.name(), self.real(w.current_end_min - l.clock_min)),
+            None => String::new(),
         };
         let partway = if s.start_min < l.clock_min - 1 { format!(" ({} of it already gone: coming in partway)", self.real(l.clock_min - s.start_min)) } else { String::new() };
         log!("spell: {} for {}{partway}{first}", s.kind.name(), self.real(s.end_min - s.start_min));
@@ -957,7 +951,6 @@ impl Runtime {
             );
         }
         let idle = w.idle;
-        let fair = w.spell.is_some_and(|s| s.kind == SpellKind::Fair);
         if self.last_idle != Some(idle) {
             log!(
                 "mod: {}",
@@ -970,12 +963,6 @@ impl Runtime {
             );
             self.last_idle = Some(idle);
         }
-        if act == Act::Release && fair && !look.busy {
-            log!(
-                "weather: something else left {} held outside a mission for a minute, in a fair spell: letting go of it",
-                brain::hash_name(look.shown())
-            );
-        }
         // The steps of a change under way are no news: they come every tick, for minutes.
         let changed = match act {
             Act::Nothing => false,
@@ -987,10 +974,15 @@ impl Runtime {
         if changed || now.wrapping_sub(self.last_state_save) >= STATE_SAVE_MS {
             self.save_state(now);
         }
-        // In a fair spell, keep the game on its fair season (a mission may have changed it).
-        if fair && idle == brain::Idle::Running && !quiet && now.wrapping_sub(self.last_fair_check) >= FAIR_SEASON_CHECK_MS {
-            self.last_fair_check = now;
-            self.ensure_fair_season();
+        // Just after a mission, before the mod takes the weather again: the season of the chapter (the
+        // mission may have changed it, or the story moved on). Only while nothing holds the weather.
+        if idle == brain::Idle::Settling
+            && !quiet
+            && holder == Holder::Nobody
+            && now.wrapping_sub(self.last_season_check) >= SEASON_CHECK_MS
+        {
+            self.last_season_check = now;
+            self.ensure_story_season();
         }
         if self.n.faults >= 20 {
             crate::hook::stop("20 faults in game commands");

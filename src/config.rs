@@ -6,9 +6,9 @@ use crate::brain::{Fades, Kind, SunnyBreaks, Variance};
 pub struct Config {
     /// The whole mod.
     pub enabled: bool,
-    /// Percent of the time in fair spells (the game's own weather for the chapter reached).
+    /// Percent of the time in fair spells (settled, mostly sun).
     pub fair_share: u64,
-    /// Percent of the time in light spells (sun, clear skies and clouds of the mod's own).
+    /// Percent of the time in light spells (sun, clear skies and clouds by turns).
     pub light_share: u64,
     /// Sun in changeable spells.
     pub sunny_breaks: SunnyBreaks,
@@ -71,10 +71,11 @@ pub const DEFAULT_INI: &str = "\
 ; Lines starting with ; are notes. Change a value, save, and restart the game.
 ;
 ; The weather comes in spells, timed in minutes of play:
-;   fair spells       the game's own weather for your chapter (in chapter 1, mostly sun), as before
+;   fair spells       settled: long sunny or clear stretches, now and then some clouds or haze; no rain
 ;   light spells      sunny, clear and cloudy by turns, sometimes a light overcast; no rain
 ;   changeable spells anything from sunny breaks to thunderstorms, moving back and forth freely
 ;   storm systems     overcast, rain, thunder and storms, with no sun until they are over
+; All of it is the mod's: the game's own weather for your chapter no longer plays in free roam.
 ; Each next weather is drawn, so no two spells are the same; similar weathers are likelier.
 ; A spell lasts from spell_minutes_min to spell_minutes_max (about 35 minutes on average).
 ; The time of day shapes the weather: mist and fog gather before dawn and fog is gone by
@@ -94,21 +95,22 @@ enabled = 1
 fair_share = 25
 light_share = 20
 
-; Sun in changeable spells, a few minutes at a time: off, few, normal or many. Storm systems never
-; have any.
+; Sunny and clear skies in changeable spells, a few minutes at a time: off, few, normal or many.
+; Storm systems never have any.
 sunny_breaks = normal
 
 ; How long a spell lasts, in real minutes of play.
 spell_minutes_min = 10
 spell_minutes_max = 90
 
-; How restless the mod's own spells are (the game's weather drifts in over the map, so a storm
+; How restless the weather is (the game's weather drifts in over the map, so a storm
 ; takes a couple of real minutes to roll over you):
 ;   low     = each weather lasts 6 to 16 minutes, storm systems rare
 ;   medium  = 5 to 14 minutes, a storm system now and then
 ;   high    = 4 to 12 minutes, storm systems often
 ;   extreme = 3 to 8 minutes, storm systems half the time
-; Now and then one weather lasts longer (up to about 45 minutes), storms most of all.
+; Now and then one weather lasts longer (up to about 45 minutes), storms most of all. In a fair
+; spell the sun stays longer (with high, 12 to 30 minutes) and the clouds pass sooner.
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
@@ -120,7 +122,7 @@ fades = varied
 ; 1 = a rare hurricane in storm systems.
 hurricanes = 1
 
-; 1 = rain that falls. Under larp most of the game's rain weathers (its own and the mod's) bring
+; 1 = rain that falls. Under larp most of the game's rain weathers bring
 ; the clouds but no rain: their precipitation presets are dry. This gives each one the game's own
 ; rainy preset of its kind, as VODKA's Rain Fix and the Larp Universal Rain Fix do (either can
 ; stay on alongside). Story missions keep the game's presets. 0 = leave the presets alone.
@@ -139,13 +141,13 @@ dev = 0
 ; In development mode: the mod's timing runs twice as fast (1), or as usual (0).
 fast = 1
 
-; In development mode: first a tour of the rain and storm types (about 14 minutes; stay outside
+; In development mode: first a tour of the rain and storm types (about 17 minutes; stay outside
 ; in free roam), each held 45 s while the log measures how much rain reaches the camera.
 tour = 0
 
 ; Keys (development mode only). Names: PageUp, PageDown, Home, End, Delete, Insert,
 ; F1 to F12 (larp uses F5, F6, F8, F9 and F10), NumPad0 to NumPad9, or a hex code like 0x21.
-; next weather: the next weather now (starts a changeable spell if it was fair)
+; next weather: the next weather now
 ; storm:        a storm system now
 ; new spell:    end the spell now (fair or light <-> changeable or a storm system)
 ; toggle:       the mod off / on
@@ -156,9 +158,10 @@ key_new_spell = Home
 key_toggle = End
 key_status = Delete
 
-; What the storm key starts with: Clouds, Light overcast, Overcast, Dark overcast, Drizzle, Shower,
-; Rain, Heavy rain, Thunder, Thunder and lightning, Thunderstorm, Tropical storm, Hurricane, Misty,
-; Fog, Heat haze.
+; What the storm key starts with: Scattered clouds, Clouds, Mixed sky, Light overcast, Overcast,
+; Heavy mixed sky, Dark overcast, Drizzle, Clear-sky shower, Mixed-sky shower, Shower, Rain,
+; Heavy rain, Thunder, Thunder and lightning, Thunderstorm, Tropical storm, Hurricane, Misty, Fog,
+; Heat haze. (force above takes these too, and Sunny, Clear and High pressure.)
 storm = Tropical storm
 ";
 

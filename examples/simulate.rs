@@ -25,7 +25,8 @@ fn main() {
     let mut timeline: Vec<(i64, String, i64)> = Vec::new();
     let mut by: HashMap<String, i64> = HashMap::new();
     let mut fades: Vec<u64> = Vec::new(); // seconds
-    let mut by_spell: HashMap<SpellKind, (i64, i64)> = HashMap::new(); // all of it, and the sun in it
+    let mut by_spell: HashMap<SpellKind, (i64, i64)> = HashMap::new(); // all of it, and the open sky in it
+    let mut in_spell: HashMap<(SpellKind, &str), i64> = HashMap::new();
     while min < start + days * 1440 {
         let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
         let l = Look {
@@ -46,20 +47,15 @@ fn main() {
             e.tick(&Look { now_ms: now, ..l });
         }
         let spell = e.spell.unwrap();
-        let label = match spell.kind {
-            SpellKind::Fair => "Fair (the game's own weather for the chapter)".to_string(),
-            k => format!("{} [{}]", e.current.map_or("-", |c| c.name()), k.name()),
-        };
+        let label = format!("{} [{}]", e.current.map_or("-", |c| c.name()), spell.kind.name());
         let of_spell = by_spell.entry(spell.kind).or_insert((0, 0));
         of_spell.0 += 5;
-        if spell.kind != SpellKind::Fair && e.current.is_some_and(|c| c.is_fair()) {
+        if e.current.is_some_and(|c| c.is_fair()) {
             of_spell.1 += 5;
         }
-        *by.entry(match spell.kind {
-            SpellKind::Fair => "fair".into(),
-            _ => e.current.map_or("-".into(), |c| c.name().to_string()),
-        })
-        .or_insert(0) += 5;
+        let shown_now = e.current.map_or("-", |c| c.name());
+        *by.entry(shown_now.to_string()).or_insert(0) += 5;
+        *in_spell.entry((spell.kind, shown_now)).or_insert(0) += 5;
         match &mut shown {
             Some((s, m)) if *s == label => *m += 5,
             _ => {
@@ -99,8 +95,15 @@ fn main() {
     println!("spells:");
     for kind in [SpellKind::Fair, SpellKind::Light, SpellKind::Mixed, SpellKind::StormSystem] {
         let (all, sun) = by_spell.get(&kind).copied().unwrap_or((0, 0));
-        let sunny = if kind == SpellKind::Fair || all == 0 { String::new() } else { format!(", {:.0}% of it sunny or clear", sun as f64 * 100.0 / all as f64) };
-        println!("  {:<21} {:>5.1}%{sunny}", kind.name().split(' ').take(2).collect::<Vec<_>>().join(" ").trim_end_matches(" (the"), all as f64 * 100.0 / total as f64);
+        if all == 0 {
+            continue;
+        }
+        println!("  {:<21} {:>5.1}%, {:.0}% of it under an open sky:", kind.name(), all as f64 * 100.0 / total as f64, sun as f64 * 100.0 / all as f64);
+        let mut rows: Vec<_> = in_spell.iter().filter(|((k, _), _)| *k == kind).map(|((_, w), m)| (*w, *m)).collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1));
+        for (w, m) in rows {
+            println!("    {w:<21} {:>5.1}%", m as f64 * 100.0 / all as f64);
+        }
     }
     let share = |lo: u64, hi: u64| fades.iter().filter(|s| (lo..hi).contains(*s)).count() as f64 * 100.0 / fades.len().max(1) as f64;
     println!(
@@ -112,5 +115,5 @@ fn main() {
         fades.iter().min().unwrap_or(&0),
         fades.iter().max().unwrap_or(&0)
     );
-    println!("raining (drizzle to hurricane, the mod's own): {:.1}%", wet as f64 * 100.0 / total as f64);
+    println!("raining (drizzle to hurricane): {:.1}%", wet as f64 * 100.0 / total as f64);
 }
