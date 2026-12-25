@@ -671,6 +671,13 @@ const fn develops(from: Kind, to: Kind) -> bool {
     !(from.level() <= 2 && to.level() >= 6)
 }
 
+/// Whether the sky a mission left is too light for rain straight away: a clear or cloudy one (mist,
+/// fog and haze too). In a spell clouds may turn to rain, but right after a mission that would be
+/// the rain from before it dropping back in.
+const fn no_rain_yet(sky: Kind) -> bool {
+    sky.level() <= 1
+}
+
 /// Rain or worse: what counts towards a stormy stretch.
 pub const fn is_stormy_stretch(k: Kind) -> bool {
     matches!(
@@ -999,6 +1006,9 @@ pub const FORCED_BLEND_MS: u64 = 15_000;
 
 /// After a mission, this long (real ms) before the engine takes the weather again.
 pub const SETTLE_MS: u64 = 20_000;
+/// In a fair spell, a weather something else left held outside a mission is let go after this long
+/// (real ms). Not sooner: a mission or a scene the mod can't see may be holding it.
+pub const STRAY_MS: u64 = 60_000;
 /// A clock this far behind the last look: a save was loaded (or the clock was set back).
 pub const CLOCK_BACK_MIN: i64 = 30;
 
@@ -1033,6 +1043,8 @@ pub struct Engine {
     after_mission: bool,
     /// The next spell is fair, drawn already: the rain or storm before it is easing off.
     fair_next: bool,
+    /// The sky something else holds outside a mission, and since when (see [`Engine::watch_stray`]).
+    stray: Option<(u32, u64)>,
 }
 
 /// What carries the weather over a restart of the game (with the weather clock it was on).
@@ -1068,6 +1080,7 @@ impl Engine {
             snap: false,
             after_mission: false,
             fair_next: false,
+            stray: None,
         }
     }
 
@@ -1151,6 +1164,18 @@ impl Engine {
         }
     }
 
+    /// Watches a weather something else holds outside a mission: one a mission left behind, or one
+    /// a save brought back. Another sky, a fade or a load starts its time again: something is still
+    /// at work then.
+    fn watch_stray(&mut self, l: &Look) {
+        let sky = l.shown();
+        if l.holder != Holder::Other || l.busy || l.quiet {
+            self.stray = None;
+        } else if self.stray.is_none_or(|(was, _)| was != sky) {
+            self.stray = Some((sky, l.now_ms));
+        }
+    }
+
     fn ours(&self) -> bool {
         self.held.is_some() || self.blend.is_some()
     }
@@ -1224,9 +1249,17 @@ impl Engine {
         Some(act)
     }
 
+    /// The next weather in a spell of `kind`, out of `from`; with `dry`, one without rain.
+    fn draw_next(&mut self, kind: SpellKind, from: Kind, l: &Look, dry: bool) -> Option<Kind> {
+        let calm = dry || self.too_stormy(l);
+        let available: Vec<Kind> = self.available.iter().copied().filter(|k| !(dry && k.is_wet())).collect();
+        pick_next_calm(kind, from, l.hour, self.tuning.mix, &available, calm, &mut self.rng)
+    }
+
     /// Starts a spell of `kind` now. With `snap` (coming in), somewhere in its course: its first
-    /// weather from anywhere in its range, there at once.
-    fn begin_spell(&mut self, kind: SpellKind, l: &Look, snap: bool) -> Act {
+    /// weather from anywhere in its range, there at once. `after_mission`: the sky is one a mission
+    /// left (see [`no_rain_yet`]).
+    fn begin_spell(&mut self, kind: SpellKind, l: &Look, snap: bool, after_mission: bool) -> Act {
         let len = self.tuning.spell_minutes(&mut self.rng) as i64;
         let into = if snap { self.rng.below(len as u64 * 2 / 3) as i64 } else { 0 };
         self.spell = Some(Spell { kind, start_min: l.clock_min - into, end_min: l.clock_min - into + len });
@@ -1243,7 +1276,6 @@ impl Engine {
                 return self.change_to(k, l, true);
             }
         }
-        let calm = self.too_stormy(l);
         // Out of the weather we hold, else out of the sky there is: after a mission that is the
         // mission's, whatever the last spell had before it.
         let from = self.held.or_else(|| Kind::of_sky(l.shown())).unwrap_or(Kind::Sunny);
@@ -1263,8 +1295,8 @@ impl Engine {
         } else {
             None
         };
-        let first =
-            first.or_else(|| pick_next_calm(kind, from, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng));
+        let dry = after_mission && no_rain_yet(from);
+        let first = first.or_else(|| self.draw_next(kind, from, l, dry));
         match first {
             Some(k) => self.change_to(k, l, false),
             None => Act::Nothing,
@@ -1347,7 +1379,7 @@ impl Engine {
                     None => Act::Nothing,
                 }
             }
-            _ => self.begin_spell(SpellKind::Mixed, l, false),
+            _ => self.begin_spell(SpellKind::Mixed, l, false, false),
         }
     }
 
@@ -1375,11 +1407,12 @@ impl Engine {
             }
             _ => self.draw_bright(),
         };
-        self.begin_spell(kind, l, false)
+        self.begin_spell(kind, l, false, false)
     }
 
     /// One tick.
     pub fn tick(&mut self, l: &Look) -> Act {
+        self.watch_stray(l);
         if !self.on {
             self.idle = Idle::Off;
             return Act::Nothing;
@@ -1423,7 +1456,7 @@ impl Engine {
             self.snap = !self.after_mission;
             return Act::Nothing;
         }
-        self.after_mission = false;
+        let after_mission = std::mem::take(&mut self.after_mission);
         self.idle = Idle::Running;
         let snap = std::mem::take(&mut self.snap);
 
@@ -1467,10 +1500,16 @@ impl Engine {
                         return act;
                     }
                 }
-                return self.begin_spell(kind, l, snap);
+                return self.begin_spell(kind, l, snap, after_mission);
             }
         };
         if spell.kind == SpellKind::Fair {
+            // The game's own weather, unless something left another one held: nothing else would
+            // let go of it. (A spell of the mod's own takes the weather back by itself.)
+            if self.stray.is_some_and(|(_, since)| l.now_ms.saturating_sub(since) >= STRAY_MS) {
+                self.stray = None;
+                return Act::Release;
+            }
             return Act::Nothing;
         }
 
@@ -1509,10 +1548,11 @@ impl Engine {
             }
             // The sky is someone else's now (a mission's, mostly). A weather that can't come
             // straight out of it (a storm over a clear sky) doesn't: the spell goes on from there.
+            // Nor does the rain from before a mission, over a clear or cloudy sky the mission left.
             let sky = Kind::of_sky(l.shown()).unwrap_or(Kind::Sunny);
-            if sky != k && !develops(sky, k) {
-                let calm = self.too_stormy(l);
-                if let Some(next) = pick_next_calm(spell.kind, sky, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng) {
+            let dry = after_mission && no_rain_yet(sky);
+            if sky != k && (!develops(sky, k) || (dry && k.is_wet())) {
+                if let Some(next) = self.draw_next(spell.kind, sky, l, dry) {
                     return self.change_to(next, l, false);
                 }
             }
@@ -2251,6 +2291,51 @@ mod tests {
     }
 
     #[test]
+    fn no_rain_straight_out_of_a_missions_clear_or_cloudy_sky() {
+        for sky in ["am_sunny", "am_clear", "am_scattered_clouds", "am_clouds_sp", "am_mixed", "am_misty", "am_fog"].map(joaat) {
+            for seed in 0..100 {
+                for old in Kind::ALL.into_iter().filter(|k| k.is_wet()) {
+                    // The spell ended during the mission, or it is still running.
+                    for (kind, end) in [(SpellKind::Mixed, 50), (SpellKind::Mixed, 900), (SpellKind::StormSystem, 50), (SpellKind::StormSystem, 900)] {
+                        let (mut e, l) = after_a_mission(kind, seed, end, sky);
+                        e.current = Some(old);
+                        match e.tick(&l) {
+                            Act::Fair { .. } => assert_eq!(end, 50),
+                            Act::Step { to, .. } => {
+                                assert!(!to.is_wet(), "{kind:?} until {end}, {old:?} before: {to:?} at once");
+                                assert!(end == 50 || base_weight(kind, to, e.tuning.mix) > 0, "{to:?} in {kind:?}");
+                            }
+                            a => panic!("{a:?}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_rain_goes_on_after_a_mission_with_an_overcast_or_a_wet_sky() {
+        for sky in ["am_overcast", "dark_overcast", "am_drizzle", "am_shower_su"].map(joaat) {
+            let (mut e, l) = after_a_mission(SpellKind::StormSystem, 1, 900, sky);
+            e.current = Some(Kind::Rain);
+            assert!(matches!(e.tick(&l), Act::Step { to: Kind::Rain, .. }));
+            assert_eq!(e.current_end_min, 900);
+        }
+    }
+
+    #[test]
+    fn clouds_still_turn_to_rain_when_no_mission_left_them() {
+        // Rain broken off by a menu's clouds is blended to again, as before.
+        let mut e = Engine::new(shipped(), 1, Kind::ALL.to_vec());
+        e.spell = Some(Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 900 });
+        (e.current, e.held, e.current_end_min) = (Some(Kind::Rain), Some(Kind::Rain), 900);
+        let l = Look { from: hash::CLOUDS, to: hash::CLOUDS, ..look(10, 10, false, Holder::Other) };
+        assert!(matches!(e.tick(&l), Act::Step { to: Kind::Rain, .. }));
+        // And a changeable spell's own clouds may still turn to rain.
+        assert!((0..200).any(|seed| pick_next(SpellKind::Mixed, Kind::Clouds, 12, SUNNY, &Kind::ALL, &mut Rng::new(seed)) == Some(Kind::Rain)));
+    }
+
+    #[test]
     fn a_mission_ending_on_a_fade_doesnt_snap_the_storm_back() {
         let (mut e, l) = after_a_mission(SpellKind::StormSystem, 1, 900, hash::SUNNY);
         // The screen is still faded when the engine would take over.
@@ -2324,8 +2409,75 @@ mod tests {
         assert_eq!(e.tick(&heading(2 * FORCED_BLEND_MS, 3, Kind::Thunder)), Act::Hold(Kind::Thunder));
     }
 
+    /// An engine in a fair spell from minute 0 to 2880, its first tick (at 0 ms) taken.
+    fn in_a_fair_spell(holder: Holder) -> Engine {
+        let mut e = Engine::new(Tuning::new(Variance::High, true, 100, (2880, 2880), false), 1, Kind::ALL.to_vec());
+        assert_eq!(e.tick(&look(0, 0, false, holder)), Act::Fair { release: false });
+        e
+    }
+
     #[test]
-    fn someone_elses_hold_is_never_released() {
+    fn a_fair_spell_lets_go_of_a_weather_left_held() {
+        // Held already when the spell begins (one a save brought back).
+        let mut e = in_a_fair_spell(Holder::Other);
+        assert_eq!(e.tick(&look(STRAY_MS - 1, 29, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&look(STRAY_MS, 30, false, Holder::Other)), Act::Release);
+        // Once: while the game fades back the hold is nobody's (`holder_of`), then it is gone.
+        for t in 1..200_000 {
+            assert_eq!(e.tick(&look(STRAY_MS + t, 31, false, Holder::Nobody)), Act::Nothing);
+        }
+        // Another one, or the same back again, is let go of after a minute of its own.
+        let t = 400_000;
+        assert_eq!(e.tick(&look(t, 200, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&look(t + STRAY_MS - 1, 229, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&look(t + STRAY_MS, 230, false, Holder::Other)), Act::Release);
+        assert_eq!(e.tick(&look(t + STRAY_MS + 1, 230, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.spell.unwrap().kind, SpellKind::Fair);
+    }
+
+    #[test]
+    fn a_mission_in_a_fair_spell_keeps_its_weather_until_it_ends() {
+        let mut e = in_a_fair_spell(Holder::Nobody);
+        for t in 1..1_000 {
+            assert_eq!(e.tick(&look(t * 1_000, t as i64 / 2, true, Holder::Other)), Act::Nothing);
+        }
+        // It ends and leaves its weather held: a minute from then.
+        let end = 1_000_000;
+        assert_eq!(e.tick(&look(end, 500, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&look(end + SETTLE_MS, 510, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&look(end + STRAY_MS - 1, 529, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&look(end + STRAY_MS, 530, false, Holder::Other)), Act::Release);
+    }
+
+    #[test]
+    fn a_scene_still_at_work_starts_the_minute_again() {
+        let most = STRAY_MS - 1;
+        // Another sky, a fade or a load, or the hold gone for a moment.
+        for change in [
+            Look { from: hash::RAIN, to: hash::RAIN, ..look(most, 10, false, Holder::Other) },
+            Look { quiet: true, ..look(most, 10, false, Holder::Other) },
+            look(most, 10, false, Holder::Nobody),
+        ] {
+            let mut e = in_a_fair_spell(Holder::Other);
+            assert_eq!(e.tick(&change), Act::Nothing);
+            let next = Look { now_ms: most + 1, quiet: false, holder: Holder::Other, ..change };
+            assert_eq!(e.tick(&next), Act::Nothing);
+            assert_eq!(e.tick(&Look { now_ms: most + STRAY_MS - 1, ..next }), Act::Nothing);
+            assert_eq!(e.tick(&Look { now_ms: most + 1 + STRAY_MS, ..next }), Act::Release);
+        }
+    }
+
+    #[test]
+    fn a_hold_that_cant_be_told_or_a_mod_switched_off_lets_go_of_nothing() {
+        let mut e = in_a_fair_spell(Holder::Unknown);
+        assert_eq!(e.tick(&look(10 * STRAY_MS, 300, false, Holder::Unknown)), Act::Nothing);
+        let mut e = in_a_fair_spell(Holder::Other);
+        assert_eq!(e.set_on(false, &look(1, 1, false, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&look(10 * STRAY_MS, 300, false, Holder::Other)), Act::Nothing);
+    }
+
+    #[test]
+    fn a_missions_hold_is_never_released() {
         let mut e = Engine::new(Tuning::new(Variance::High, true, 0, (2880, 2880), false), 5, Kind::ALL.to_vec());
         e.tick(&look(0, 0, false, Holder::Nobody));
         let len = e.blend.unwrap().len_ms;

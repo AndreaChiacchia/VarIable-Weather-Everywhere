@@ -970,6 +970,12 @@ impl Runtime {
             );
             self.last_idle = Some(idle);
         }
+        if act == Act::Release && fair && !look.busy {
+            log!(
+                "weather: something else left {} held outside a mission for a minute, in a fair spell: letting go of it",
+                brain::hash_name(look.shown())
+            );
+        }
         // The steps of a change under way are no news: they come every tick, for minutes.
         let changed = match act {
             Act::Nothing => false,

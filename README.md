@@ -56,8 +56,13 @@ This mod fixes that, without making you play further into the story. The weather
   rains, the game's own rain in fair spells included (`rain_fix`).
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather
   back so the mission plays with it, and takes over again about 20 seconds after the mission
-  ends. It goes on from the sky the mission left: over a clear one the clouds build first, so a
-  storm from before the mission doesn't drop straight back in. Side jobs that leave the weather alone keep the mod's weather. Loading screens, fades and character switches pause it without undoing anything.
+  ends. It goes on from the sky the mission left: over a clear or cloudy one the clouds build
+  first, so rain or a storm from before the mission doesn't drop straight back in. Side jobs that
+  leave the weather alone keep the mod's weather. Loading screens, fades and character switches
+  pause it without undoing anything.
+* **A weather left behind is let go.** If a mission or a script leaves a weather held when it is over, the mod
+  takes the weather back in its own spells, and in a fair spell it lets go of it after about a
+  minute, so the game's own weather goes on. That includes a weather you hold with a menu.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
@@ -216,9 +221,11 @@ day. Only the hour of day is read, to weigh the weather by time of day and to kn
 has burnt off. A fair spell lets go and,
 with `SET_SEASON_AND_CYCLE` (the command the game's own season script uses), keeps the game on the
 season of the chapter the save has reached (from the game's story flags, read with the read-only
-`IS_STORY_FLAG_SET`), as the game's own season script would. Missions are recognised by the
-mission controller module being loaded: the game runs few script threads, and the controller is
-one of the modules a thread links (found as VIper finds it). The game's mission flag
+`IS_STORY_FLAG_SET`), as the game's own season script would. A weather something else holds outside
+a mission for a minute on end in a fair spell is let go of the same way as the mod's own, with
+`CLEAR_WEATHER_TYPE_PERSIST`; another sky, a fade or a load starts the minute again. Missions are
+recognised by the mission controller module being loaded: the game runs few script threads, and the
+controller is one of the modules a thread links (found as VIper finds it). The game's mission flag
 (`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets) counts too, once it has been seen off in the
 session and for no more than an hour on end, since only scripts clear it. The mod steps aside
 only once the mission sets its own weather (or clears the mod's), until the mission ends.
