@@ -1079,6 +1079,14 @@ pub enum Idle {
     Off,
 }
 
+/// A weather to come, from this minute of the weather clock on: its hash, or `None` while the sky
+/// is not the mod's yet (just after a mission).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Coming {
+    pub from_min: i64,
+    pub weather: Option<u32>,
+}
+
 /// Weather minutes per real minute of play: a weather "hour" is two real minutes.
 pub const WEATHER_MINUTES_PER_REAL_MINUTE: u64 = 30;
 /// The longest one stretch of rain and storms may last, in weather minutes (96 real minutes).
@@ -1249,6 +1257,52 @@ impl Engine {
             _ => self.held,
         };
         shown.filter(|k| k.is_stormy())
+    }
+
+    /// The weather of ours the sky mostly shows (a change shows the new one from halfway on), or
+    /// `None` while none of ours is up.
+    fn showing(&self, now_ms: u64) -> Option<u32> {
+        match self.blend {
+            Some(b) if now_ms.saturating_sub(b.start_ms) >= b.len_ms / 2 => Some(b.to.hash()),
+            Some(b) => Some(b.from),
+            None => self.held.map(Kind::hash),
+        }
+    }
+
+    /// The weathers of the next `minutes` of the weather clock, in order, the first one from now
+    /// on; `minute_ms` is how long such a minute lasts (real ms) and `hour_after` gives the hour
+    /// of day so many minutes from now. A copy of the engine plays on by itself: every draw comes
+    /// from its own rng, so the weather goes that way unless something else changes it (a mission,
+    /// a load, a development key). Nothing here changes.
+    pub fn ahead(&self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Vec<Coming> {
+        let mut e = self.clone();
+        let mut sky = (l.from, l.to, l.blend);
+        let mut out: Vec<Coming> = Vec::new();
+        for m in 0..=minutes {
+            let now_ms = l.now_ms + m as u64 * minute_ms;
+            if let Some(b) = e.blend {
+                let t = now_ms.saturating_sub(b.start_ms) as f32 / b.len_ms as f32;
+                sky = (b.from, b.to.hash(), t.clamp(0.0, 1.0));
+            } else if let Some(k) = e.held {
+                sky = (k.hash(), k.hash(), 0.0);
+            }
+            e.tick(&Look {
+                now_ms,
+                clock_min: l.clock_min + m,
+                busy: false,
+                quiet: false,
+                from: sky.0,
+                to: sky.1,
+                blend: sky.2,
+                holder: if e.held.is_some() { Holder::Us } else { Holder::Nobody },
+                hour: hour_after(m),
+            });
+            let weather = e.showing(now_ms);
+            if out.last().is_none_or(|c| c.weather != weather) {
+                out.push(Coming { from_min: l.clock_min + m, weather });
+            }
+        }
+        out
     }
 
     /// Whether the engine holds a weather (one blending in from the cycle is not held yet: then
@@ -2870,5 +2924,121 @@ mod tests {
         // its cycle: that one is nobody's.
         assert_eq!(holder_of(Some(3), None, Some(3)), Holder::Nobody);
         assert_eq!(holder_of(Some(5), None, Some(3)), Holder::Other);
+    }
+
+    /// The weathers `e` shows from `l` on, minute by minute, played with a tick every `step` ms.
+    fn play_on(e: &mut Engine, l: &Look, minutes: i64, step: u64) -> Vec<Option<u32>> {
+        const MINUTE_MS: u64 = 2_000;
+        let mut out = Vec::new();
+        let (mut from, mut to) = (l.from, l.to);
+        for ms in (step..=minutes as u64 * MINUTE_MS + step).step_by(step as usize) {
+            let clock_min = l.clock_min + (ms / MINUTE_MS) as i64;
+            let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+            let at = Look { now_ms: l.now_ms + ms, clock_min, from, to, holder, hour: hour_at(clock_min), busy: false, ..*l };
+            e.tick(&at);
+            match (e.blend, e.held) {
+                (Some(b), _) => (from, to) = (b.from, b.to.hash()),
+                (None, Some(k)) => (from, to) = (k.hash(), k.hash()),
+                _ => {}
+            }
+            if out.len() <= (clock_min - l.clock_min) as usize {
+                out.push(e.showing(at.now_ms));
+            }
+        }
+        out
+    }
+
+    /// The in-game hour at a minute of the weather clock: two and a half weather minutes to one of
+    /// the game's.
+    fn hour_at(clock_min: i64) -> u32 {
+        ((clock_min * 2 / 5 / 60) % 24) as u32
+    }
+
+    /// Checks the weathers told ahead against the ones then played: the same in the same order, each
+    /// change within a minute of when it was told.
+    fn told_right(e: &Engine, l: &Look, minutes: i64, what: &str) -> usize {
+        let told = e.ahead(l, minutes, 2_000, |m| hour_at(l.clock_min + m));
+        let played = play_on(&mut e.clone(), l, minutes, 400);
+        let mut changes: Vec<Coming> = Vec::new();
+        for (m, &weather) in played.iter().enumerate() {
+            if changes.last().is_none_or(|c| c.weather != weather) {
+                changes.push(Coming { from_min: l.clock_min + m as i64, weather });
+            }
+        }
+        // A change right at the end may fall on one side of it only.
+        let n = told.len().min(changes.len());
+        assert!(told.len().abs_diff(changes.len()) <= 1, "{what}: {told:?}\n{changes:?}");
+        for (t, p) in told.iter().zip(&changes) {
+            assert_eq!(t.weather, p.weather, "{what}: {told:?}\n{changes:?}");
+            assert!((t.from_min - p.from_min).abs() <= 1, "{what}: {t:?} {p:?}");
+        }
+        n
+    }
+
+    #[test]
+    fn the_weathers_told_ahead_are_the_ones_that_come() {
+        let mut changes = 0;
+        for seed in 1..=40 {
+            let v = [Variance::High, Variance::Extreme, Variance::Low][seed as usize % 3];
+            let t = Tuning { variance: v, spell_min: (300, 2_700), ..shipped() };
+            let mut e = Engine::new(t, seed, Kind::ALL.to_vec());
+            e.snap_next();
+            let start = 1_000_000 + seed as i64 * 977;
+            let mut l = Look { hour: hour_at(start), ..look(50_000, start, false, Holder::Nobody) };
+            e.tick(&l);
+            // From somewhere in the play: now and then in the middle of a change.
+            let into = (seed as i64 * 131) % 900;
+            play_on(&mut e, &l, into, 400);
+            l = Look { now_ms: l.now_ms + (into as u64 * 2_000 + 400) / 400 * 400, clock_min: start + into, ..l };
+            (l.from, l.to) = match (e.blend, e.held) {
+                (Some(b), _) => (b.from, b.to.hash()),
+                (None, k) => (k.unwrap().hash(), k.unwrap().hash()),
+            };
+            l.hour = hour_at(l.clock_min);
+            l.holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+            changes += told_right(&e, &l, 3_600, &format!("seed {seed}"));
+        }
+        assert!(changes > 200, "only {changes} weathers");
+    }
+
+    #[test]
+    fn telling_ahead_changes_nothing() {
+        let mut e = Engine::new(shipped(), 8, Kind::ALL.to_vec());
+        e.snap_next();
+        let l = look(0, 1_000, false, Holder::Nobody);
+        e.tick(&l);
+        let before = format!("{e:?}");
+        let told = e.ahead(&l, 3_600, 2_000, |_| 12);
+        assert_eq!(format!("{e:?}"), before);
+        assert_eq!(told[0], Coming { from_min: 1_000, weather: e.current.map(Kind::hash) });
+        assert!(told.windows(2).all(|w| w[0].from_min < w[1].from_min && w[0].weather != w[1].weather));
+        assert_eq!(told, e.ahead(&l, 3_600, 2_000, |_| 12));
+    }
+
+    #[test]
+    fn in_a_mission_the_weathers_told_ahead_are_as_if_it_ended_now() {
+        for seed in 1..=10 {
+            let mut e = Engine::new(shipped(), seed, Kind::ALL.to_vec());
+            e.snap_next();
+            e.tick(&look(0, 1_000, false, Holder::Nobody));
+            let l = Look { hour: hour_at(1_001), ..look(2_000, 1_001, true, Holder::Us) };
+            e.tick(&l);
+            let l = Look { holder: Holder::Nobody, ..l };
+            let told = e.ahead(&l, 600, 2_000, |m| hour_at(l.clock_min + m));
+            // Nothing of ours while the mission's sky settles, then the spell's.
+            assert_eq!(told[0].weather, None);
+            assert!(told[1].from_min - l.clock_min <= SETTLE_MS as i64 / 2_000 + 1, "{told:?}");
+            told_right(&e, &l, 600, &format!("seed {seed}"));
+        }
+    }
+
+    #[test]
+    fn a_forced_weather_is_told_all_along() {
+        let mut e = Engine::new(shipped(), 3, Kind::ALL.to_vec());
+        e.forced = Some(Kind::Hurricane);
+        e.snap_next();
+        let l = look(0, 1_000, false, Holder::Nobody);
+        e.tick(&l);
+        assert_eq!(e.ahead(&l, 3_600, 2_000, |_| 3), [Coming { from_min: 1_000, weather: Some(hash::HURRICANE) }]);
     }
 }

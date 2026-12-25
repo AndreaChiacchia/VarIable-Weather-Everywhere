@@ -67,6 +67,9 @@ fair spell is the same in every chapter. Missions keep their own weather.
 * **A weather left behind is taken back.** If a mission or a script leaves a weather held when it is
   over, the mod fades back to its own, whatever the spell. That includes a weather you hold with a
   menu.
+* **The phone knows.** Under PengVIn the phone's Weather app forecasts the mod's weather: the next
+  five hours and tomorrow (`phone_forecast`). A mission can still change what comes, and so can
+  sleeping or anything else that skips time: the game's clock jumps, the weather doesn't.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds
@@ -155,6 +158,7 @@ folder. The development keys show a short message instead of a beep.
 | `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 4 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `rain_fix` | `1` | Rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. |
+| `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
 | `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm`. |
 | `dev` | `0` | Development mode (below). |
 
@@ -235,6 +239,17 @@ controller is one of the modules a thread links (found as VIper finds it). The g
 (`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets) counts too, once it has been seen off in the
 session and for no more than an hour on end, since only scripts clear it. The mod steps aside
 only once the mission sets its own weather (or clears the mod's), until the mission ends.
+
+The phone's Weather app shows the weather the game runs as the weather now, so that part follows the
+mod by itself. Its next hours and tomorrow come from `GET_WEATHER_FORECAST`, which reads the game's
+own calendar. Under PengVIn the mod watches the scripts' calls of that command (the host's native
+watch) and, once the game has answered, writes its own coming weather and that weather's temperature
+over the answer. The coming weather is worked out by a copy of the weather engine that plays on by
+itself for an in-game day: every draw comes from the engine's own random numbers, so the copy draws
+what the real one will. In-game hours become minutes of play at the speed the game's clock was timed
+at, hour by hour (kept in `VarIableWeather.state`): the game tells only a base speed, and the clock
+has been seen running slower than that. Until an hour has been timed it goes by the nearest one that has. If the
+command can't be watched, the log says so and the app keeps the game's forecast.
 
 Every call into the game is wrapped in structured exception handling (`src/guard.c`), or under
 PengVIn made through its guarded calls. A command

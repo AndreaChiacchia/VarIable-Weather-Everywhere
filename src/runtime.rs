@@ -4,9 +4,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::brain::{self, Act, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind};
+use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind};
 use crate::config::Config;
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
+use crate::phone::{MOST_HOURS, Pace, Question};
 use crate::rain::{self, RainFix};
 use crate::state::{self, State};
 use crate::{dlog, log, os};
@@ -102,6 +103,14 @@ pub struct Runtime {
     /// The saved weather, until the engine starts and carries on from it.
     pending: Option<brain::Saved>,
     last_state_save: u64,
+    /// The last tick's look, and the game's clock then (in-game minutes): the forecast goes on from
+    /// there.
+    last_look: Option<(Look, i64)>,
+    /// The coming weathers as worked out last, and for which tick (its game timer).
+    coming: Option<(u64, Vec<Coming>)>,
+    forecast_logged: bool,
+    /// How fast the game's own clock runs.
+    pace: Pace,
 }
 
 /// Game memory for the rain fix: guarded reads and an atomic swap.
@@ -176,6 +185,10 @@ impl Runtime {
             state_path: None,
             pending: None,
             last_state_save: 0,
+            last_look: None,
+            coming: None,
+            forecast_logged: false,
+            pace: Pace::default(),
         }
     }
 
@@ -185,6 +198,7 @@ impl Runtime {
             Some(Some(s)) => {
                 self.weather_ms = s.weather_ms;
                 self.pending = Some(s.saved);
+                self.pace = s.pace;
                 log!("weather state found: carrying on where the weather was");
             }
             Some(None) => log!("{} is not a state the mod wrote: the weather starts afresh", path.display()),
@@ -197,7 +211,7 @@ impl Runtime {
     fn save_state(&mut self, now: u64) {
         self.last_state_save = now.max(1);
         let (Some(path), Some(w)) = (self.state_path.as_ref(), self.weather.as_ref()) else { return };
-        let text = state::to_text(&State { weather_ms: self.weather_ms, saved: w.saved() });
+        let text = state::to_text(&State { weather_ms: self.weather_ms, saved: w.saved(), pace: self.pace });
         let tmp = path.with_extension("state.tmp");
         if std::fs::write(&tmp, text).is_err() || std::fs::rename(&tmp, path).is_err() {
             dlog!("the weather state could not be written to {}", path.display());
@@ -353,6 +367,18 @@ impl Runtime {
             available.iter().map(|k| k.name()).collect::<Vec<_>>().join(", "),
             if missing.is_empty() { String::new() } else { format!("; not in this game: {}", missing.join(", ")) }
         );
+        if self.cfg.phone_forecast && self.n.has(id::GET_WEATHER_NAME) {
+            // SAFETY: (u32 weather) -> u64: a lookup, of a weather the game has.
+            let n = &mut self.n;
+            let nameless: Vec<&str> = available
+                .iter()
+                .filter(|k| unsafe { n.call(id::GET_WEATHER_NAME, &[u32_arg(k.hash())]) }.is_some_and(|r| r[0] == 0))
+                .map(|k| k.name())
+                .collect();
+            if !nameless.is_empty() {
+                log!("the phone's Weather app has no name for: {}", nameless.join(", "));
+            }
+        }
         if available.iter().filter(|k| !k.is_fair()).count() >= 3 {
             let per = brain::WEATHER_MINUTES_PER_REAL_MINUTE;
             let tuning = brain::Tuning::new(
@@ -432,6 +458,17 @@ impl Runtime {
             )
         };
         (brain::clock_minutes(y, mo, d, h, mi), h)
+    }
+
+    /// Times the game's clock, for the forecast.
+    fn time_the_clock(&mut self, game_min: i64, counting: bool) {
+        if self.last_look.is_none_or(|(_, was)| was != game_min) {
+            // SAFETY: no arguments.
+            if let Some(base) = unsafe { self.n.u32(id::GET_MILLISECONDS_PER_GAME_MINUTE, &[]) } {
+                self.pace.set_base(base);
+            }
+        }
+        self.pace.watch(game_min, self.weather_ms / self.speed(), counting);
     }
 
     fn weather_state(&mut self) -> (u32, u32, f32) {
@@ -546,6 +583,43 @@ impl Runtime {
         if r.dropped > 0 {
             dlog!("rain fix: the game wrote {} of the presets again (a load?)", r.dropped);
         }
+    }
+
+    /// The mod's weather the phone's Weather app asks about, and its temperature. `None` leaves the
+    /// game's own answer: before the spells run, with the mod switched off, and for a time the mod
+    /// leaves the sky to the game.
+    fn forecast(&mut self, q: &Question) -> Option<(u32, f32)> {
+        let (look, game_min) = self.last_look?;
+        let minute_ms = 60_000 / self.speed();
+        if self.tour.is_some() {
+            return None;
+        }
+        let pace = self.pace;
+        // The app asks for all its hours at once: they are worked out together.
+        if self.coming.as_ref().is_none_or(|(at, _)| *at != look.now_ms) {
+            let w = self.weather.as_ref().filter(|w| w.on)?;
+            let most = pace.minutes_ahead(MOST_HOURS, game_min, minute_ms);
+            let list = w.ahead(&look, most, minute_ms, |m| pace.hour_after(game_min, m, minute_ms));
+            self.coming = Some((look.now_ms, list));
+        }
+        let at = look.clock_min + pace.minutes_ahead(q.hours, game_min, minute_ms);
+        let (_, list) = self.coming.as_ref()?;
+        let weather = list.iter().rev().find(|c| c.from_min <= at)?.weather?;
+        // SAFETY: in a script's call of a command, on its thread; (u32 weather, bool in the player's
+        // unit) -> f32, a lookup.
+        let t = unsafe { self.n.u32(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(weather), bool_arg(q.players_unit)]) }?;
+        let t = f32::from_bits(t);
+        if !self.forecast_logged {
+            self.forecast_logged = true;
+            log!("the phone's Weather app asked for its forecast: it gets the mod's weather");
+        }
+        dlog!(
+            "forecast in {} h ({} of play): {} ({t:.0} degrees)",
+            q.hours,
+            self.real(at - look.clock_min),
+            brain::hash_name(weather)
+        );
+        t.is_finite().then_some((weather, t))
     }
 
     fn holder(&self) -> Holder {
@@ -896,7 +970,11 @@ impl Runtime {
         }
         self.last_clock_min = Some(game_min);
         let clock_min = self.weather_clock(now, self.data_ready && !quiet);
+        if self.cfg.phone_forecast {
+            self.time_the_clock(game_min, self.data_ready && !quiet);
+        }
         let look = Look { now_ms: now, clock_min, busy: self.mission_busy, quiet, from, to, blend, holder, hour };
+        self.last_look = Some((look, game_min));
 
         if !self.first_tick_logged {
             self.first_tick_logged = true;
@@ -992,6 +1070,22 @@ impl Runtime {
 
 pub fn install(rt: Runtime) {
     *RT.lock().unwrap_or_else(|e| e.into_inner()) = Some(rt);
+}
+
+/// How long a forecast waits for a tick to finish, in tries a millisecond apart. A tick takes less;
+/// the wait has an end, so a script never hangs on the mod.
+const FORECAST_TRIES: u32 = 20;
+
+/// The mod's answer to the phone's Weather app (on the thread of the script that asks), if it has
+/// one: a weather and its temperature.
+pub fn forecast(q: &Question) -> Option<(u32, f32)> {
+    for _ in 0..FORECAST_TRIES {
+        if let Ok(mut g) = RT.try_lock() {
+            return g.as_mut()?.forecast(q);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    None
 }
 
 /// One tick (from the hook, on a game script thread).

@@ -325,8 +325,17 @@ pub mod id {
     /// that `SET_MISSION_FLAG` (0xA57D0A7C46C570F5, VIper) writes, under the same lock (1.0.2.1:
     /// handler 0x3E86CF0, getter 0x3EB0740, setter 0x3E95DD0, the byte at 0x98F84A8).
     pub const GET_MISSION_FLAG: u64 = 0xDDDB_538E_4C47_4272;
+    /// `() -> i32`: real ms an in-game minute lasts at the base speed (see `phone::Pace`).
+    pub const GET_MILLISECONDS_PER_GAME_MINUTE: u64 = 0x9AFE_13AD_1B34_72ED;
+    /// `(u32 weather, bool in the player's unit) -> f32`.
+    pub const GET_WEATHER_TYPE_TEMPERATURE: u64 = 0x5071_F60B_B354_A77E;
+    /// `(u32 weather) -> u64`: its name in the phone's Weather app, 0 without one.
+    pub const GET_WEATHER_NAME: u64 = 0xB01E_03C4_CC69_9E96;
+    /// What the phone's Weather app asks for the hours ahead and tomorrow (see `phone`). Watched,
+    /// never called.
+    pub const GET_WEATHER_FORECAST: u64 = 0x1DB7_C07A_600E_A75A;
 
-    pub const ALL: [(u64, &str); 20] = [
+    pub const ALL: [(u64, &str); 23] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -347,6 +356,9 @@ pub mod id {
         (FORCE_LIGHTNING_FLASH, "FORCE_LIGHTNING_FLASH"),
         (IS_STORY_FLAG_SET, "IS_STORY_FLAG_SET"),
         (GET_MISSION_FLAG, "GET_MISSION_FLAG"),
+        (GET_MILLISECONDS_PER_GAME_MINUTE, "GET_MILLISECONDS_PER_GAME_MINUTE"),
+        (GET_WEATHER_TYPE_TEMPERATURE, "GET_WEATHER_TYPE_TEMPERATURE"),
+        (GET_WEATHER_NAME, "GET_WEATHER_NAME"),
     ];
 }
 

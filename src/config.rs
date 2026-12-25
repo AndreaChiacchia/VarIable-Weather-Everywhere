@@ -21,6 +21,8 @@ pub struct Config {
     pub hurricanes: bool,
     /// Rainy weathers whose precipitation preset is dry get the game's own rainy one.
     pub rain_fix: bool,
+    /// The phone's Weather app forecasts the mod's weather (PengVIn).
+    pub phone_forecast: bool,
     /// One weather all the time instead of spells.
     pub force: Option<Kind>,
     /// Development: fast clock, hotkeys, a detailed log.
@@ -52,6 +54,7 @@ impl Default for Config {
             fades: Fades::Varied,
             hurricanes: true,
             rain_fix: true,
+            phone_forecast: true,
             force: None,
             dev: false,
             dev_fast: true,
@@ -127,6 +130,10 @@ hurricanes = 1
 ; rainy preset of its kind, as VODKA's Rain Fix and the Larp Universal Rain Fix do (either can
 ; stay on alongside). Story missions keep the game's presets. 0 = leave the presets alone.
 rain_fix = 1
+
+; 1 = the phone's Weather app forecasts the mod's weather: its next hours and tomorrow. Under
+; PengVIn only. 0 = the game's own forecast, which knows nothing of the mod.
+phone_forecast = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
 ; Thunderstorm, Rain...). It is there as soon as you load in.
@@ -229,6 +236,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
             "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
+            "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
             "force" => {
                 if v.eq_ignore_ascii_case("none") || v.is_empty() || v == "0" {
                     c.force = None;

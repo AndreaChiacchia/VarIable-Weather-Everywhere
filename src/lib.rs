@@ -17,6 +17,7 @@ pub mod log;
 pub mod os;
 #[cfg(target_os = "linux")]
 pub mod pengvin;
+pub mod phone;
 pub mod rain;
 pub mod runtime;
 pub mod state;
