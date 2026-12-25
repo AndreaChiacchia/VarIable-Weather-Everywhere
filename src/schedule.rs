@@ -8,7 +8,8 @@
 
 use std::fmt::Write;
 
-use crate::brain::{Kind, SpellKind, Weather, hash_name};
+use crate::brain::{Kind, SpellKind, Weather, hash_name, mix_name};
+use crate::fade::{Sky as State, share_of};
 use crate::skip::LEAST_MIN;
 
 /// A weather that came within this long (in-game minutes) of when it was told is still right.
@@ -47,8 +48,11 @@ enum Jump {
 struct Sky {
     from: i64,
     to: i64,
+    /// The stronger one of a mix.
     weather: u32,
     whose: Whose,
+    /// In a mix of the mod's: the other weather, and the least and most percent there was of this one.
+    mix: Option<(u32, u8, u8)>,
     /// The jump of the clock right before it.
     after: Option<Jump>,
 }
@@ -100,7 +104,9 @@ pub struct Next {
     pub at: i64,
     /// How much play it is until then.
     pub play: String,
+    /// The stronger one of a mix; the other one, and its share in percent.
     pub weather: u32,
+    pub mix: Option<(u32, u8)>,
     pub spell: Option<SpellKind>,
 }
 
@@ -135,7 +141,7 @@ fn weather_name(h: u32) -> String {
 }
 
 /// A weather with the spell it is from, or whose it is: "Changeable: Clouds".
-fn told_by(whose: Whose, weather: u32) -> String {
+fn told_by(whose: Whose, weather: &str) -> String {
     let who = match whose {
         Whose::Mod(Some(SpellKind::Fair)) => "Fair: ",
         Whose::Mod(Some(SpellKind::Light)) => "Light: ",
@@ -148,7 +154,25 @@ fn told_by(whose: Whose, weather: u32) -> String {
         Whose::Mission => "A mission's: ",
         Whose::Game => "The game's own: ",
     };
-    format!("{who}{}", weather_name(weather))
+    format!("{who}{weather}")
+}
+
+impl Sky {
+    fn name(&self) -> String {
+        let name = weather_name(self.weather);
+        match self.mix {
+            None => name,
+            Some((other, lo, hi)) if lo == hi => mix_name(&name, &weather_name(other), (100 - lo) as f32 / 100.0),
+            Some((other, lo, hi)) => format!("{name} {lo} to {hi}% + {}", weather_name(other)),
+        }
+    }
+}
+
+impl Next {
+    fn name(&self) -> String {
+        let name = weather_name(self.weather);
+        self.mix.map_or(name.clone(), |(other, share)| mix_name(&name, &weather_name(other), share as f32 / 100.0))
+    }
 }
 
 /// An in-game minute as a time of day, with the day where it isn't today's.
@@ -246,10 +270,18 @@ impl Schedule {
                 }
             }
         }
-        self.skies.push(Sky { from, to: now, weather, whose, after });
+        self.skies.push(Sky { from, to: now, weather, whose, mix: None, after });
         if self.skies.len() > MOST_SKIES {
             self.skies.remove(0);
         }
+    }
+
+    /// After [`Schedule::see`]: the sky is a mix of these two of the mod's.
+    pub fn mixed(&mut self, state: State, two: [u32; 2]) {
+        let Some(s) = self.skies.last_mut().filter(|s| two.contains(&s.weather)) else { return };
+        let other = if two[0] == s.weather { two[1] } else { two[0] };
+        let share = (share_of(state, s.weather) * 100.0).round() as u8;
+        s.mix = Some(s.mix.filter(|m| m.0 == other).map_or((other, share, share), |(_, lo, hi)| (other, lo.min(share), hi.max(share))));
     }
 
     /// The app was told `weather` and its temperature for `hours` in-game hours from `now`; the
@@ -306,7 +338,8 @@ impl Schedule {
         let mut out = format!(
             "VarIable Weather Everywhere: the weather schedule\n\
              Written at {} on the game's clock, and again as you play. All times here are the game's.\n\
-             A weather's time is when it is halfway faded in. To turn this file off: schedule = 0 in\n\
+             A weather's time is when it is halfway faded in. In a mix of two the stronger one comes first:\n\
+             the phone and the game know only that one. To turn this file off: schedule = 0 in\n\
              VarIableWeather.ini.\n\nNOW\n",
             time(now, now)
         );
@@ -316,21 +349,17 @@ impl Schedule {
                 Some(n) if !mission => format!(", until {} (in {} of play)", time(n.at, now), n.play),
                 _ => String::new(),
             };
-            let _ = writeln!(out, "  {:<18} {}{until}", time(now, now), told_by(s.whose, s.weather));
+            let _ = writeln!(out, "  {:<18} {}{until}", time(now, now), told_by(s.whose, &s.name()));
         }
         out.push_str(if mission { "\nCOMING UP, if the mission ended now\n" } else { "\nCOMING UP, unless a mission or a loaded save changes it\n" });
         match coming {
             None => out.push_str("  Not known: the mod is switched off or on its tour.\n"),
             Some([]) => out.push_str("  No change in the next 24 hours.\n"),
             Some(list) => {
-                for n in list {
-                    let _ = writeln!(
-                        out,
-                        "  {:<18} {:<36} in {} of play",
-                        time(n.at, now),
-                        told_by(Whose::Mod(n.spell), n.weather),
-                        n.play
-                    );
+                let names: Vec<String> = list.iter().map(|n| told_by(Whose::Mod(n.spell), &n.name())).collect();
+                let width = names.iter().map(String::len).max().unwrap_or(0).max(36);
+                for (n, name) in list.iter().zip(names) {
+                    let _ = writeln!(out, "  {:<18} {name:<width$} in {} of play", time(n.at, now), n.play);
                 }
             }
         }
@@ -342,7 +371,7 @@ impl Schedule {
                 Some(Jump::Set) => "  (a save loaded, or the clock was set)".into(),
                 None => String::new(),
             };
-            let _ = writeln!(out, "  {:<18} {}{after}", time(s.from, now), told_by(s.whose, s.weather));
+            let _ = writeln!(out, "  {:<18} {}{after}", time(s.from, now), told_by(s.whose, &s.name()));
         }
         out
     }
@@ -578,7 +607,7 @@ mod tests {
         play(&mut s, TWO, TWO + 9, Kind::Rain);
         s.see(TWO + 10, false, Some((Kind::Fog.hash(), RAINY)));
         play(&mut s, TWO + 10, TWO + 20, Kind::Rain);
-        assert_eq!(s.skies, [Sky { from: TWO, to: TWO + 20, weather: Kind::Rain.hash(), whose: RAINY, after: None }]);
+        assert_eq!(s.skies, [Sky { from: TWO, to: TWO + 20, weather: Kind::Rain.hash(), whose: RAINY, mix: None, after: None }]);
     }
 
     #[test]
@@ -608,7 +637,7 @@ mod tests {
         s.told(TWO + 5, 24.0, Kind::Sunny.hash(), 25.4, [Kind::Sunny.hash(); 2]);
         s.told(TWO + 5, 1.0, Kind::ThunderLightning.hash(), 18.6, [Kind::ThunderLightning.hash(); 2]);
         play(&mut s, TWO + 6, TWO + 66, Kind::ThunderLightning);
-        let next = |at, play: &str, k: Kind, spell| Next { at, play: play.into(), weather: k.hash(), spell: Some(spell) };
+        let next = |at, play: &str, k: Kind, spell| Next { at, play: play.into(), weather: k.hash(), mix: None, spell: Some(spell) };
         let coming = [
             next(TWO + 100, "4 min", Kind::Rain, SpellKind::Mixed),
             next(TWO + 640, "1h07", Kind::Sunny, SpellKind::Fair),
@@ -618,7 +647,8 @@ mod tests {
             "\
 VarIable Weather Everywhere: the weather schedule
 Written at 15:06 on the game's clock, and again as you play. All times here are the game's.
-A weather's time is when it is halfway faded in. To turn this file off: schedule = 0 in
+A weather's time is when it is halfway faded in. In a mix of two the stronger one comes first:
+the phone and the game know only that one. To turn this file off: schedule = 0 in
 VarIableWeather.ini.
 
 NOW
@@ -640,6 +670,34 @@ EARLIER: the weather the game showed, newest first
   yesterday 23:00    Changeable: Clouds
 "
         );
+    }
+
+    #[test]
+    fn a_mix_is_told_with_its_shares() {
+        let two = [Kind::Clouds.hash(), Kind::Overcast.hash()];
+        let mut s = Schedule::default();
+        // From 70% clouds to 40%: overcast is the stronger one from the middle on.
+        for m in 0..=30 {
+            let state = (two[0], two[1], 0.3 + m as f32 / 100.0);
+            s.see(TWO + m, false, Some((crate::fade::shown(state), RAINY)));
+            s.mixed(state, two);
+        }
+        let mut coming = [Next { at: TWO + 60, play: "9 min".into(), weather: Kind::Rain.hash(), mix: Some((Kind::Drizzle.hash(), 38)), spell: Some(SpellKind::Mixed) }];
+        let text = s.text(Some(&coming), false, true);
+        for line in [
+            "  14:30              Changeable: Overcast 50 to 60% + Clouds, until 15:00",
+            "  15:00              Changeable: Rain 62% + Drizzle 38%   in 9 min of play",
+            "  14:00              Changeable: Clouds 51 to 70% + Overcast\n",
+        ] {
+            assert!(text.contains(line), "{line}\n{text}");
+        }
+        // One that stays as it is, and a line longer than the others.
+        coming[0].mix = Some((Weather::parse("Thunder and lightning (summer)").unwrap().hash, 5));
+        let mut s = Schedule::default();
+        s.see(TWO, false, Some((two[1], RAINY)));
+        s.mixed((two[1], two[0], 0.4), two);
+        let text = s.text(Some(&coming), false, true);
+        assert!(text.contains("Changeable: Overcast 60% + Clouds 40%, until") && text.contains("+ Thunder and lightning (summer) 5% in 9 min"), "{text}");
     }
 
     #[test]

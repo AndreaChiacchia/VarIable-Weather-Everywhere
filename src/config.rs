@@ -1,6 +1,6 @@
 //! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
 
-use crate::brain::{Fades, Kind, LongSpells, SunnyBreaks, Variance, Weather};
+use crate::brain::{Fades, Kind, LongSpells, Partner, SunnyBreaks, Variance, Weather};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -20,6 +20,8 @@ pub struct Config {
     pub variance: Variance,
     /// How long the changes from one weather to the next take.
     pub fades: Fades,
+    /// Percent of the weathers that are a mix of two.
+    pub mixes: u64,
     pub hurricanes: bool,
     /// The game's spring, summer and autumn versions of the weathers come too, in any season.
     pub seasonal: bool,
@@ -31,8 +33,8 @@ pub struct Config {
     pub sleep: bool,
     /// A file with the weather to come and what the phone was told, for people to read.
     pub schedule: bool,
-    /// One weather all the time instead of spells.
-    pub force: Option<Weather>,
+    /// One weather all the time instead of spells, or a mix of two.
+    pub force: Option<(Weather, Option<Partner>)>,
     /// Development: fast clock, hotkeys, a detailed log.
     pub dev: bool,
     /// With `dev`: the mod's timing runs twice as fast.
@@ -61,6 +63,7 @@ impl Default for Config {
             long_spells: LongSpells::Rare,
             variance: Variance::High,
             fades: Fades::Varied,
+            mixes: 33,
             hurricanes: true,
             seasonal: true,
             rain_fix: false,
@@ -86,14 +89,16 @@ pub const DEFAULT_INI: &str = "\
 ; Lines starting with ; are notes. Change a value, save, and restart the game.
 ;
 ; The weather comes in spells, timed in minutes of play:
-;   fair spells       settled: long sunny or clear stretches, now and then some clouds or haze; no rain
-;   light spells      sunny, clear and cloudy by turns, sometimes a light overcast; no rain
+;   fair spells       settled: long sunny or clear stretches, now and then some clouds or haze
+;   light spells      sunny, clear and cloudy by turns, sometimes a light overcast
 ;   changeable spells anything from sunny breaks to thunderstorms, moving back and forth freely
-;   storm systems     overcast, rain, thunder and storms, with no sun until they are over
+;   storm systems     overcast, rain, thunder and storms, with no sun of their own until they are over
 ;   long spells       rare: rainy, grey or sunny weather that settles in for half a day of the game's
 ;                     to a day, now and then two; it keeps changing a little, and has no storms
 ; All of it is the mod's: the game's own weather for your chapter no longer plays in free roam.
 ; Each next weather is drawn, so no two spells are the same; similar weathers are likelier.
+; About one weather in three is a mix of two, such as clouds and overcast, whose shares wander while
+; it lasts.
 ; A spell lasts from spell_minutes_min to spell_minutes_max (about 35 minutes on average).
 ; The time of day shapes the weather: mist and fog gather before dawn and fog is gone by
 ; mid-morning, heat haze hangs over midday, thunderstorms build in the afternoon and fade
@@ -141,10 +146,18 @@ long_spells = rare
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
-;   varied = each its own: mostly 1 to 2 minutes, now and then only half a minute, or up to 4
-;            (half of the time the new weather lasts at most, but never under half a minute)
+;   varied = each its own: mostly 1 to 2 minutes, now and then only half a minute, and about one in
+;            six a slow one, 4 to 10 minutes long (never most of the time the new weather lasts)
 ;   even   = always 45 to 90 seconds
 fades = varied
+
+; Percent of the weathers that are a mix of two instead of one alone: 60% clouds and 40% overcast,
+; say. Mostly of two that are close to each other, now and then of two further apart, and once in a
+; while of any two, such as sun with a little rain. The shares wander while the mix lasts, some
+; hardly at all, some so far that the other weather gets the stronger one. 0 = no mixes.
+; (A fair spell can get a little rain this way, and a storm system some sun, but hardly ever.) The
+; phone and the game know only one weather at a time: they show the stronger one.
+mixes = 33
 
 ; 1 = a rare hurricane in storm systems.
 hurricanes = 1
@@ -177,7 +190,8 @@ sleep = 1
 schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
-; Thunderstorm, Rain, Rain (summer)...). It is there as soon as you load in.
+; Thunderstorm, Rain, Rain (summer)...). It is there as soon as you load in. A mix of two works
+; too, any two, with the shares you give it: force = Clouds 60% + Overcast 40%
 ; Story missions still get their own weather. none = the spells as usual.
 force = none
 
@@ -250,6 +264,28 @@ fn flag(v: &str) -> Option<bool> {
     }
 }
 
+/// A weather, or two and how much of each: "Clouds 60% + Overcast 40%", with either share or both left
+/// out ("Clouds + Overcast": by halves). The stronger one is the weather, the other its partner, still.
+fn weather_or_mix(v: &str) -> Option<(Weather, Option<Partner>)> {
+    let Some((a, b)) = v.split_once('+') else { return Weather::parse(v).map(|w| (w, None)) };
+    let part = |s: &str| {
+        let s = s.trim().trim_end_matches('%').trim_end();
+        let name = s.trim_end_matches(|c: char| c.is_ascii_digit());
+        let percent = if name.len() < s.len() { Some(s[name.len()..].parse::<u64>().ok().filter(|&p| p <= 100)?) } else { None };
+        Some((Weather::parse(name)?, percent))
+    };
+    let ((a, a_has), (b, b_has)) = (part(a)?, part(b)?);
+    let b_has = match (a_has, b_has) {
+        (Some(x), Some(y)) if x + y > 0 => (y * 100 + (x + y) / 2) / (x + y),
+        (Some(x), None) => 100 - x,
+        (None, Some(y)) => y,
+        (None, None) => 50,
+        _ => return None,
+    };
+    let (weather, other, percent) = if b_has > 50 { (b, a, 100 - b_has) } else { (a, b, b_has) };
+    (weather != other).then_some((weather, Some(Partner { weather: other, percent: percent as u8, swing: 0, seed: 0 })))
+}
+
 /// Reads the settings; each line it could not use is reported in `problems`.
 pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
     let mut c = Config::default();
@@ -276,6 +312,13 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "long_spells" => LongSpells::parse(v).map(|x| c.long_spells = x).is_some(),
             "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
             "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
+            "mixes" => match flag(v).filter(|_| v.parse::<u64>().is_err()) {
+                Some(on) => {
+                    c.mixes = if on { Config::default().mixes } else { 0 };
+                    true
+                }
+                None => v.trim_end_matches('%').trim().parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.mixes = p).is_some(),
+            },
             "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
             "seasonal" => flag(v).map(|b| c.seasonal = b).is_some(),
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
@@ -287,7 +330,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
                     c.force = None;
                     true
                 } else {
-                    Weather::parse(v).map(|w| c.force = Some(w)).is_some()
+                    weather_or_mix(v).map(|w| c.force = Some(w)).is_some()
                 }
             }
             "dev" => flag(v).map(|b| c.dev = b).is_some(),
@@ -344,10 +387,39 @@ mod tests {
     }
 
     #[test]
+    fn a_mix_can_be_forced() {
+        let forced = |v: &str| {
+            let mut p = Vec::new();
+            let f = parse(&format!("force = {v}\n"), &mut p).force;
+            assert_eq!(f.is_none(), !p.is_empty(), "{v}: {p:?}");
+            f.map(|(w, p)| (w.name(), p.map(|p| (p.weather.name(), p.percent, p.swing))))
+        };
+        let mix = |a: &str, b: &str, share| Some((a.to_string(), Some((b.to_string(), share, 0))));
+        for v in ["Clouds 60% + Overcast 40%", "clouds 60 + overcast", "Clouds+Overcast 40 %", "Overcast 40% + Clouds 60%", "Clouds 30 + Overcast 20 ; to look at"] {
+            assert_eq!(forced(v), mix("Clouds", "Overcast", 40), "{v}");
+        }
+        assert_eq!(forced("Sunny + Rain (summer)"), mix("Sunny", "Rain (summer)", 50));
+        assert_eq!(forced("Rain (summer) 90 + Sunny"), mix("Rain (summer)", "Sunny", 10));
+        assert_eq!(forced("Hurricane"), Some(("Hurricane".into(), None)));
+        for v in ["Clouds + Clouds", "Clouds +", "Clouds 120 + Rain", "Clouds + Banana", "Clouds + Rain + Fog", "Clouds 0 + Rain 0", "Clouds 60"] {
+            assert_eq!(forced(v), None, "{v}");
+        }
+    }
+
+    #[test]
+    fn mixes_are_a_percentage() {
+        for (v, percent) in [("0", 0), ("off", 0), ("on", 33), ("1", 1), ("50%", 50), ("100", 100)] {
+            assert_eq!(parse(&format!("mixes = {v}\n"), &mut Vec::new()).mixes, percent, "{v}");
+        }
+        let mut p = Vec::new();
+        assert_eq!((parse("mixes = 101\nmixes = some\n", &mut p).mixes, p.len()), (33, 2));
+    }
+
+    #[test]
     fn a_version_can_be_forced() {
         let mut p = Vec::new();
         let c = parse("seasonal = 0\nforce = Rain (summer) ; to look at it\n", &mut p);
-        assert_eq!((c.seasonal, c.force.map(Weather::name)), (false, Some("Rain (summer)".into())));
+        assert_eq!((c.seasonal, c.force.map(|f| f.0.name())), (false, Some("Rain (summer)".into())));
         assert!(p.is_empty(), "{p:?}");
     }
 

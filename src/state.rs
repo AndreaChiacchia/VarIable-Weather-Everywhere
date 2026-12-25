@@ -2,7 +2,7 @@
 //! the weather in it) and the plan for what comes, so it carries on after the game is restarted.
 //! Deleting it starts afresh.
 
-use crate::brain::{Planned, Saved, Spell, SpellKind, Weather};
+use crate::brain::{Partner, Planned, Saved, Spell, SpellKind, Weather};
 use crate::phone::Pace;
 
 /// The weather clock (in weather ms), the engine's saved state and the speed of the game's clock.
@@ -50,6 +50,17 @@ fn weather_words(w: Weather, end_min: i64) -> String {
     format!("{} {end_min}", w.name().replace(' ', "_"))
 }
 
+/// The other weather of a mix: "Overcast 40 12 123456".
+fn partner_words(p: Partner) -> String {
+    format!("{} {} {} {}", p.weather.name().replace(' ', "_"), p.percent, p.swing, p.seed)
+}
+
+fn partner(words: &[&str]) -> Option<Partner> {
+    let &[weather, percent, swing, seed] = words else { return None };
+    let percentage = |w: &str| w.parse().ok().filter(|&p: &u8| p <= 100);
+    Some(Partner { weather: Weather::parse(weather)?, percent: percentage(percent)?, swing: percentage(swing)?, seed: seed.parse().ok()? })
+}
+
 pub fn to_text(s: &State) -> String {
     let v = &s.saved;
     let spell = v.spell.map_or("none".to_string(), spell_words);
@@ -57,11 +68,15 @@ pub fn to_text(s: &State) -> String {
     let stormy = v.stormy_since.map_or("none".to_string(), |t| t.to_string());
     let (rest, hours) = s.pace.figures();
     let hours: Vec<String> = hours.iter().map(|ms| ms.to_string()).collect();
-    let plan = v.planned.iter().map(|p| format!("next = {} {} {}\n", spell_words(p.spell), weather_words(p.weather, p.end_min), p.fade_ms));
+    let mix = v.partner.map_or(String::new(), |p| format!("mix = {}\n", partner_words(p)));
+    let plan = v.planned.iter().map(|p| {
+        let mix = p.partner.map_or(String::new(), |x| format!(" {}", partner_words(x)));
+        format!("next = {} {} {}{mix}\n", spell_words(p.spell), weather_words(p.weather, p.end_min), p.fade_ms)
+    });
     format!(
         "; VarIable Weather Everywhere: where the weather is, so it carries on after a restart.\n\
          ; Written by the mod; delete this file to start the weather afresh.\n\
-         clock = {}\nspell = {spell}\nweather = {weather}\nstormy_since = {stormy}\nrng = {}\n\
+         clock = {}\nspell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
          ; How long an in-game minute lasts (ms): where not timed, then as timed by hour of day.\n\
          game_minute = {rest} {}\n\
          ; The weather planned after that, and the settings it was planned with.\n\
@@ -83,10 +98,11 @@ fn pace(words: &[&str]) -> Option<Pace> {
 
 /// A weather of the plan, coming at `start_min`.
 fn planned(words: &[&str], start_min: i64) -> Option<Planned> {
-    let &[kind, start, end, weather, end_min, fade_ms] = words else { return None };
+    let &[kind, start, end, weather, end_min, fade_ms, ref mix @ ..] = words else { return None };
     Some(Planned {
         spell: spell(kind, start, end)?,
         weather: Weather::parse(weather)?,
+        partner: if mix.is_empty() { None } else { Some(partner(mix)?) },
         start_min,
         end_min: end_min.parse().ok()?,
         fade_ms: fade_ms.parse().ok()?,
@@ -98,6 +114,7 @@ pub fn parse(text: &str) -> Option<State> {
     let mut clock = None;
     let mut now = None;
     let mut weather = None;
+    let mut mix = None;
     let mut stormy = None;
     let mut rng = None;
     let mut clock_pace = Pace::default();
@@ -127,6 +144,8 @@ pub fn parse(text: &str) -> Option<State> {
                     _ => return None,
                 })
             }
+            // (One that doesn't read: the weather alone.)
+            "mix" => mix = partner(&words),
             "stormy_since" => stormy = Some(if v.trim() == "none" { None } else { Some(v.trim().parse::<i64>().ok()?) }),
             "rng" => rng = Some(v.trim().parse::<u64>().ok()?),
             "game_minute" => clock_pace = pace(&words).unwrap_or_default(),
@@ -145,7 +164,7 @@ pub fn parse(text: &str) -> Option<State> {
     let (current, current_end_min) = weather?;
     Some(State {
         weather_ms: clock?,
-        saved: Saved { spell: now?, current, current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, settings },
+        saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, settings },
         pace: clock_pace,
     })
 }
@@ -155,13 +174,17 @@ mod tests {
     use super::*;
     use crate::brain::Kind;
 
-    /// Two weathers planned after minute 777.
+    fn mix() -> Option<Partner> {
+        Some(Partner { weather: Weather::parse("Clouds (summer)").unwrap(), percent: 35, swing: 12, seed: u32::MAX })
+    }
+
+    /// Two weathers planned after minute 777, the second a mix.
     fn plan() -> Vec<Planned> {
         let spell = Spell { kind: SpellKind::Light, start_min: 900, end_min: 2_000 };
         let old = Spell { kind: SpellKind::StormSystem, start_min: 5, end_min: 900 };
         vec![
-            Planned { spell: old, weather: Kind::DarkOvercast.into(), start_min: 777, end_min: 900, fade_ms: 45_678 },
-            Planned { spell, weather: Kind::Sunny.into(), start_min: 900, end_min: 1_300, fade_ms: 240_000 },
+            Planned { spell: old, weather: Kind::DarkOvercast.into(), partner: None, start_min: 777, end_min: 900, fade_ms: 45_678 },
+            Planned { spell, weather: Kind::Sunny.into(), partner: mix(), start_min: 900, end_min: 1_300, fade_ms: 240_000 },
         ]
     }
 
@@ -179,7 +202,7 @@ mod tests {
     }
 
     fn saved(current: Option<Weather>) -> Saved {
-        Saved { spell: None, current, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), settings: String::new() }
+        Saved { spell: None, current, partner: None, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), settings: String::new() }
     }
 
     #[test]
@@ -202,6 +225,7 @@ mod tests {
                 saved: Saved {
                     spell,
                     stormy_since: stormy,
+                    partner: if current.is_some() { mix() } else { None },
                     rng: u64::MAX - 3,
                     planned: if current.is_some() { plan() } else { Vec::new() },
                     settings: "high 1 normal 25 20 300 2700 varied 0".into(),
@@ -222,6 +246,19 @@ mod tests {
         for w in Kind::ALL.into_iter().map(Weather::from).chain(Weather::seasonal()) {
             let state = State { weather_ms: 5, saved: saved(Some(w)), pace: Pace::default() };
             assert_eq!(parse(&to_text(&state)).map(|s| s.saved.current), Some(Some(w)));
+        }
+    }
+
+    #[test]
+    fn a_mix_that_doesnt_read_is_none() {
+        let state = State { weather_ms: 5, saved: Saved { partner: mix(), planned: plan(), ..saved(Some(Kind::Rain.into())) }, pace: Pace::known(5_000, [0; 24]) };
+        let text = to_text(&state);
+        assert_eq!(parse(&text), Some(state));
+        let line = "Clouds_(summer) 35 12 4294967295";
+        assert_eq!(text.matches(line).count(), 2);
+        for bad in ["Banana 35 12 1", "Clouds 35 12", "Clouds 101 12 1", "Clouds 35 -1 1", "Clouds 35 12 1 1", "Clouds 35 12 x"] {
+            let s = parse(&text.replace(line, bad)).unwrap().saved;
+            assert_eq!((s.current, s.partner, s.planned), (Some(Kind::Rain.into()), None, plan()[..1].to_vec()), "{bad}");
         }
     }
 

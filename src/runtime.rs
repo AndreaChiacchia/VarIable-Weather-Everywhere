@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
 use crate::config::Config;
-use crate::fade::{Fade, Sky};
+use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
@@ -93,10 +93,18 @@ pub struct Runtime {
     last_weather_logged: (u32, u32),
     bad_from_logged: bool,
     checked_from: Option<(u32, bool)>,
-    /// The change the mod is stepping.
+    /// The change the mod is stepping, or the mix it keeps up after one.
     fade: Option<Fade>,
+    kept: Option<Kept>,
+    /// The game's held type index since the mod's last mix came up: under it the hold is only there to
+    /// tell who has the weather.
+    held_under_mix: Option<i32>,
+    mixes_given_up_logged: bool,
     tour: Option<Tour>,
-    next_flash: u64,
+    /// Lightning: how long until the next flash (real ms, of a sky that is all thunder), and when that
+    /// was last counted.
+    flash_in: Option<f32>,
+    flash_counted: u64,
     last_rain_logged: f32,
     rain: RainFix,
     /// Whether the rain fix last made rain fall (free roam) or gave the presets back (a mission).
@@ -198,8 +206,12 @@ impl Runtime {
             bad_from_logged: false,
             checked_from: None,
             fade: None,
+            kept: None,
+            held_under_mix: None,
+            mixes_given_up_logged: false,
             tour: None,
-            next_flash: 0,
+            flash_in: None,
+            flash_counted: 0,
             last_rain_logged: -1.0,
             rain: RainFix::default(),
             rain_fixing: false,
@@ -275,6 +287,9 @@ impl Runtime {
         let Some((look, game_min)) = self.last_look.filter(|_| self.weather.is_some()) else { return };
         let Some(mut schedule) = self.schedule.take() else { return };
         schedule.see(game_min, skipped, (!moved && !look.quiet).then(|| (look.shown(), self.whose(look.shown()))));
+        if let Some(m) = self.weather.as_ref().and_then(|w| w.mixing).filter(|_| !moved && !look.quiet) {
+            schedule.mixed(look.sky(), [m.main.hash, m.with.hash]);
+        }
         let due = schedule.news || self.last_schedule.is_none_or(|t| look.now_ms.wrapping_sub(t) >= SCHEDULE_MS);
         if due && !moved && !look.quiet {
             self.write_schedule(&mut schedule, &look, game_min);
@@ -290,7 +305,7 @@ impl Runtime {
             let next = later.filter_map(|c| {
                 let minutes = c.from_min - look.clock_min;
                 let at = pace.min_after(game_min, minutes, minute_ms);
-                Some(Next { at, play: self.real(minutes), weather: c.weather?, spell: c.spell })
+                Some(Next { at, play: self.real(minutes), weather: c.weather?, mix: c.mix, spell: c.spell })
             });
             next.collect()
         });
@@ -359,7 +374,7 @@ impl Runtime {
         self.possible = can_step && can_hold && can_clear && can_check && can_clock;
         if self.possible {
             log!(
-                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; long spells {}; variance {}; fades {}{}",
+                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; long spells {}; variance {}; fades {}; {}% of the weathers a mix{}",
                 self.cfg.fair_share,
                 self.cfg.light_share,
                 self.cfg.sunny_breaks.name(),
@@ -368,6 +383,7 @@ impl Runtime {
                 self.cfg.long_spells.name(),
                 self.cfg.variance.name(),
                 self.cfg.fades.name(),
+                self.cfg.mixes,
                 if self.fast() { "; DEVELOPMENT FAST CLOCK: the weather runs twice as fast" } else { "" }
             );
         } else {
@@ -490,7 +506,8 @@ impl Runtime {
             )
             .with_sun(self.cfg.light_share, self.cfg.sunny_breaks)
             .with_long(self.cfg.long_spells)
-            .with_fades(self.cfg.fades);
+            .with_fades(self.cfg.fades)
+            .with_mixes(self.cfg.mixes);
             let dry = self.dry_rain(available.iter().map(|&k| k.into()).chain(seasonal.iter().copied()));
             let mut engine = brain::Engine::new(tuning, self.seed, available);
             (engine.seasonal, engine.dry) = (seasonal, dry);
@@ -502,9 +519,8 @@ impl Runtime {
                         "carrying on: {} ({} left){}",
                         spell.kind.name(),
                         self.real(spell.end_min - clock_min),
-                        engine.current.map_or(String::new(), |k| format!(
-                            ", {} ({} left)",
-                            k.name(),
+                        engine.name(clock_min).map_or(String::new(), |name| format!(
+                            ", {name} ({} left)",
                             self.real(engine.current_end_min - clock_min)
                         ))
                     );
@@ -514,12 +530,13 @@ impl Runtime {
             }
             // Coming in: the weather is there at once (a new spell starts partway through).
             engine.snap_next();
-            if let Some(k) = self.cfg.force {
-                if self.index.contains_key(&k) {
-                    engine.forced = Some(k);
-                    log!("force = {}: holding it all the time instead of the spells", k.name());
+            if let Some((k, partner)) = self.cfg.force {
+                let name = partner.map_or_else(|| k.name(), |p| brain::mix_name(&k.name(), &p.weather.name(), p.share_at(0)));
+                if self.index.contains_key(&k) && partner.is_none_or(|p| self.index.contains_key(&p.weather)) {
+                    (engine.forced, engine.forced_partner) = (Some(k), partner);
+                    log!("force = {name}: holding it all the time instead of the spells");
                 } else {
-                    log!("force = {}: not in this game, the spells run instead", k.name());
+                    log!("force = {name}: not in this game, the spells run instead");
                 }
             }
             self.weather = Some(engine);
@@ -621,14 +638,14 @@ impl Runtime {
         };
         let (was, pace) = (game_min - m, self.pace);
         let minutes = pace.minutes_ahead(m as f32 / 60.0, was, minute_ms);
-        let before = w.current;
+        let before = w.name(look.clock_min);
         let dark = self.last_look.is_some_and(|(l, _)| l.quiet);
         let act = if up { w.skip(&Look { quiet: dark, ..*look }, minutes, |m| pace.hour_after(was, m, minute_ms)) } else { Act::Nothing };
-        let after = w.current;
+        let after = w.name(look.clock_min + minutes);
         self.clock.skip(minutes);
         look.clock_min += minutes;
         self.coming = None;
-        let name = |w: Option<Weather>| w.map_or("-".into(), Weather::name);
+        let name = |w: Option<String>| w.unwrap_or("-".into());
         log!("{by} of game time skipped (sleep?): the weather goes on by {} of play, {} -> {}", self.real(minutes), name(before), name(after));
         self.apply(act);
         self.log_spell(look);
@@ -834,8 +851,13 @@ impl Runtime {
     }
 
     fn holder(&self) -> Holder {
+        let persisting = self.eng.persisting();
+        // Since a mix came up, whatever the game has held is ours, or was there before it.
+        if self.held_under_mix.is_some() && persisting == self.held_under_mix && self.weather.as_ref().is_some_and(|w| w.held.is_some()) {
+            return Holder::Us;
+        }
         let held = self.weather.as_ref().and_then(|w| w.held).and_then(|k| self.index.get(&k).copied());
-        brain::holder_of(self.eng.persisting(), held, self.released)
+        brain::holder_of(persisting, held, self.released)
     }
 
     // --- Doing ----------------------------------------------------------------------------------------
@@ -852,17 +874,17 @@ impl Runtime {
             self.eng.clear();
         }
         // The command does nothing while no weather is held (the first change after a mission).
-        let stepped = self.fade.take().is_some();
+        let stepped = self.fade.take().is_some() | self.end_mix();
+        self.held_under_mix = None;
         if stepped && self.released.is_none() {
             self.hand_back();
         }
     }
 
     /// Hands the weather back to the game's cycle from the one shown now, held or not. It also ends
-    /// a change the mod was stepping.
+    /// a change the mod was stepping, or a mix.
     fn hand_back(&mut self) {
-        let (from, to, blend) = self.weather_state();
-        let shown = if blend < 0.5 { from } else { to };
+        let shown = shown(self.weather_state());
         // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool): now
         // and not held is the game's hand-back to its cycle.
         unsafe {
@@ -880,12 +902,13 @@ impl Runtime {
         unsafe { self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to), f32_arg(blend), bool_arg(false)]) };
     }
 
-    /// Steps the change to `to`, `t` of the way. `true`: it began just now.
-    fn step_fade(&mut self, from: u32, to: u32, t: f32, len_ms: u64) -> bool {
+    /// Steps the change from `from` to `goal`, `t` of the way. `true`: it began just now.
+    fn step_fade(&mut self, from: u32, goal: Goal, t: f32, len_ms: u64) -> bool {
+        self.end_mix();
         let sky = self.weather_state();
-        let goes_on = self.fade.take().filter(|f| f.goes_on(from, to, len_ms, t));
+        let goes_on = self.fade.take().filter(|f| f.goes_on(from, goal, len_ms, t));
         let began = goes_on.is_none();
-        let mut fade = goes_on.unwrap_or_else(|| Fade::new(from, to, len_ms, sky));
+        let mut fade = goes_on.unwrap_or_else(|| Fade::new(from, goal, len_ms, sky));
         self.set_sky(fade.step(t, sky));
         self.fade = Some(fade);
         began
@@ -894,26 +917,64 @@ impl Runtime {
     /// Ends the change being stepped, the sky wholly on weather `hash`, which is to be held next. How
     /// it went, or `None` if there was no change to it.
     fn end_fade(&mut self, hash: u32) -> Option<String> {
-        let mut fade = self.fade.take().filter(|f| f.to == hash)?;
+        let mut fade = self.fade.take().filter(|f| f.is_to(hash, None))?;
         let went = fade.summary(self.weather_state());
         self.set_sky((hash, hash, 0.0));
         Some(went)
     }
 
-    /// Behind a dark screen the change waits where it is. Left alone, the game would finish it and
-    /// go its own way.
+    /// Keeps the mix of `main` and `with` up, with this share of `with`, after the change to it or (if
+    /// there was none) at once.
+    fn keep_mix(&mut self, main: Weather, with: Weather, share: f32) {
+        if self.kept.as_ref().is_none_or(|k| (k.main, k.with) != (main.hash, with.hash)) {
+            self.end_mix();
+            let went = self.fade.take().filter(|f| f.is_to(main.hash, Some(with.hash))).map(|mut f| f.summary(self.weather_state()));
+            if went.is_none() {
+                self.hold_hash(main.hash);
+            } else {
+                self.hold_under(main.hash);
+            }
+            self.released = None;
+            self.held_under_mix = self.eng.persisting();
+            self.kept = Some(Kept::new(main.hash, with.hash, self.weather_state()));
+            let name = brain::mix_name(&main.name(), &with.name(), share);
+            match went {
+                Some(went) => log!("weather: now {name} (a mix); the fade: {went}"),
+                None => log!("weather: now {name} (a mix)"),
+            }
+        }
+        let sky = self.weather_state();
+        if let Some(next) = self.kept.as_mut().map(|k| k.step(share, sky)) {
+            self.set_sky(next);
+        }
+    }
+
+    /// The mix isn't kept up any more. Whether there was one.
+    fn end_mix(&mut self) -> bool {
+        let Some(mut k) = self.kept.take() else { return false };
+        let went = k.summary(self.weather_state());
+        log!("weather: the mix of {} and {} ends: {went}", brain::hash_name(k.main), brain::hash_name(k.with));
+        true
+    }
+
+    /// Behind a dark screen the change waits where it is, and a mix stays as it is. Left alone, the
+    /// game would finish it and go its own way.
     fn keep_fade(&mut self, sky: Sky) {
-        if let Some(there) = self.fade.as_mut().and_then(|f| f.wait(sky)) {
+        let fade = self.fade.as_mut().and_then(|f| f.wait(sky));
+        if let Some(there) = fade.or_else(|| self.kept.as_mut().and_then(|k| k.wait(sky))) {
             self.set_sky(there);
         }
     }
 
-    /// The engine gave up the change being stepped and holds nothing instead (a mission has the
-    /// weather, the mod was switched off). If the game is still on it, it ends here: the game would
+    /// The engine gave up the change being stepped, or the mix, and holds nothing instead (a mission has
+    /// the weather, the mod was switched off). If the game is still on it, it ends here: the game would
     /// finish it first, over a mission's weather too.
     fn drop_fade(&mut self) {
-        let Some(fade) = self.fade.take() else { return };
-        if fade.still_there(self.weather_state()).is_none() {
+        let sky = self.weather_state();
+        let fade = self.fade.take().and_then(|f| f.still_there(sky));
+        let mix = self.kept.as_ref().and_then(|k| k.still_there(sky));
+        let mixed = self.end_mix();
+        if fade.or(mix).is_none() {
             return;
         }
         let holds = self.eng.persisting().and_then(|p| self.eng.weather_types().get(usize::try_from(p).ok()?).copied());
@@ -921,7 +982,7 @@ impl Runtime {
             Some(hash) => self.hold_hash(hash),
             None => self.hand_back(),
         }
-        log!("weather: the change under way was dropped");
+        log!("weather: the {} was dropped", if mixed { "mix" } else { "change under way" });
     }
 
     /// Holds weather `hash` now (a hash the game has).
@@ -931,6 +992,18 @@ impl Runtime {
             self.n.call(
                 id::SET_WEATHER_TYPE,
                 &[u32_arg(hash), bool_arg(true), bool_arg(true), bool_arg(false), f32_arg(0.0), bool_arg(false), bool_arg(false)],
+            )
+        };
+    }
+
+    /// Has weather `hash` held under a mix, without a change to the sky: the hold goes on telling a
+    /// mission's from the mod's, and a mission that clears it is noticed.
+    fn hold_under(&mut self, hash: u32) {
+        // SAFETY: as above; not now, only held.
+        unsafe {
+            self.n.call(
+                id::SET_WEATHER_TYPE,
+                &[u32_arg(hash), bool_arg(false), bool_arg(true), bool_arg(false), f32_arg(0.0), bool_arg(false), bool_arg(false)],
             )
         };
     }
@@ -976,7 +1049,7 @@ impl Runtime {
                 tour.held = true;
             }
             if !tour.held {
-                self.step_fade(tour.from, hash, age as f32 / TOUR_BLEND_MS as f32, TOUR_BLEND_MS);
+                self.step_fade(tour.from, Goal { main: hash, with: None }, age as f32 / TOUR_BLEND_MS as f32, TOUR_BLEND_MS);
             }
             if tour.held {
                 tour.samples.push(rain);
@@ -998,27 +1071,25 @@ impl Runtime {
     }
 
     /// Lightning while a thundery weather of the mod's is up: now and then in plain thunder, close
-    /// together in a thunderstorm, a tropical storm or a hurricane.
+    /// together in a thunderstorm, a tropical storm or a hurricane. In a mix as much less often as there
+    /// is less of it.
     fn lightning(&mut self, l: &Look) {
-        let Some(k) = self.weather.as_ref().and_then(|w| w.thunder(l.now_ms)) else {
-            self.next_flash = 0;
+        let thunder = self.weather.as_ref().and_then(|w| w.thunder(l.now_ms));
+        let Some((k, share)) = thunder.filter(|_| !l.busy && !l.quiet && self.n.has(id::FORCE_LIGHTNING_FLASH)) else {
+            self.flash_in = None;
             return;
         };
-        if l.busy || l.quiet || !self.n.has(id::FORCE_LIGHTNING_FLASH) {
-            self.next_flash = 0;
-            return;
-        }
         let (least, spread) = brain::flash_gap(k);
-        if self.next_flash == 0 {
-            // The first flash comes sooner than the next ones.
-            self.next_flash = l.now_ms + least / 2 + (l.now_ms.wrapping_mul(2_654_435_761) % spread);
-            return;
-        }
-        if l.now_ms >= self.next_flash {
+        let some = (l.now_ms.wrapping_mul(2_654_435_761) % spread) as f32;
+        let since = l.now_ms.saturating_sub(std::mem::replace(&mut self.flash_counted, l.now_ms)) as f32;
+        // The first flash comes sooner than the next ones.
+        let left = self.flash_in.map_or(least as f32 / 2.0 + some, |left| left - since * share);
+        self.flash_in = Some(left);
+        if left <= 0.0 {
             // SAFETY: no arguments.
             unsafe { self.n.call(id::FORCE_LIGHTNING_FLASH, &[]) };
             dlog!("lightning");
-            self.next_flash = l.now_ms + least + (l.now_ms.wrapping_mul(2_654_435_761) % spread);
+            self.flash_in = Some(least as f32 + some);
         }
     }
 
@@ -1069,7 +1140,7 @@ impl Runtime {
     fn apply(&mut self, act: Act) {
         match act {
             Act::Nothing => {}
-            Act::Step { from, to, t, len_ms } => {
+            Act::Step { from, to, with, t, len_ms } => {
                 let from_ok = match self.checked_from {
                     Some((h, ok)) if h == from => ok,
                     _ => {
@@ -1078,20 +1149,28 @@ impl Runtime {
                         ok
                     }
                 };
-                if !from_ok || !self.index.contains_key(&to) {
+                if !from_ok || !self.index.contains_key(&to) || with.is_some_and(|(w, _)| !self.index.contains_key(&w)) {
                     if !self.bad_from_logged {
                         self.bad_from_logged = true;
                         log!("blend skipped: {:#010x} -> {} is not a pair of weathers this game has", from, to.name());
                     }
                     return;
                 }
-                if self.step_fade(from, to.hash, t, len_ms) {
-                    let first = if self.fade.as_ref().is_some_and(Fade::finishes_another) { ", first to the end of the change under way" } else { "" };
-                    log!("weather: {} -> {} (fading over {:.0} s{first})", brain::hash_name(from), to.name(), len_ms as f32 / 1000.0);
+                let goal = Goal { main: to.hash, with: with.map(|(w, share)| (w.hash, share)) };
+                if self.step_fade(from, goal, t, len_ms) {
+                    let first = if self.fade.as_ref().is_some_and(Fade::finishes_another) { ", first out of the mix or the change there was" } else { "" };
+                    let name = with.map_or_else(|| to.name(), |(w, share)| brain::mix_name(&to.name(), &w.name(), share));
+                    log!("weather: {} -> {name} (fading over {:.0} s{first})", brain::hash_name(from), len_ms as f32 / 1000.0);
+                }
+            }
+            Act::Mix { main, with, share, .. } => {
+                if self.index.contains_key(&main) && self.index.contains_key(&with) {
+                    self.keep_mix(main, with, share);
                 }
             }
             Act::Hold(k) => {
-                self.released = None;
+                (self.released, self.held_under_mix) = (None, None);
+                self.end_mix();
                 let went = self.end_fade(k.hash);
                 // The game's own command first: under the weather lock it resets the forced
                 // transition and holds the type now (Weather_SetNowPersist, flags 0). The engine
@@ -1124,8 +1203,8 @@ impl Runtime {
             return;
         }
         self.last_spell = Some((s.kind, s.start_min));
-        let first = match w.current {
-            Some(k) => format!(", starting with {} for {}", k.name(), self.real(w.current_end_min - l.clock_min)),
+        let first = match w.name(l.clock_min) {
+            Some(name) => format!(", starting with {name} for {}", self.real(w.current_end_min - l.clock_min)),
             None => String::new(),
         };
         let partway = if l.clock_min - s.start_min >= brain::WEATHER_MINUTES_PER_REAL_MINUTE as i64 { format!(" ({} of it already gone: coming in partway)", self.real(l.clock_min - s.start_min)) } else { String::new() };
@@ -1199,7 +1278,7 @@ impl Runtime {
             w.map(|w| w.idle),
             w.and_then(|w| w.spell).map_or("-", |s| s.kind.name()),
             w.and_then(|w| w.spell_left(l)).map_or("-".into(), |m| self.real(m)),
-            w.and_then(|w| w.current).map_or("-".into(), Weather::name),
+            w.and_then(|w| w.name(l.clock_min)).unwrap_or("-".into()),
             w.and_then(|w| w.weather_left(l)).map_or("-".into(), |m| self.real(m)),
             w.and_then(|w| w.held).map(Weather::name),
             w.map_or(0, |w| w.changes),
@@ -1296,6 +1375,10 @@ impl Runtime {
             self.blends_broken_logged = w.blends_broken;
             log!("weather: something else changed the weather while ours blended in (a mission, a menu or a script?)");
         }
+        if w.mixes_given_up && !self.mixes_given_up_logged {
+            self.mixes_given_up_logged = true;
+            log!("weather: the game doesn't hold mixes of two weathers (or something keeps breaking them off): only single ones until the game is restarted. mixes = 0 turns them off for good");
+        }
         let idle = w.idle;
         if self.last_idle != Some(idle) {
             log!(
@@ -1313,6 +1396,7 @@ impl Runtime {
         let changed = match act {
             Act::Nothing => false,
             Act::Step { t, .. } => t == 0.0,
+            Act::Mix { began, .. } => began,
             _ => true,
         };
         // (A dark screen may hide a clock that is not the save's yet.)
@@ -1320,7 +1404,7 @@ impl Runtime {
             self.plan(&look, game_min);
         }
         self.apply(act);
-        if self.weather.as_ref().is_some_and(|w| w.blend.is_none()) {
+        if self.weather.as_ref().is_some_and(|w| w.blend.is_none() && w.mixing.is_none()) {
             self.drop_fade();
         }
         self.log_spell(&look);
