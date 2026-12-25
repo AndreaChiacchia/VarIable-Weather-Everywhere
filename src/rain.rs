@@ -5,7 +5,9 @@
 //! at +0x28, whose `f32` at +0x18 is how hard it rains. The types the weather cycle uses (index 17
 //! on: `am_rain`, `am_thunder_storm`, the seasonal `_sp`/`_su`/`_au` ones, and the ones the mod
 //! picks) point at regional presets that are dry under larp, so rain clouds roll in and nothing
-//! falls. This points each rainy type whose preset is dry at the game's own rainy preset of its
+//! falls. (That number alone doesn't tell: under PengVIn it rained under types whose preset is dry.
+//! The game works out the rain at the camera anew each frame, at 0x2371230 on 1.0.2.1, from other
+//! values, and takes the preset's only where the weather is cut to.) This points each rainy type whose preset is dry at the game's own rainy preset of its
 //! kind: those of the base types 0 to 16 (drizzle, rain, thunderstorm, hurricane, shower), found
 //! by name and checked to rain before anything is changed.
 //!

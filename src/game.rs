@@ -307,6 +307,14 @@ pub mod id {
     pub const GET_CLOCK_DAY_OF_MONTH: u64 = 0x3ABB_7F5A_20D0_2869;
     pub const GET_CLOCK_MONTH: u64 = 0x8615_4E53_D2BB_1703;
     pub const GET_CLOCK_YEAR: u64 = 0x73B5_B745_1EC9_235D;
+    /// The commands that set or move the game's clock (see `skip`). Watched, never called.
+    pub const MOVE_THE_CLOCK: [u64; 5] = [
+        0x04D2_1127_C5AD_3A60, // SET_CLOCK_TIME
+        0xA9D6_BE1D_FD52_CF6D, // SET_CLOCK_DATE
+        0x88FE_2CC9_5483_DAE3, // ADD_TO_CLOCK_TIME
+        0x1772_F4E2_FE7B_8AF5, // ADVANCE_CLOCK_TIME_TO
+        0xB8D9_2EFD_5703_A770, // _SET_CLOCK_TIME_FROM_DAY_FRACTION
+    ];
     pub const GET_CURR_WEATHER_STATE: u64 = 0xCBD0_EB0D_F539_864D;
     pub const SET_CURR_WEATHER_STATE: u64 = 0x5E21_92A2_05C1_C357;
     pub const SET_WEATHER_TYPE: u64 = 0x01F6_A4A5_A6E8_B0E5;
@@ -325,8 +333,17 @@ pub mod id {
     /// that `SET_MISSION_FLAG` (0xA57D0A7C46C570F5, VIper) writes, under the same lock (1.0.2.1:
     /// handler 0x3E86CF0, getter 0x3EB0740, setter 0x3E95DD0, the byte at 0x98F84A8).
     pub const GET_MISSION_FLAG: u64 = 0xDDDB_538E_4C47_4272;
+    /// `() -> i32`: real ms an in-game minute lasts at the base speed (see `phone::Pace`).
+    pub const GET_MILLISECONDS_PER_GAME_MINUTE: u64 = 0x9AFE_13AD_1B34_72ED;
+    /// `(u32 weather, bool in the player's unit) -> f32`.
+    pub const GET_WEATHER_TYPE_TEMPERATURE: u64 = 0x5071_F60B_B354_A77E;
+    /// `(u32 weather) -> u64`: its name in the phone's Weather app, 0 without one.
+    pub const GET_WEATHER_NAME: u64 = 0xB01E_03C4_CC69_9E96;
+    /// What the phone's Weather app asks for the hours ahead and tomorrow (see `phone`). Watched,
+    /// never called.
+    pub const GET_WEATHER_FORECAST: u64 = 0x1DB7_C07A_600E_A75A;
 
-    pub const ALL: [(u64, &str); 20] = [
+    pub const ALL: [(u64, &str); 23] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -347,7 +364,17 @@ pub mod id {
         (FORCE_LIGHTNING_FLASH, "FORCE_LIGHTNING_FLASH"),
         (IS_STORY_FLAG_SET, "IS_STORY_FLAG_SET"),
         (GET_MISSION_FLAG, "GET_MISSION_FLAG"),
+        (GET_MILLISECONDS_PER_GAME_MINUTE, "GET_MILLISECONDS_PER_GAME_MINUTE"),
+        (GET_WEATHER_TYPE_TEMPERATURE, "GET_WEATHER_TYPE_TEMPERATURE"),
+        (GET_WEATHER_NAME, "GET_WEATHER_NAME"),
     ];
+}
+
+/// The game's clock in in-game minutes, asked through `ask` (a command without arguments).
+pub fn clock(mut ask: impl FnMut(u64) -> Option<u32>) -> Option<i64> {
+    let (y, mo, d) = (ask(id::GET_CLOCK_YEAR)?, ask(id::GET_CLOCK_MONTH)?, ask(id::GET_CLOCK_DAY_OF_MONTH)?);
+    let (h, mi) = (ask(id::GET_CLOCK_HOURS)?.min(23), ask(id::GET_CLOCK_MINUTES)?.min(59));
+    Some(crate::brain::clock_minutes(y, mo, d, h, mi))
 }
 
 /// One argument slot.
@@ -481,6 +508,18 @@ pub const RAIN_WRITE: Site = Site {
     ],
 };
 
+/// The start of a timed change (what `SET_WEATHER_TYPE` with blend and seconds calls): `mov [rip+X],
+/// ecx` stores the type's index, X = the `i32` index of the type changing in, -1 while none is.
+/// Only read.
+pub const WEATHER_START_TIMED: Site = Site {
+    name: "Weather_StartTimed",
+    rva: 0x0237_0EB0,
+    bytes: &[
+        0x83, 0xf9, 0xff, 0x74, 0x08, 0x39, 0x0d, 0xc5, 0x4f, 0x7d, 0x08, 0x76, 0x36, 0xc5, 0xf2, 0x59, 0x05, 0x63, 0x8d,
+        0xde, 0x03, 0xc7, 0x05, 0xed, 0x52, 0x7d, 0x08, 0x00, 0x00, 0x00, 0x00, 0x89, 0x0d, 0xdb, 0x52, 0x7d, 0x08,
+    ],
+};
+
 /// The RVA a `rip`-relative operand points at: its 32-bit displacement sits at `disp_at` (from the
 /// site's start) and the instruction ends at `end`.
 pub fn rip_target(site_rva: u32, bytes: &[u8], disp_at: usize, end: usize) -> u32 {
@@ -519,6 +558,8 @@ pub struct Engine {
     pub seasons: Option<(usize, usize)>,
     /// `f32` rain at the camera.
     pub rain: Option<usize>,
+    /// `i32` index of the type a timed change is bringing in, -1 = none.
+    pub timed: Option<usize>,
 }
 
 pub const WEATHER_TYPE_SIZE: usize = 56;
@@ -551,7 +592,11 @@ impl Engine {
             let s = &RAIN_WRITE;
             b + rip_target(s.rva, s.bytes, 22, 26) as usize
         });
-        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain }
+        let timed = verify(img, &WEATHER_START_TIMED).then(|| {
+            let s = &WEATHER_START_TIMED;
+            b + rip_target(s.rva, s.bytes, 33, 37) as usize
+        });
+        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed }
     }
 
     /// The game's weather types, by name hash, in its order.
@@ -569,6 +614,12 @@ impl Engine {
         let (count_at, table_at) = self.types?;
         let t = read::<usize>(table_at)?;
         Some((if plausible(t) { t } else { 0 }, read::<u32>(count_at)?))
+    }
+
+    /// Whether a timed change of the weather runs. The mod starts none, so it is something else's.
+    pub fn timed_change(&self) -> bool {
+        let index = self.timed.and_then(read::<i32>);
+        index.is_some_and(|i| i >= 0 && self.type_table().is_some_and(|(_, n)| (i as u32) < n))
     }
 
     /// Rain at the camera now (0 dry), if readable.

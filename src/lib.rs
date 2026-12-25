@@ -8,17 +8,23 @@
 //! happens in [`runtime`], decided by [`brain`]; what differs between the systems is in [`os`].
 
 pub mod brain;
+pub mod clock;
 pub mod config;
 #[cfg(windows)]
 pub mod dll;
+pub mod fade;
 pub mod game;
 pub mod hook;
 pub mod log;
+pub mod names;
 pub mod os;
 #[cfg(target_os = "linux")]
 pub mod pengvin;
+pub mod phone;
 pub mod rain;
 pub mod runtime;
+pub mod schedule;
+pub mod skip;
 pub mod state;
 
 use std::collections::HashMap;

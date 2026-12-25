@@ -23,9 +23,14 @@ pub fn stop(why: &str) {
     }
 }
 
+/// Whether the mod has stopped for good.
+pub fn stopped() -> bool {
+    STOPPED.load(Ordering::Relaxed)
+}
+
 /// Runs the mod if its next tick is due. On a game script thread.
 pub fn maybe_tick() {
-    if STOPPED.load(Ordering::Relaxed) {
+    if stopped() {
         return;
     }
     let now = os::ticks_ms();

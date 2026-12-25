@@ -4,34 +4,45 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::brain::{self, Act, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind};
+use crate::brain::{self, Act, Coming, Holder, Kind, Look, Mission, MissionFlag, MissionWeather, PartOf, Season, SpellKind, Weather};
+use crate::clock::WeatherClock;
 use crate::config::Config;
+use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
+use crate::names::Names;
+use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
+use crate::schedule::{NEAR_MIN, Next, Schedule, Seen, Whose};
+use crate::skip::{self, Moved, Skips};
 use crate::state::{self, State};
 use crate::{dlog, log, os};
 
-/// The story-mission controller script: loaded while a story mission runs (VIper's finding).
+/// The story-mission controller script: loaded while a story mission runs (VIper's finding), and in
+/// free roam too (seen under PengVIn, with the mission flag off).
 const MISSION_CONTROLLER: u32 = 0xB63F_E7D7;
 const MISSION_CHECK_MS: u64 = 500;
+/// While the scripts move the game's clock: was that a mission starting?
+const MISSION_CHECK_SOON_MS: u64 = 100;
 const DATA_CHECK_MS: u64 = 1_000;
 /// How often the rain fix looks at the weather type table (a load makes it again).
 const RAIN_CHECK_MS: u64 = 2_000;
-/// In a fair spell, how often the season is checked (a mission may have changed it).
-const FAIR_SEASON_CHECK_MS: u64 = 10_000;
+/// After a mission, how often the season is checked (the mission may have changed it).
+const SEASON_CHECK_MS: u64 = 10_000;
 /// A gap in the game timer longer than this (a pause, a load) doesn't count as play time.
 const MAX_TICK_GAP_MS: u64 = 2_000;
 /// How often the weather is written to the state file (and at every change).
 const STATE_SAVE_MS: u64 = 15_000;
-/// The game's own transition runs this much longer than the mod's blend, so the hold lands while
-/// it is still (just) running: the weather never falls back to the old one in between.
-const TRANSITION_STRETCH: f32 = 1.03;
+/// The weather is planned this much further than the phone's app asks (in-game hours).
+const PLAN_MORE_HOURS: f32 = 1.0;
+/// How often the schedule is written again when nothing in it is new (its times are).
+const SCHEDULE_MS: u64 = 15_000;
 /// Development tour: the rain and storm types, each blended to and held for a while, with the rain
 /// that reaches the camera measured.
 const TOUR: &[&str] = &[
-    "am_drizzle", "am_shower", "am_rain", "am_heavyrain", "am_thunder", "am_thunder_lightning", "am_thunder_storm",
-    "am_tropical_storm", "am_hurricane", "am_rain_su", "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au",
-    "am_tropical_storm_au",
+    "drizzle", "shower", "rain", "thunderstorm",
+    "am_mixed_heavy", "am_drizzle", "am_shower_clear_sp", "am_shower_mixed_sp", "am_shower", "am_rain", "am_heavyrain",
+    "am_thunder", "am_thunder_lightning", "am_thunder_storm", "am_tropical_storm", "am_hurricane", "am_rain_su",
+    "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au", "am_tropical_storm_au",
 ];
 const TOUR_BLEND_MS: u64 = 15_000;
 const TOUR_HOLD_MS: u64 = 45_000;
@@ -39,8 +50,9 @@ const TOUR_HOLD_MS: u64 = 45_000;
 /// The development tour's progress.
 struct Tour {
     step: usize,
-    /// When this type's blend started (game timer ms).
+    /// When this type's blend started (game timer ms), and the weather it started from.
     started: u64,
+    from: u32,
     held: bool,
     samples: Vec<f32>,
     results: Vec<(String, f32, f32)>,
@@ -53,15 +65,18 @@ pub struct Runtime {
     seed: u64,
     possible: bool,
     pub weather: Option<brain::Engine>,
-    pub index: HashMap<Kind, i32>,
-    /// The season fair spells put the game on: the chapter reached's.
-    fair_season: Option<Season>,
+    pub index: HashMap<Weather, i32>,
+    /// The game's own names for them.
+    names: Names,
+    /// The season the game is kept on: the chapter reached's. It shows only where the mod has let go
+    /// of the weather and a mission sets none.
+    story_season: Option<Season>,
     data_ready: bool,
     last_data_check: u64,
     hold_by_engine: bool,
     clear_by_engine: bool,
     last_mission_check: u64,
-    in_mission: bool,
+    mission: Mission,
     /// The running mission has the weather (it set its own or cleared ours): the spells wait.
     mission_weather: MissionWeather,
     mission_busy: bool,
@@ -71,9 +86,18 @@ pub struct Runtime {
     mission_flag: MissionFlag,
     /// The mission flag as last logged.
     flag_logged: Option<bool>,
+    /// Something else held a weather at the last tick.
+    other_held: bool,
+    /// Something else broke off a fade at the last tick.
+    fade_broken: bool,
+    /// A loading screen was up since the engine last had its say. A load clears the mod's hold and ends
+    /// its fade: that is no mission's doing.
+    loaded: bool,
+    /// The mod's hold went that way, until it holds a weather again.
+    lost_in_load: bool,
     /// Something else holds a weather outside a mission: said once until it lets go.
     other_hold_logged: bool,
-    last_fair_check: u64,
+    last_season_check: u64,
     last_status: u64,
     last_idle: Option<brain::Idle>,
     last_spell: Option<(SpellKind, i64)>,
@@ -83,9 +107,23 @@ pub struct Runtime {
     last_weather_logged: (u32, u32),
     bad_from_logged: bool,
     checked_from: Option<(u32, bool)>,
+    /// The change the mod is stepping, or the mix it keeps up after one.
+    fade: Option<Fade>,
+    kept: Option<Kept>,
+    /// The game's held type index since the mod's last mix came up: under it the hold is only there to
+    /// tell who has the weather.
+    held_under_mix: Option<i32>,
+    mixes_given_up_logged: bool,
     tour: Option<Tour>,
-    next_flash: u64,
+    /// Lightning: how long until the next flash (real ms, of a sky that is all thunder), and when that
+    /// was last counted.
+    flash_in: Option<f32>,
+    flash_counted: u64,
     last_rain_logged: f32,
+    /// The weather of the mod's that is up (and the other one of a mix), and the rain at the camera since:
+    /// added up, how often it was read, the most.
+    rain_under: Option<(Weather, Option<Weather>)>,
+    rain_seen: (f32, u32, f32),
     rain: RainFix,
     /// Whether the rain fix last made rain fall (free roam) or gave the presets back (a mission).
     rain_fixing: bool,
@@ -93,14 +131,33 @@ pub struct Runtime {
     rain_problem_logged: bool,
     /// The engine's count of blends something else broke off, as last logged.
     blends_broken_logged: u32,
+    mixes_broken_logged: u32,
     last_clock_min: Option<i64>,
-    /// The weather clock: weather ms of play (carried over restarts in the state file).
-    weather_ms: u64,
+    /// The weather clock.
+    clock: WeatherClock,
+    /// Play time (ms) since the game started, and the game timer it was last counted at.
+    play_ms: u64,
     last_timer: Option<u64>,
+    /// The minute of the weather clock the weather was last planned at.
+    last_plan: Option<i64>,
     state_path: Option<PathBuf>,
     /// The saved weather, until the engine starts and carries on from it.
     pending: Option<brain::Saved>,
     last_state_save: u64,
+    /// The last tick's look, and the game's clock then (in-game minutes): the forecast goes on from
+    /// there.
+    last_look: Option<(Look, i64)>,
+    /// The coming weathers as worked out last, and for which tick (its game timer).
+    coming: Option<(u64, Vec<Coming>)>,
+    forecast_logged: bool,
+    /// How fast the game's own clock runs.
+    pace: Pace,
+    /// Time skipped on the game's clock.
+    skips: Skips,
+    /// The schedule for people to read, its file, and when that was last written.
+    schedule: Option<Schedule>,
+    schedule_path: PathBuf,
+    last_schedule: Option<u64>,
 }
 
 /// Game memory for the rain fix: guarded reads and an atomic swap.
@@ -123,6 +180,12 @@ impl rain::Mem for GameMem {
 
 static RT: Mutex<Option<Runtime>> = Mutex::new(None);
 
+/// Writes a file in one go: a reader sees the old one or the new one, never half of one.
+fn write_whole(path: &std::path::Path, text: &str) -> bool {
+    let tmp = path.with_added_extension("tmp");
+    std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_ok()
+}
+
 fn hours(min: i64) -> String {
     format!("{}h{:02}", min.max(0) / 60, min.max(0) % 60)
 }
@@ -137,21 +200,26 @@ impl Runtime {
             possible: false,
             weather: None,
             index: HashMap::new(),
-            fair_season: None,
+            names: Names::default(),
+            story_season: None,
             data_ready: false,
             last_data_check: 0,
             hold_by_engine: false,
             clear_by_engine: false,
             last_mission_check: 0,
-            in_mission: false,
+            mission: Mission::No,
             mission_weather: MissionWeather::default(),
             mission_busy: false,
             released: None,
             mission_known: false,
             mission_flag: MissionFlag::default(),
             flag_logged: Some(false),
+            other_held: false,
+            fade_broken: false,
+            loaded: false,
+            lost_in_load: false,
             other_hold_logged: false,
-            last_fair_check: 0,
+            last_season_check: 0,
             last_status: 0,
             last_idle: None,
             last_spell: None,
@@ -161,20 +229,38 @@ impl Runtime {
             last_weather_logged: (0, 0),
             bad_from_logged: false,
             checked_from: None,
+            fade: None,
+            kept: None,
+            held_under_mix: None,
+            mixes_given_up_logged: false,
             tour: None,
-            next_flash: 0,
+            flash_in: None,
+            flash_counted: 0,
             last_rain_logged: -1.0,
+            rain_under: None,
+            rain_seen: (0.0, 0, 0.0),
             rain: RainFix::default(),
             rain_fixing: false,
             last_rain_check: 0,
             rain_problem_logged: false,
             blends_broken_logged: 0,
+            mixes_broken_logged: 0,
             last_clock_min: None,
-            weather_ms: 0,
+            clock: WeatherClock::default(),
+            play_ms: 0,
             last_timer: None,
+            last_plan: None,
             state_path: None,
             pending: None,
             last_state_save: 0,
+            last_look: None,
+            coming: None,
+            forecast_logged: false,
+            pace: Pace::default(),
+            skips: Skips::default(),
+            schedule: None,
+            schedule_path: PathBuf::new(),
+            last_schedule: None,
         }
     }
 
@@ -182,12 +268,22 @@ impl Runtime {
     pub fn load_state(&mut self, path: PathBuf) {
         match std::fs::read_to_string(&path).ok().map(|t| state::parse(&t)) {
             Some(Some(s)) => {
-                self.weather_ms = s.weather_ms;
+                self.clock.ms = s.weather_ms;
                 self.pending = Some(s.saved);
+                self.pace = s.pace;
                 log!("weather state found: carrying on where the weather was");
             }
             Some(None) => log!("{} is not a state the mod wrote: the weather starts afresh", path.display()),
             None => log!("no weather state yet: the weather starts partway through a spell"),
+        }
+        if self.cfg.schedule {
+            self.schedule = Some(Schedule::default());
+            self.schedule_path = path.with_extension("schedule.txt");
+            log!("the weather schedule, to read: {}", self.schedule_path.display());
+        } else {
+            // One from before it was turned off would go on saying what comes.
+            let old = path.with_extension("schedule.txt");
+            let _ = std::fs::rename(&old, old.with_extension("previous.txt"));
         }
         self.state_path = Some(path);
     }
@@ -196,11 +292,73 @@ impl Runtime {
     fn save_state(&mut self, now: u64) {
         self.last_state_save = now.max(1);
         let (Some(path), Some(w)) = (self.state_path.as_ref(), self.weather.as_ref()) else { return };
-        let text = state::to_text(&State { weather_ms: self.weather_ms, saved: w.saved() });
-        let tmp = path.with_extension("state.tmp");
-        if std::fs::write(&tmp, text).is_err() || std::fs::rename(&tmp, path).is_err() {
+        let text = state::to_text(&State { weather_ms: self.clock.ms, saved: w.saved(), pace: self.pace });
+        if !write_whole(path, &text) {
             dlog!("the weather state could not be written to {}", path.display());
         }
+    }
+
+    /// Whose weather the sky shows.
+    fn whose(&self, shown: u32) -> Whose {
+        match self.weather.as_ref() {
+            _ if self.mission_busy => Whose::Mission,
+            // (Halfway through the change to the mod's first one, the sky is still the one before.)
+            Some(w) if w.held.is_some() || w.blend.is_some_and(|b| b.to.hash == shown || b.with.is_some_and(|x| x.0.hash == shown)) => {
+                Whose::Mod(w.spell_kind())
+            }
+            _ => Whose::Game,
+        }
+    }
+
+    /// Keeps the schedule and its file, at the last look. `moved`: the clock has just jumped, so the
+    /// weather in the look is from before it; `skipped`: the mod's weather went along.
+    fn keep_schedule(&mut self, moved: bool, skipped: bool) {
+        let Some((look, game_min)) = self.last_look.filter(|_| self.weather.is_some()) else { return };
+        let Some(mut schedule) = self.schedule.take() else { return };
+        let seen = |weather: u32| {
+            let whose = self.whose(weather);
+            let part_of = match (whose, self.weather.as_ref()) {
+                (Whose::Mod(_), Some(w)) => w.part_of(weather, look.now_ms),
+                _ => PartOf::Unknown,
+            };
+            Seen { weather, part_of, whose }
+        };
+        schedule.see(game_min, skipped, (!moved && !look.quiet).then(|| seen(look.shown())));
+        if let Some(m) = self.weather.as_ref().and_then(|w| w.mixing).filter(|_| !moved && !look.quiet) {
+            schedule.mixed(look.sky(), [m.main.hash, m.with.hash]);
+        }
+        let due = schedule.news || self.last_schedule.is_none_or(|t| look.now_ms.wrapping_sub(t) >= SCHEDULE_MS);
+        if due && !moved && !look.quiet {
+            self.write_schedule(&mut schedule, &look, game_min);
+        }
+        self.schedule = Some(schedule);
+    }
+
+    fn write_schedule(&mut self, schedule: &mut Schedule, look: &Look, game_min: i64) {
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let coming: Option<Vec<Coming>> = self.look_ahead().map(<[Coming]>::to_vec);
+        let coming: Option<Vec<Next>> = coming.map(|list| {
+            let later = list.iter().filter(|c| c.from_min > look.clock_min);
+            let next = later.filter_map(|c| {
+                let minutes = c.from_min - look.clock_min;
+                let at = pace.min_after(game_min, minutes, minute_ms);
+                Some(Next { at, play: self.real(minutes), weather: c.weather?, mix: c.mix, spell: c.spell })
+            });
+            next.collect()
+        });
+        // Only PengVIn's build can answer the app.
+        let app = self.cfg.phone_forecast && cfg!(target_os = "linux");
+        let text = schedule.text(coming.as_deref(), self.mission_busy, app);
+        let path = &self.schedule_path;
+        if self.last_schedule.is_none() {
+            // The one from when the game last ran.
+            let _ = std::fs::rename(path, path.with_extension("previous.txt"));
+        }
+        if !write_whole(path, &text) {
+            dlog!("the weather schedule could not be written to {}", path.display());
+        }
+        schedule.news = false;
+        self.last_schedule = Some(look.now_ms);
     }
 
     /// Weather minutes per real minute of play (twice as many with the development fast clock).
@@ -214,18 +372,13 @@ impl Runtime {
         if m >= 60 { format!("{}h{:02}", m / 60, m % 60) } else { format!("{m} min") }
     }
 
-    /// The weather clock: play time, counted from the game timer while the game runs and
-    /// `counting` (in the world: not the menus or a loading screen; a pause adds nothing either),
-    /// carried over restarts. Never goes back.
-    fn weather_clock(&mut self, now_ms: u64, counting: bool) -> i64 {
-        if let Some(prev) = self.last_timer {
-            let d = now_ms.wrapping_sub(prev);
-            if counting && d > 0 && d <= MAX_TICK_GAP_MS {
-                self.weather_ms += d * self.speed();
-            }
-        }
-        self.last_timer = Some(now_ms);
-        (self.weather_ms / 60_000) as i64
+    /// Real ms of play since the last tick, by the game timer: none while not `counting` (the menus,
+    /// a loading or dark screen) or paused.
+    fn played(&mut self, now_ms: u64, counting: bool) -> u64 {
+        let since = self.last_timer.replace(now_ms).map_or(0, |prev| now_ms.wrapping_sub(prev));
+        let played = if counting && since <= MAX_TICK_GAP_MS { since } else { 0 };
+        self.play_ms += played;
+        played
     }
 
     /// What this build allows (before the game's data is loaded). `false`: nothing to do.
@@ -250,7 +403,7 @@ impl Runtime {
             if can_clock { "readable" } else { "NOT READABLE" },
         );
         if !self.n.has(id::SET_SEASON_AND_CYCLE) || !self.n.has(id::GET_SEASON) || !self.n.has(id::GET_SEASON_CYCLE) {
-            log!("season commands missing: fair spells use whatever season the game is on");
+            log!("season commands missing: the game stays on whatever season it is on");
         }
         if self.eng.threads.is_none() {
             log!("story missions can't be told apart in this build: the mod changes the weather in missions too");
@@ -258,14 +411,16 @@ impl Runtime {
         self.possible = can_step && can_hold && can_clear && can_check && can_clock;
         if self.possible {
             log!(
-                "weather spells: {}% fair (the game's own weather for the chapter reached), {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; variance {}; fades {}{}",
+                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; long spells {}; variance {}; fades {}; {}% of the weathers a mix{}",
                 self.cfg.fair_share,
                 self.cfg.light_share,
                 self.cfg.sunny_breaks.name(),
                 self.cfg.spell_minutes_min,
                 self.cfg.spell_minutes_max,
+                self.cfg.long_spells.name(),
                 self.cfg.variance.name(),
                 self.cfg.fades.name(),
+                self.cfg.mixes,
                 if self.fast() { "; DEVELOPMENT FAST CLOCK: the weather runs twice as fast" } else { "" }
             );
         } else {
@@ -331,21 +486,37 @@ impl Runtime {
                 log!("  preset {gi}{}: {}", if Some(*p) == rain_preset { " (am_rain's)" } else { "" }, v.join(", "));
             }
         }
-        // Fair spells: the season of the chapter the save has reached (the game's own weather for
-        // where you are in the story).
-        self.fair_season = self.chapter_season(season, cycle);
+        // The season of the chapter the save has reached, while nothing holds the weather yet.
+        self.story_season = self.chapter_season(season, cycle);
         log!(
-            "the save is on {} ({season:#010x}/{cycle:#010x}); fair spells use {}",
+            "the save is on {} ({season:#010x}/{cycle:#010x}); its chapter's season: {}",
             brain::season_name(season, cycle),
-            self.fair_season.map_or("the game's season as it is (no chapter reached yet)", |s| s.name)
+            self.story_season.map_or("none yet (no chapter reached): left as it is", |s| s.name)
         );
-        self.ensure_fair_season();
+        self.ensure_story_season();
         let mut available = Vec::new();
         for k in Kind::ALL {
             if let Some(i) = self.eng.weather_index(k.hash()) {
-                self.index.insert(k, i);
+                self.index.insert(k.into(), i);
                 available.push(k);
             }
+        }
+        let mut seasonal = Vec::new();
+        for w in Weather::seasonal() {
+            if let Some(i) = self.eng.weather_index(w.hash) {
+                self.index.insert(w, i);
+                seasonal.push(w);
+            }
+        }
+        for w in available.iter().map(|&k| Weather::from(k)).chain(seasonal.iter().copied()) {
+            if let Some(&theirs) = self.index.get(&w).and_then(|&i| types.get(usize::try_from(i).ok()?)) {
+                self.names.learn(w.hash, theirs);
+            }
+        }
+        let others: Vec<String> = self.names.others().map(|(ours, theirs)| format!("{} = {}", brain::hash_name(ours), brain::hash_name(theirs))).collect();
+        log!("other names the game has for them: {}", if others.is_empty() { "none".into() } else { others.join(", ") });
+        if !self.cfg.seasonal {
+            seasonal.clear();
         }
         let missing: Vec<&str> = Kind::ALL.iter().filter(|k| !available.contains(k)).map(|k| k.name()).collect();
         log!(
@@ -353,6 +524,21 @@ impl Runtime {
             available.iter().map(|k| k.name()).collect::<Vec<_>>().join(", "),
             if missing.is_empty() { String::new() } else { format!("; not in this game: {}", missing.join(", ")) }
         );
+        log!("spring, summer and autumn versions of them that come too: {}", seasonal.len());
+        if self.cfg.phone_forecast && self.n.has(id::GET_WEATHER_NAME) {
+            // SAFETY: (u32 weather) -> u64: a lookup, of a weather the game has.
+            let n = &mut self.n;
+            let nameless: Vec<String> = available
+                .iter()
+                .map(|&k| Weather::from(k))
+                .chain(seasonal.iter().copied())
+                .filter(|w| unsafe { n.call(id::GET_WEATHER_NAME, &[u32_arg(w.hash)]) }.is_some_and(|r| r[0] == 0))
+                .map(Weather::name)
+                .collect();
+            if !nameless.is_empty() {
+                log!("the phone's Weather app has no name for: {}", nameless.join(", "));
+            }
+        }
         if available.iter().filter(|k| !k.is_fair()).count() >= 3 {
             let per = brain::WEATHER_MINUTES_PER_REAL_MINUTE;
             let tuning = brain::Tuning::new(
@@ -363,9 +549,12 @@ impl Runtime {
                 self.fast(),
             )
             .with_sun(self.cfg.light_share, self.cfg.sunny_breaks)
-            .with_fades(self.cfg.fades);
+            .with_long(self.cfg.long_spells)
+            .with_fades(self.cfg.fades)
+            .with_mixes(self.cfg.mixes);
             let mut engine = brain::Engine::new(tuning, self.seed, available);
-            let clock_min = (self.weather_ms / 60_000) as i64;
+            engine.seasonal = seasonal;
+            let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 if engine.restore(saved, clock_min) {
                     let spell = engine.spell.unwrap();
@@ -373,9 +562,8 @@ impl Runtime {
                         "carrying on: {} ({} left){}",
                         spell.kind.name(),
                         self.real(spell.end_min - clock_min),
-                        engine.current.filter(|_| spell.kind != SpellKind::Fair).map_or(String::new(), |k| format!(
-                            ", {} ({} left)",
-                            k.name(),
+                        engine.name(clock_min).map_or(String::new(), |name| format!(
+                            ", {name} ({} left)",
                             self.real(engine.current_end_min - clock_min)
                         ))
                     );
@@ -385,18 +573,19 @@ impl Runtime {
             }
             // Coming in: the weather is there at once (a new spell starts partway through).
             engine.snap_next();
-            if let Some(k) = self.cfg.force {
-                if engine.available.contains(&k) {
-                    engine.forced = Some(k);
-                    log!("force = {}: holding it all the time instead of the spells", k.name());
+            if let Some((k, partner)) = self.cfg.force {
+                let name = partner.map_or_else(|| k.name(), |p| brain::mix_name(&k.name(), &p.weather.name(), p.share_at(0)));
+                if self.index.contains_key(&k) && partner.is_none_or(|p| self.index.contains_key(&p.weather)) {
+                    (engine.forced, engine.forced_partner) = (Some(k), partner);
+                    log!("force = {name}: holding it all the time instead of the spells");
                 } else {
-                    log!("force = {}: not in this game, the spells run instead", k.name());
+                    log!("force = {name}: not in this game, the spells run instead");
                 }
             }
             self.weather = Some(engine);
             log!("weather spells: running");
             if self.cfg.dev && self.cfg.dev_tour && self.eng.rain.is_some() {
-                self.tour = Some(Tour { step: 0, started: 0, held: false, samples: Vec::new(), results: Vec::new() });
+                self.tour = Some(Tour { step: 0, started: 0, from: 0, held: false, samples: Vec::new(), results: Vec::new() });
                 log!(
                     "TOUR: {} rain and storm types, each blended to and held {} s while the rain at the camera is measured (about {} minutes). Stay outside in free roam. The spells start after it.",
                     TOUR.len(),
@@ -419,22 +608,105 @@ impl Runtime {
         }
     }
 
-    /// The game's clock in in-game minutes (only to notice loads), and the hour (night fog).
-    fn game_clock(&mut self) -> (i64, u32) {
+    /// The game's clock in in-game minutes.
+    fn game_clock(&mut self) -> i64 {
         // SAFETY: no arguments.
-        let (y, mo, d, h, mi) = unsafe {
-            (
-                self.n.u32(id::GET_CLOCK_YEAR, &[]).unwrap_or(0),
-                self.n.u32(id::GET_CLOCK_MONTH, &[]).unwrap_or(0),
-                self.n.u32(id::GET_CLOCK_DAY_OF_MONTH, &[]).unwrap_or(0),
-                self.n.u32(id::GET_CLOCK_HOURS, &[]).unwrap_or(12).min(23),
-                self.n.u32(id::GET_CLOCK_MINUTES, &[]).unwrap_or(0).min(59),
-            )
-        };
-        (brain::clock_minutes(y, mo, d, h, mi), h)
+        game::clock(|i| unsafe { self.n.u32(i, &[]) }).unwrap_or(0)
     }
 
-    fn weather_state(&mut self) -> (u32, u32, f32) {
+    /// The game's clock (in-game minutes) as the weather goes by it, and what moved it, once that
+    /// is known: until then a move by the scripts is left out.
+    fn watch_clock(&mut self, now: u64, quiet: bool) -> (i64, Option<Moved>) {
+        let mut noted = skip::noted();
+        let mut game_min = self.game_clock();
+        if let Some(more) = skip::noted() {
+            // Moved while it was read.
+            noted = Some(noted.unwrap_or(0) + more);
+            game_min = self.game_clock();
+        }
+        let mut loading = false;
+        if noted.is_some() {
+            self.last_mission_check = 0; // has a mission just started? The next tick looks
+        }
+        if noted.is_some() || self.skips.moving() {
+            // SAFETY: no arguments.
+            loading = unsafe { self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) }.unwrap_or(false);
+        }
+        let moved = self.skips.tick(noted, now, self.mission == Mission::Yes, loading, quiet);
+        (game_min - self.skips.ahead(), moved)
+    }
+
+    /// The scripts have moved the game's clock, now at `game_min`. If the player skipped the time
+    /// (slept), the weather and its clock go along, to where the forecast had them for this hour:
+    /// at once if the screen was dark until now. Whether they did.
+    fn clock_moved(&mut self, moved: Moved, look: &mut Look, game_min: i64) -> bool {
+        // (Not before the mod's weather is up: starting the game sets the clock too.)
+        let up = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Running && w.is_up());
+        // Just after a mission it isn't up either, but it will be: then it is the weather of the new time.
+        let soon = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Settling);
+        let stays = match moved {
+            Moved::Skipped(_) if self.tour.is_some() => return false,
+            Moved::Skipped(_) if !up && !soon => "the mod doesn't have the weather",
+            Moved::Skipped(_) => "",
+            Moved::Mission(_) => "a mission did it",
+            Moved::Loading(_) => "behind a loading screen",
+            Moved::Set(_) => "that is no sleep",
+        };
+        let (Moved::Skipped(m) | Moved::Mission(m) | Moved::Loading(m) | Moved::Set(m)) = moved;
+        let by = format!("{}{}", if m < 0 { "-" } else { "" }, hours(m.abs()));
+        let minute_ms = 60_000 / self.speed();
+        let Some(w) = self.weather.as_mut().filter(|_| stays.is_empty()) else {
+            if m.abs() >= skip::LEAST_MIN {
+                log!("the game's scripts moved its clock by {by}: the weather stays ({stays})");
+            }
+            return false;
+        };
+        let (was, pace) = (game_min - m, self.pace);
+        let minutes = pace.minutes_ahead(m as f32 / 60.0, was, minute_ms);
+        let before = w.name(look.clock_min);
+        let dark = self.last_look.is_some_and(|(l, _)| l.quiet);
+        let act = if up { w.skip(&Look { quiet: dark, ..*look }, minutes, |m| pace.hour_after(was, m, minute_ms)) } else { Act::Nothing };
+        let after = w.name(look.clock_min + minutes);
+        self.clock.skip(minutes);
+        look.clock_min += minutes;
+        self.coming = None;
+        let name = |w: Option<String>| w.unwrap_or("-".into());
+        log!("{by} of game time skipped (sleep?): the weather goes on by {} of play, {} -> {}", self.real(minutes), name(before), name(after));
+        self.apply(act);
+        self.log_spell(look);
+        self.save_state(look.now_ms);
+        true
+    }
+
+    /// The weather clock goes on with the game's (`game_min`), which is timed for it. `counting`:
+    /// play time counts now, `played` ms of it since the last tick.
+    fn run_the_clocks(&mut self, game_min: i64, played: u64, counting: bool) {
+        if self.pace.wants_base() {
+            // SAFETY: no arguments.
+            if let Some(base) = unsafe { self.n.u32(id::GET_MILLISECONDS_PER_GAME_MINUTE, &[]) } {
+                self.pace.set_base(base);
+            }
+        }
+        if let Some(w) = self.weather.as_mut() {
+            // (Not by the fast clock: long spells take half as long with it, as all others do.)
+            w.day_min = self.pace.minutes_ahead(24.0, game_min, 60_000 / brain::WEATHER_MINUTES_PER_REAL_MINUTE);
+            self.clock.tick(game_min, played, &self.pace, self.speed(), self.mission_busy);
+        }
+        self.pace.watch(game_min, self.play_ms, counting);
+    }
+
+    /// Plans the weather on, to beyond what the phone's app can ask for.
+    fn plan(&mut self, look: &Look, game_min: i64) {
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let minutes = pace.minutes_ahead(MOST_HOURS + PLAN_MORE_HOURS, game_min, minute_ms);
+        if let Some(w) = self.weather.as_mut() {
+            w.plan(look, minutes, |m| pace.hour_after(game_min, m, minute_ms));
+        }
+        self.last_plan = Some(look.clock_min);
+    }
+
+    /// The game's weather: from, to, how far. In the mod's names.
+    fn weather_state(&mut self) -> Sky {
         let mut out = [0u64; 3];
         let p = out.as_mut_ptr() as u64;
         // SAFETY: three writable slots of ours (the command writes 4 bytes through each).
@@ -442,7 +714,12 @@ impl Runtime {
         if r.is_none() {
             return (0, 0, 0.0);
         }
-        (out[0] as u32, out[1] as u32, f32::from_bits(out[2] as u32))
+        self.names.ours((out[0] as u32, out[1] as u32, f32::from_bits(out[2] as u32)))
+    }
+
+    /// The name of a weather as the game has it, for the log.
+    fn game_name(&self, hash: u32) -> String {
+        brain::hash_name(self.names.theirs(hash))
     }
 
     fn quiet(&mut self) -> bool {
@@ -455,7 +732,8 @@ impl Runtime {
     }
 
     fn check_mission(&mut self, now: u64) {
-        if now.wrapping_sub(self.last_mission_check) < MISSION_CHECK_MS && self.last_mission_check != 0 {
+        let every = if self.skips.moving() { MISSION_CHECK_SOON_MS } else { MISSION_CHECK_MS };
+        if now.wrapping_sub(self.last_mission_check) < every && self.last_mission_check != 0 {
             return;
         }
         self.last_mission_check = now.max(1);
@@ -494,18 +772,26 @@ impl Runtime {
         if self.mission_flag.stuck && !was_stuck {
             log!("the game's mission flag has been on for an hour: taken as left on by a script, the weather carries on");
         }
-        let m = controller || flag;
-        if m != self.in_mission {
-            if m {
-                log!(
-                    "{}: the spells go on unless it sets its own weather",
-                    if controller { "mission started" } else { "mission started (the game's mission flag)" }
-                );
-            } else {
-                log!("mission over");
-            }
+        let m = match (flag, controller) {
+            (true, _) => Mission::Yes,
+            // (Where the flag can't be read, the script is all there is to go by.)
+            (false, true) if flag_now.is_none() => Mission::Yes,
+            (false, true) => Mission::Maybe,
+            (false, false) => Mission::No,
+        };
+        if m != self.mission {
+            log!(
+                "{}",
+                match (m, self.mission) {
+                    (Mission::Yes, _) => "mission started: the spells go on unless it sets its own weather",
+                    (Mission::Maybe, Mission::Yes) => "mission over (its controller script is still loaded)",
+                    (Mission::Maybe, _) => "the story mission controller script is loaded, the game's mission flag is off: a mission or free roam, the spells go on",
+                    (Mission::No, Mission::Yes) => "mission over",
+                    (Mission::No, _) => "the story mission controller script is gone",
+                }
+            );
         }
-        self.in_mission = m;
+        self.mission = m;
     }
 
     /// The rain fix: rain weathers with dry presets get the game's own rainy ones in free roam,
@@ -548,9 +834,70 @@ impl Runtime {
         }
     }
 
+    /// The coming weathers from the last tick on, for as far ahead as the phone's app asks. `None`
+    /// before the spells run and with the mod switched off.
+    fn look_ahead(&mut self) -> Option<&[Coming]> {
+        let (look, game_min) = self.last_look?;
+        let minute_ms = 60_000 / self.speed();
+        if self.tour.is_some() {
+            return None;
+        }
+        let pace = self.pace;
+        // The app asks for all its hours at once: they are worked out together.
+        if self.coming.as_ref().is_none_or(|(at, _)| *at != look.now_ms) {
+            let w = self.weather.as_ref().filter(|w| w.on)?;
+            let most = pace.minutes_ahead(MOST_HOURS, game_min, minute_ms);
+            let list = w.ahead(&look, most, minute_ms, |m| pace.hour_after(game_min, m, minute_ms));
+            self.coming = Some((look.now_ms, list));
+        }
+        self.coming.as_ref().map(|(_, list)| list.as_slice())
+    }
+
+    /// The mod's weather the phone's Weather app asks about, and its temperature. `None` leaves the
+    /// game's own answer: where [`Runtime::look_ahead`] has none, and for a time the mod leaves the
+    /// sky to the game.
+    fn forecast(&mut self, q: &Question) -> Option<(u32, f32)> {
+        let (look, game_min) = self.last_look?;
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let after = |hours: f32| look.clock_min + pace.minutes_ahead(hours, game_min, minute_ms);
+        let list = self.look_ahead()?;
+        let then = |at: i64| list.iter().rev().find(|c| c.from_min <= at)?.weather;
+        let at = after(q.hours);
+        let weather = then(at)?;
+        let near = NEAR_MIN as f32 / 60.0;
+        let around = [q.hours - near, q.hours + near].map(|h| then(after(h)).unwrap_or(weather));
+        // SAFETY: in a script's call of a command, on its thread; (u32 weather, bool in the player's
+        // unit) -> f32, a lookup.
+        let t = unsafe { self.n.u32(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(weather), bool_arg(q.players_unit)]) }?;
+        let t = f32::from_bits(t);
+        if !self.forecast_logged {
+            self.forecast_logged = true;
+            log!("the phone's Weather app asked for its forecast: it gets the mod's weather");
+        }
+        dlog!(
+            "forecast in {} h ({} of play): {} ({t:.0} degrees)",
+            q.hours,
+            self.real(at - look.clock_min),
+            brain::hash_name(weather)
+        );
+        if !t.is_finite() {
+            return None;
+        }
+        if let Some(s) = self.schedule.as_mut() {
+            s.told(game_min, q.hours, weather, t, around);
+        }
+        // By the game's own name for it, as the game answers.
+        Some((self.names.theirs(weather), t))
+    }
+
     fn holder(&self) -> Holder {
+        let persisting = self.eng.persisting();
+        // Since a mix came up, whatever the game has held is ours, or was there before it.
+        if self.held_under_mix.is_some() && persisting == self.held_under_mix && self.weather.as_ref().is_some_and(|w| w.held.is_some()) {
+            return Holder::Us;
+        }
         let held = self.weather.as_ref().and_then(|w| w.held).and_then(|k| self.index.get(&k).copied());
-        brain::holder_of(self.eng.persisting(), held, self.released)
+        brain::holder_of(persisting, held, self.released)
     }
 
     // --- Doing ----------------------------------------------------------------------------------------
@@ -566,27 +913,142 @@ impl Runtime {
         if !by_command && self.clear_by_engine {
             self.eng.clear();
         }
+        // The command does nothing while no weather is held (the first change after a mission).
+        let stepped = self.fade.take().is_some() | self.end_mix();
+        self.held_under_mix = None;
+        if stepped && self.released.is_none() {
+            self.hand_back();
+        }
     }
 
-    /// Starts the game's own transition to weather `hash` over `secs` (a hash the game has).
-    fn transition(&mut self, hash: u32, secs: f32) {
-        // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool):
-        // with blend and seconds, the game's forced transition to the type.
+    /// Hands the weather back to the game's cycle from the one shown now, held or not. It also ends
+    /// a change the mod was stepping, or a mix.
+    fn hand_back(&mut self) {
+        let shown = shown(self.weather_state());
+        if self.eng.weather_index(shown).is_none() {
+            return; // it can't be read
+        }
+        // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool): now
+        // and not held is the game's hand-back to its cycle.
         unsafe {
             self.n.call(
                 id::SET_WEATHER_TYPE,
-                &[u32_arg(hash), bool_arg(false), bool_arg(false), bool_arg(true), f32_arg(secs.max(0.5)), bool_arg(false), bool_arg(false)],
+                &[u32_arg(shown), bool_arg(true), bool_arg(false), bool_arg(false), f32_arg(0.0), bool_arg(false), bool_arg(false)],
             )
         };
     }
 
+    /// Sets the game's weather: from, to (weathers the game has), how far.
+    fn set_sky(&mut self, (from, to, blend): Sky) {
+        self.names.give(from, to);
+        // The game goes on from there by itself, over a minute, unless the next step comes before.
+        // SAFETY: (u32 from, u32 to, f32 blend, bool: stop the weather there).
+        unsafe { self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to), f32_arg(blend), bool_arg(false)]) };
+    }
+
+    /// Steps the change from `from` to `goal`, `t` of the way. `true`: it began just now.
+    fn step_fade(&mut self, from: u32, goal: Goal, t: f32, len_ms: u64) -> bool {
+        self.end_mix();
+        let sky = self.weather_state();
+        let goes_on = self.fade.take().filter(|f| f.goes_on(from, goal, len_ms, t));
+        let began = goes_on.is_none();
+        let mut fade = goes_on.unwrap_or_else(|| Fade::new(from, goal, len_ms, sky));
+        self.set_sky(fade.step(t, sky));
+        self.fade = Some(fade);
+        began
+    }
+
+    /// Ends the change being stepped, the sky wholly on weather `hash`, which is to be held next. How
+    /// it went, or `None` if there was no change to it.
+    fn end_fade(&mut self, hash: u32) -> Option<String> {
+        let mut fade = self.fade.take().filter(|f| f.is_to(hash, None))?;
+        let went = fade.summary(self.weather_state());
+        self.set_sky((hash, hash, 0.0));
+        Some(went)
+    }
+
+    /// Keeps the mix of `main` and `with` up, with this share of `with`, after the change to it or (if
+    /// there was none) at once. `began`: from now on.
+    fn keep_mix(&mut self, main: Weather, with: Weather, share: f32, began: bool) {
+        if began || self.kept.as_ref().is_none_or(|k| (k.main, k.with) != (main.hash, with.hash)) {
+            self.end_mix();
+            let went = self.fade.take().filter(|f| f.is_to(main.hash, Some(with.hash))).map(|mut f| f.summary(self.weather_state()));
+            if went.is_none() {
+                self.hold_hash(main.hash);
+            } else {
+                self.hold_under(main.hash);
+            }
+            self.released = None;
+            self.held_under_mix = self.eng.persisting();
+            self.kept = Some(Kept::new(main.hash, with.hash, self.weather_state()));
+            let name = brain::mix_name(&main.name(), &with.name(), share);
+            match went {
+                Some(went) => log!("weather: now {name} (a mix); the fade: {went}"),
+                None => log!("weather: now {name} (a mix)"),
+            }
+        }
+        let sky = self.weather_state();
+        if let Some(next) = self.kept.as_mut().map(|k| k.step(share, sky)) {
+            self.set_sky(next);
+        }
+    }
+
+    /// The mix isn't kept up any more. Whether there was one.
+    fn end_mix(&mut self) -> bool {
+        let Some(mut k) = self.kept.take() else { return false };
+        let went = k.summary(self.weather_state());
+        log!("weather: the mix of {} and {} ends: {went}", self.game_name(k.main), self.game_name(k.with));
+        true
+    }
+
+    /// Behind a dark screen the change waits where it is, and a mix stays as it is. Left alone, the
+    /// game would finish it and go its own way.
+    fn keep_fade(&mut self, sky: Sky) {
+        let fade = self.fade.as_mut().and_then(|f| f.wait(sky));
+        if let Some(there) = fade.or_else(|| self.kept.as_mut().and_then(|k| k.wait(sky))) {
+            self.set_sky(there);
+        }
+    }
+
+    /// The engine gave up the change being stepped, or the mix, and holds nothing instead (a mission has
+    /// the weather, the mod was switched off). If the game is still on it, it ends here: the game would
+    /// finish it first, over a mission's weather too.
+    fn drop_fade(&mut self) {
+        let sky = self.weather_state();
+        let fade = self.fade.take().and_then(|f| f.still_there(sky));
+        let mix = self.kept.as_ref().and_then(|k| k.still_there(sky));
+        let mixed = self.end_mix();
+        if fade.or(mix).is_none() {
+            return;
+        }
+        let holds = self.eng.persisting().and_then(|p| self.eng.weather_types().get(usize::try_from(p).ok()?).copied());
+        match holds {
+            Some(hash) => self.hold_hash(self.names.ours((hash, hash, 0.0)).0),
+            None => self.hand_back(),
+        }
+        log!("weather: the {} was dropped", if mixed { "mix" } else { "change under way" });
+    }
+
     /// Holds weather `hash` now (a hash the game has).
     fn hold_hash(&mut self, hash: u32) {
+        self.names.give(hash, hash);
         // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool).
         unsafe {
             self.n.call(
                 id::SET_WEATHER_TYPE,
                 &[u32_arg(hash), bool_arg(true), bool_arg(true), bool_arg(false), f32_arg(0.0), bool_arg(false), bool_arg(false)],
+            )
+        };
+    }
+
+    /// Has weather `hash` held under a mix, without a change to the sky: the hold goes on telling a
+    /// mission's from the mod's, and a mission that clears it is noticed.
+    fn hold_under(&mut self, hash: u32) {
+        // SAFETY: as above; not now, only held.
+        unsafe {
+            self.n.call(
+                id::SET_WEATHER_TYPE,
+                &[u32_arg(hash), bool_arg(false), bool_arg(true), bool_arg(false), f32_arg(0.0), bool_arg(false), bool_arg(false)],
             )
         };
     }
@@ -621,14 +1083,19 @@ impl Runtime {
                 tour.started = l.now_ms.max(1);
                 tour.held = false;
                 tour.samples.clear();
-                self.transition(hash, TOUR_BLEND_MS as f32 / 1000.0 * TRANSITION_STRETCH);
+                // (Where that can't be read, the type is there at once.)
+                tour.from = Some(l.shown()).filter(|&h| self.eng.weather_index(h).is_some()).unwrap_or(hash);
                 log!("TOUR {}/{}: blending to {name}", tour.step + 1, TOUR.len());
                 break;
             }
             let age = l.now_ms.saturating_sub(tour.started);
             if !tour.held && age >= TOUR_BLEND_MS {
+                self.end_fade(hash);
                 self.hold_hash(hash);
                 tour.held = true;
+            }
+            if !tour.held {
+                self.step_fade(tour.from, Goal { main: hash, with: None }, age as f32 / TOUR_BLEND_MS as f32, TOUR_BLEND_MS);
             }
             if tour.held {
                 tour.samples.push(rain);
@@ -650,27 +1117,42 @@ impl Runtime {
     }
 
     /// Lightning while a thundery weather of the mod's is up: now and then in plain thunder, close
-    /// together in a thunderstorm, a tropical storm or a hurricane.
+    /// together in a thunderstorm, a tropical storm or a hurricane. In a mix as much less often as there
+    /// is less of it.
     fn lightning(&mut self, l: &Look) {
-        let Some(k) = self.weather.as_ref().and_then(|w| w.thunder(l.now_ms)) else {
-            self.next_flash = 0;
+        let thunder = self.weather.as_ref().and_then(|w| w.thunder(l.now_ms));
+        let Some((k, share)) = thunder.filter(|_| !l.busy && !l.quiet && self.n.has(id::FORCE_LIGHTNING_FLASH)) else {
+            self.flash_in = None;
             return;
         };
-        if l.busy || l.quiet || !self.n.has(id::FORCE_LIGHTNING_FLASH) {
-            self.next_flash = 0;
-            return;
-        }
         let (least, spread) = brain::flash_gap(k);
-        if self.next_flash == 0 {
-            // The first flash comes sooner than the next ones.
-            self.next_flash = l.now_ms + least / 2 + (l.now_ms.wrapping_mul(2_654_435_761) % spread);
-            return;
-        }
-        if l.now_ms >= self.next_flash {
+        let some = (l.now_ms.wrapping_mul(2_654_435_761) % spread) as f32;
+        let since = l.now_ms.saturating_sub(std::mem::replace(&mut self.flash_counted, l.now_ms)) as f32;
+        // The first flash comes sooner than the next ones.
+        let left = self.flash_in.map_or(least as f32 / 2.0 + some, |left| left - since * share);
+        self.flash_in = Some(left);
+        if left <= 0.0 {
             // SAFETY: no arguments.
             unsafe { self.n.call(id::FORCE_LIGHTNING_FLASH, &[]) };
             dlog!("lightning");
-            self.next_flash = l.now_ms + least + (l.now_ms.wrapping_mul(2_654_435_761) % spread);
+            self.flash_in = Some(least as f32 + some);
+        }
+    }
+
+    /// Notes the rain at the camera while a weather of the mod's is `up` alone (or a mix), and once that
+    /// goes, how much it was. Which weathers rain isn't in the game's weather data ([`crate::rain`]).
+    fn note_rain(&mut self, up: Option<(Weather, Option<Weather>)>, quiet: bool) {
+        if up != self.rain_under {
+            let (sum, times, most) = std::mem::take(&mut self.rain_seen);
+            if let Some((main, with)) = self.rain_under.filter(|(main, with)| times > 0 && (most > 0.0 || main.kind.is_wet() || with.is_some_and(|w| w.kind.is_wet()))) {
+                let name = with.map_or_else(|| main.name(), |w| format!("the mix of {} and {}", main.name(), w.name()));
+                log!("rain at the camera under {name}: {:.2} on average, {most:.2} at most", sum / times as f32);
+            }
+            self.rain_under = up;
+        }
+        if let Some(rain) = self.eng.rain_now().filter(|_| up.is_some() && !quiet) {
+            let (sum, times, most) = self.rain_seen;
+            self.rain_seen = (sum + rain, times + 1, most.max(rain));
         }
     }
 
@@ -688,17 +1170,17 @@ impl Runtime {
     }
 
     /// Puts the game on the season of the chapter reached, if it isn't on it.
-    fn ensure_fair_season(&mut self) {
+    fn ensure_story_season(&mut self) {
         let (s0, c0) = self.season();
         if s0 != 0 {
             if let Some(now) = self.chapter_season(s0, c0) {
-                if self.fair_season != Some(now) {
+                if self.story_season != Some(now) {
                     log!("chapter season: {}", now.name);
                 }
-                self.fair_season = Some(now);
+                self.story_season = Some(now);
             }
         }
-        let Some(want) = self.fair_season else { return };
+        let Some(want) = self.story_season else { return };
         if !self.n.has(id::SET_SEASON_AND_CYCLE) {
             return;
         }
@@ -721,7 +1203,7 @@ impl Runtime {
     fn apply(&mut self, act: Act) {
         match act {
             Act::Nothing => {}
-            Act::Step { from, to, t, len_ms } => {
+            Act::Step { from, to, with, t, len_ms } => {
                 let from_ok = match self.checked_from {
                     Some((h, ok)) if h == from => ok,
                     _ => {
@@ -730,56 +1212,50 @@ impl Runtime {
                         ok
                     }
                 };
-                if !from_ok || !self.index.contains_key(&to) {
+                if !from_ok || !self.index.contains_key(&to) || with.is_some_and(|(w, _)| !self.index.contains_key(&w)) {
                     if !self.bad_from_logged {
                         self.bad_from_logged = true;
                         log!("blend skipped: {:#010x} -> {} is not a pair of weathers this game has", from, to.name());
                     }
                     return;
                 }
-                if self.n.has(id::SET_WEATHER_TYPE) {
-                    // The game runs the transition itself (its forced transition, which runs even
-                    // while a weather is held); the hold lands just before it ends.
-                    if t == 0.0 {
-                        let secs = len_ms as f32 / 1000.0 * TRANSITION_STRETCH;
-                        self.transition(to.hash(), secs);
-                        log!("weather: {} -> {} (the game blends over {:.0} s)", brain::hash_name(from), to.name(), secs);
-                    }
-                    return;
+                let goal = Goal { main: to.hash, with: with.map(|(w, share)| (w.hash, share)) };
+                if self.step_fade(from, goal, t, len_ms) {
+                    let first = if self.fade.as_ref().is_some_and(Fade::finishes_another) { ", first out of the mix or the change there was" } else { "" };
+                    let name = with.map_or_else(|| to.name(), |(w, share)| brain::mix_name(&to.name(), &w.name(), share));
+                    log!("weather: {} -> {name} (fading over {:.0} s{first})", self.game_name(from), len_ms as f32 / 1000.0);
                 }
-                if t == 0.0 {
-                    log!("weather: {} -> {} (blending)", brain::hash_name(from), to.name());
+            }
+            Act::Mix { main, with, share, began } => {
+                if self.index.contains_key(&main) && self.index.contains_key(&with) {
+                    self.keep_mix(main, with, share, began);
                 }
-                // SAFETY: (u32 from, u32 to, f32 blend, bool), both weathers checked above.
-                unsafe {
-                    self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to.hash()), f32_arg(t), bool_arg(false)])
-                };
             }
             Act::Hold(k) => {
-                self.released = None;
+                (self.released, self.held_under_mix) = (None, None);
+                self.end_mix();
+                let went = self.end_fade(k.hash);
                 // The game's own command first: under the weather lock it resets the forced
                 // transition and holds the type now (Weather_SetNowPersist, flags 0). The engine
                 // call is the fallback.
                 let by_command = self.index.contains_key(&k) && self.n.has(id::SET_WEATHER_TYPE);
                 if by_command {
-                    self.hold_hash(k.hash());
+                    self.hold_hash(k.hash);
                 }
                 if !by_command && self.hold_by_engine {
                     if let Some(&i) = self.index.get(&k) {
+                        self.names.give(k.hash, k.hash);
                         self.eng.hold(i);
                     }
                 }
-                log!("weather: now {} (held)", k.name());
+                match went {
+                    Some(went) => log!("weather: now {} (held); the fade: {went}", k.name()),
+                    None => log!("weather: now {} (held)", k.name()),
+                }
             }
             Act::Release => {
                 self.release();
                 log!("weather: handed back to the game");
-            }
-            Act::Fair { release } => {
-                if release {
-                    self.release();
-                }
-                self.ensure_fair_season();
             }
         }
     }
@@ -791,11 +1267,11 @@ impl Runtime {
             return;
         }
         self.last_spell = Some((s.kind, s.start_min));
-        let first = match w.current {
-            Some(k) if s.kind != SpellKind::Fair => format!(", starting with {} for {}", k.name(), self.real(w.current_end_min - l.clock_min)),
-            _ => String::new(),
+        let first = match w.name(l.clock_min) {
+            Some(name) => format!(", starting with {name} for {}", self.real(w.current_end_min - l.clock_min)),
+            None => String::new(),
         };
-        let partway = if s.start_min < l.clock_min - 1 { format!(" ({} of it already gone: coming in partway)", self.real(l.clock_min - s.start_min)) } else { String::new() };
+        let partway = if l.clock_min - s.start_min >= brain::WEATHER_MINUTES_PER_REAL_MINUTE as i64 { format!(" ({} of it already gone: coming in partway)", self.real(l.clock_min - s.start_min)) } else { String::new() };
         log!("spell: {} for {}{partway}{first}", s.kind.name(), self.real(s.end_min - s.start_min));
     }
 
@@ -854,8 +1330,8 @@ impl Runtime {
             "status: rain at the camera {} (rain fix: {} types), game weather {} -> {} ({:.0}%), hour {}, season {} ({season:#010x}/{cycle:#010x}), held index {:?} ({:?}), mission {}, quiet {}, mod {:?}, spell {} ({} left), weather {} ({} left), holding {:?}, {} changes, {} spells, {} ticks, {} faults",
             self.eng.rain_now().map_or("-".to_string(), |r| format!("{r:.2}")),
             self.rain.active(),
-            brain::hash_name(l.from),
-            brain::hash_name(l.to),
+            self.game_name(l.from),
+            self.game_name(l.to),
             l.blend * 100.0,
             l.hour,
             brain::season_name(season, cycle),
@@ -866,9 +1342,9 @@ impl Runtime {
             w.map(|w| w.idle),
             w.and_then(|w| w.spell).map_or("-", |s| s.kind.name()),
             w.and_then(|w| w.spell_left(l)).map_or("-".into(), |m| self.real(m)),
-            w.and_then(|w| w.current).map_or("-", |k| k.name()),
+            w.and_then(|w| w.name(l.clock_min)).unwrap_or("-".into()),
             w.and_then(|w| w.weather_left(l)).map_or("-".into(), |m| self.real(m)),
-            w.and_then(|w| w.held).map(|k| k.name()),
+            w.and_then(|w| w.held).map(Weather::name),
             w.map_or(0, |w| w.changes),
             w.map_or(0, |w| w.spells),
             self.ticks,
@@ -885,33 +1361,61 @@ impl Runtime {
             self.released = None;
         }
         let holder = self.holder();
-        let ours = self.weather.as_ref().is_some_and(|w| w.holding());
+        // Something else has just taken the weather: a mission, maybe, that began since the last check.
+        let broken = std::mem::take(&mut self.fade_broken);
+        if broken || holder == Holder::Other && !self.other_held {
+            self.last_mission_check = 0;
+            self.check_mission(now);
+        }
+        self.other_held = holder == Holder::Other;
+        // SAFETY: no arguments.
+        let loading = unsafe { self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) }.unwrap_or(false);
+        self.loaded |= loading;
+        let holding = self.weather.as_ref().is_some_and(|w| w.holding());
+        self.lost_in_load = holding && holder == Holder::Nobody && (self.loaded || self.lost_in_load);
+        let ours = broken || holding && !self.lost_in_load;
         let was_busy = self.mission_busy;
-        self.mission_busy = self.mission_weather.update(self.in_mission, holder, ours);
+        self.mission_busy = self.mission_weather.update(self.mission, (holder, self.eng.persisting().unwrap_or(-1)), ours, now);
         if self.mission_busy && !was_busy {
-            log!("the mission set its own weather: it plays until the mission is over");
+            log!(
+                "{}",
+                match self.mission {
+                    Mission::Yes => "the mission set its own weather: it plays until the mission is over",
+                    _ => "something else set the weather, maybe a mission: it plays until nothing has held it for a minute",
+                }
+            );
         }
         self.rain_fix(now);
-        let quiet = self.quiet();
+        let quiet = loading || self.quiet();
         let (from, to, blend) = self.weather_state();
-        let (game_min, hour) = self.game_clock();
+        let (game_min, moved) = self.watch_clock(now, quiet);
         if let Some(last) = self.last_clock_min {
             if game_min < last - brain::CLOCK_BACK_MIN && self.weather.is_some() {
                 log!("the game's clock went back {} (a save or checkpoint loaded?): the weather carries on", hours(last - game_min));
             }
         }
         self.last_clock_min = Some(game_min);
-        let clock_min = self.weather_clock(now, self.data_ready && !quiet);
-        let look = Look { now_ms: now, clock_min, busy: self.mission_busy, quiet, from, to, blend, holder, hour };
+        let counting = self.data_ready && !quiet;
+        let played = self.played(now, counting);
+        self.run_the_clocks(game_min, played, counting && !self.skips.moving());
+        let clock_min = self.clock.min();
+        let hour = hour_of(game_min) as u32;
+        let mut look = Look { now_ms: now, clock_min, busy: self.mission_busy, quiet, from, to, blend, holder, hour };
+        let skipped = moved.is_some_and(|moved| self.clock_moved(moved, &mut look, game_min));
+        self.last_look = Some((look, game_min));
+        self.keep_schedule(moved.is_some(), skipped);
+        if moved.is_some() {
+            return; // what was read before may no longer hold
+        }
 
         if !self.first_tick_logged {
             self.first_tick_logged = true;
-            log!("first tick: weather {} -> {} ({:.0}%), hour {hour}", brain::hash_name(from), brain::hash_name(to), blend * 100.0);
+            log!("first tick: weather {} -> {} ({:.0}%), hour {hour}", self.game_name(from), self.game_name(to), blend * 100.0);
         }
         if self.cfg.dev {
             self.keys(&look);
             if (from, to) != self.last_weather_logged && blend.is_finite() {
-                dlog!("game weather: {} -> {} ({:.0}%)", brain::hash_name(from), brain::hash_name(to), blend * 100.0);
+                dlog!("game weather: {} -> {} ({:.0}%)", self.game_name(from), self.game_name(to), blend * 100.0);
                 self.last_weather_logged = (from, to);
             }
             if now.wrapping_sub(self.last_status) >= 30_000 {
@@ -928,6 +1432,9 @@ impl Runtime {
                 }
             }
         }
+        if quiet {
+            self.keep_fade((from, to, blend));
+        }
         if self.tour.is_some() && self.weather.is_some() {
             if self.tour_tick(&look) {
                 return;
@@ -941,23 +1448,36 @@ impl Runtime {
         if other && !self.other_hold_logged {
             log!(
                 "weather: something else holds {} outside a mission (a menu, or a mission the mod can't see?): blending ours back",
-                brain::hash_name(look.shown())
+                brain::hash_name(self.names.theirs(look.shown()))
             );
         }
         self.other_hold_logged = other || (self.other_hold_logged && look.holder == Holder::Other);
+        w.others_change = self.eng.timed_change();
+        let loaded = if quiet { self.loaded } else { std::mem::take(&mut self.loaded) };
         let act = w.tick(&look);
+        let up = match (w.blend, w.mixing) {
+            (Some(_), _) => None,
+            (None, Some(m)) => Some((m.main, Some(m.with))),
+            (None, None) => w.held.map(|w| (w, None)),
+        };
+        let name = |h: u32| brain::hash_name(self.names.theirs(h));
+        let shows = || format!("it is on {} -> {} ({:.0}%)", name(from), name(to), blend * 100.0);
         if w.blends_broken != self.blends_broken_logged {
             self.blends_broken_logged = w.blends_broken;
-            log!(
-                "weather: something else changed the weather while ours blended in (a menu or a script?): {}",
-                match act {
-                    Act::Hold(_) => "held at once (a load)",
-                    _ => "blending to ours again from there",
-                }
-            );
+            self.fade_broken = !loaded;
+            log!("weather: something else changed the weather while ours blended in (a mission, a menu, a script or a load?): {}", shows());
+        }
+        if w.mixes_broken != self.mixes_broken_logged {
+            self.mixes_broken_logged = w.mixes_broken;
+            self.fade_broken = !loaded;
+            log!("weather: something else changed the weather while a mix of ours was up (a mission, a menu, a script or a load?): {}", shows());
+        }
+        if w.mixes_given_up && !self.mixes_given_up_logged {
+            self.mixes_given_up_logged = true;
+            log!("weather: the game doesn't keep the sky between two weathers as given (or something keeps breaking mixes off): only single weathers, and no slow fades, until the game is restarted. mixes = 0 and fades = even turn them off for good");
         }
         let idle = w.idle;
-        let fair = w.spell.is_some_and(|s| s.kind == SpellKind::Fair);
+        self.note_rain(up.filter(|_| !look.busy), quiet);
         if self.last_idle != Some(idle) {
             log!(
                 "mod: {}",
@@ -974,17 +1494,30 @@ impl Runtime {
         let changed = match act {
             Act::Nothing => false,
             Act::Step { t, .. } => t == 0.0,
+            Act::Mix { began, .. } => began,
             _ => true,
         };
+        // (A dark screen may hide a clock that is not the save's yet.)
+        if !quiet && (changed || self.last_plan != Some(clock_min)) {
+            self.plan(&look, game_min);
+        }
         self.apply(act);
+        if self.weather.as_ref().is_some_and(|w| w.blend.is_none() && w.mixing.is_none()) {
+            self.drop_fade();
+        }
         self.log_spell(&look);
         if changed || now.wrapping_sub(self.last_state_save) >= STATE_SAVE_MS {
             self.save_state(now);
         }
-        // In a fair spell, keep the game on its fair season (a mission may have changed it).
-        if fair && idle == brain::Idle::Running && !quiet && now.wrapping_sub(self.last_fair_check) >= FAIR_SEASON_CHECK_MS {
-            self.last_fair_check = now;
-            self.ensure_fair_season();
+        // Just after a mission, before the mod takes the weather again: the season of the chapter (the
+        // mission may have changed it, or the story moved on). Only while nothing holds the weather.
+        if idle == brain::Idle::Settling
+            && !quiet
+            && holder == Holder::Nobody
+            && now.wrapping_sub(self.last_season_check) >= SEASON_CHECK_MS
+        {
+            self.last_season_check = now;
+            self.ensure_story_season();
         }
         if self.n.faults >= 20 {
             crate::hook::stop("20 faults in game commands");
@@ -994,6 +1527,22 @@ impl Runtime {
 
 pub fn install(rt: Runtime) {
     *RT.lock().unwrap_or_else(|e| e.into_inner()) = Some(rt);
+}
+
+/// How long a forecast waits for a tick to finish, in tries a millisecond apart. A tick takes less;
+/// the wait has an end, so a script never hangs on the mod.
+const FORECAST_TRIES: u32 = 20;
+
+/// The mod's answer to the phone's Weather app (on the thread of the script that asks), if it has
+/// one: a weather and its temperature.
+pub fn forecast(q: &Question) -> Option<(u32, f32)> {
+    for _ in 0..FORECAST_TRIES {
+        if let Ok(mut g) = RT.try_lock() {
+            return g.as_mut()?.forecast(q);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    None
 }
 
 /// One tick (from the hook, on a game script thread).
