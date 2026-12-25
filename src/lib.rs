@@ -12,6 +12,7 @@ pub mod clock;
 pub mod config;
 #[cfg(windows)]
 pub mod dll;
+pub mod fade;
 pub mod game;
 pub mod hook;
 pub mod log;

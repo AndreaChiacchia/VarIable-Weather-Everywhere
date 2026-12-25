@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use crate::brain::{self, Act, Coming, Holder, Kind, Look, MissionFlag, MissionWeather, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
 use crate::config::Config;
+use crate::fade::{Fade, Sky};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
@@ -33,9 +34,6 @@ const STATE_SAVE_MS: u64 = 15_000;
 const PLAN_MORE_HOURS: f32 = 1.0;
 /// How often the schedule is written again when nothing in it is new (its times are).
 const SCHEDULE_MS: u64 = 15_000;
-/// The game's own transition runs this much longer than the mod's blend, so the hold lands while
-/// it is still (just) running: the weather never falls back to the old one in between.
-const TRANSITION_STRETCH: f32 = 1.03;
 /// Development tour: the rain and storm types, each blended to and held for a while, with the rain
 /// that reaches the camera measured.
 const TOUR: &[&str] = &[
@@ -49,8 +47,9 @@ const TOUR_HOLD_MS: u64 = 45_000;
 /// The development tour's progress.
 struct Tour {
     step: usize,
-    /// When this type's blend started (game timer ms).
+    /// When this type's blend started (game timer ms), and the weather it started from.
     started: u64,
+    from: u32,
     held: bool,
     samples: Vec<f32>,
     results: Vec<(String, f32, f32)>,
@@ -94,6 +93,8 @@ pub struct Runtime {
     last_weather_logged: (u32, u32),
     bad_from_logged: bool,
     checked_from: Option<(u32, bool)>,
+    /// The change the mod is stepping.
+    fade: Option<Fade>,
     tour: Option<Tour>,
     next_flash: u64,
     last_rain_logged: f32,
@@ -196,6 +197,7 @@ impl Runtime {
             last_weather_logged: (0, 0),
             bad_from_logged: false,
             checked_from: None,
+            fade: None,
             tour: None,
             next_flash: 0,
             last_rain_logged: -1.0,
@@ -523,7 +525,7 @@ impl Runtime {
             self.weather = Some(engine);
             log!("weather spells: running");
             if self.cfg.dev && self.cfg.dev_tour && self.eng.rain.is_some() {
-                self.tour = Some(Tour { step: 0, started: 0, held: false, samples: Vec::new(), results: Vec::new() });
+                self.tour = Some(Tour { step: 0, started: 0, from: 0, held: false, samples: Vec::new(), results: Vec::new() });
                 log!(
                     "TOUR: {} rain and storm types, each blended to and held {} s while the rain at the camera is measured (about {} minutes). Stay outside in free roam. The spells start after it.",
                     TOUR.len(),
@@ -849,18 +851,77 @@ impl Runtime {
         if !by_command && self.clear_by_engine {
             self.eng.clear();
         }
+        // The command does nothing while no weather is held (the first change after a mission).
+        let stepped = self.fade.take().is_some();
+        if stepped && self.released.is_none() {
+            self.hand_back();
+        }
     }
 
-    /// Starts the game's own transition to weather `hash` over `secs` (a hash the game has).
-    fn transition(&mut self, hash: u32, secs: f32) {
-        // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool):
-        // with blend and seconds, the game's forced transition to the type.
+    /// Hands the weather back to the game's cycle from the one shown now, held or not. It also ends
+    /// a change the mod was stepping.
+    fn hand_back(&mut self) {
+        let (from, to, blend) = self.weather_state();
+        let shown = if blend < 0.5 { from } else { to };
+        // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool): now
+        // and not held is the game's hand-back to its cycle.
         unsafe {
             self.n.call(
                 id::SET_WEATHER_TYPE,
-                &[u32_arg(hash), bool_arg(false), bool_arg(false), bool_arg(true), f32_arg(secs.max(0.5)), bool_arg(false), bool_arg(false)],
+                &[u32_arg(shown), bool_arg(true), bool_arg(false), bool_arg(false), f32_arg(0.0), bool_arg(false), bool_arg(false)],
             )
         };
+    }
+
+    /// Sets the game's weather: from, to (weathers the game has), how far.
+    fn set_sky(&mut self, (from, to, blend): Sky) {
+        // The game goes on from there by itself, over a minute, unless the next step comes before.
+        // SAFETY: (u32 from, u32 to, f32 blend, bool: stop the weather there).
+        unsafe { self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to), f32_arg(blend), bool_arg(false)]) };
+    }
+
+    /// Steps the change to `to`, `t` of the way. `true`: it began just now.
+    fn step_fade(&mut self, from: u32, to: u32, t: f32, len_ms: u64) -> bool {
+        let sky = self.weather_state();
+        let goes_on = self.fade.take().filter(|f| f.goes_on(from, to, len_ms, t));
+        let began = goes_on.is_none();
+        let mut fade = goes_on.unwrap_or_else(|| Fade::new(from, to, len_ms, sky));
+        self.set_sky(fade.step(t, sky));
+        self.fade = Some(fade);
+        began
+    }
+
+    /// Ends the change being stepped, the sky wholly on weather `hash`, which is to be held next. How
+    /// it went, or `None` if there was no change to it.
+    fn end_fade(&mut self, hash: u32) -> Option<String> {
+        let mut fade = self.fade.take().filter(|f| f.to == hash)?;
+        let went = fade.summary(self.weather_state());
+        self.set_sky((hash, hash, 0.0));
+        Some(went)
+    }
+
+    /// Behind a dark screen the change waits where it is. Left alone, the game would finish it and
+    /// go its own way.
+    fn keep_fade(&mut self, sky: Sky) {
+        if let Some(there) = self.fade.as_mut().and_then(|f| f.wait(sky)) {
+            self.set_sky(there);
+        }
+    }
+
+    /// The engine gave up the change being stepped and holds nothing instead (a mission has the
+    /// weather, the mod was switched off). If the game is still on it, it ends here: the game would
+    /// finish it first, over a mission's weather too.
+    fn drop_fade(&mut self) {
+        let Some(fade) = self.fade.take() else { return };
+        if fade.still_there(self.weather_state()).is_none() {
+            return;
+        }
+        let holds = self.eng.persisting().and_then(|p| self.eng.weather_types().get(usize::try_from(p).ok()?).copied());
+        match holds {
+            Some(hash) => self.hold_hash(hash),
+            None => self.hand_back(),
+        }
+        log!("weather: the change under way was dropped");
     }
 
     /// Holds weather `hash` now (a hash the game has).
@@ -904,14 +965,18 @@ impl Runtime {
                 tour.started = l.now_ms.max(1);
                 tour.held = false;
                 tour.samples.clear();
-                self.transition(hash, TOUR_BLEND_MS as f32 / 1000.0 * TRANSITION_STRETCH);
+                tour.from = l.shown();
                 log!("TOUR {}/{}: blending to {name}", tour.step + 1, TOUR.len());
                 break;
             }
             let age = l.now_ms.saturating_sub(tour.started);
             if !tour.held && age >= TOUR_BLEND_MS {
+                self.end_fade(hash);
                 self.hold_hash(hash);
                 tour.held = true;
+            }
+            if !tour.held {
+                self.step_fade(tour.from, hash, age as f32 / TOUR_BLEND_MS as f32, TOUR_BLEND_MS);
             }
             if tour.held {
                 tour.samples.push(rain);
@@ -1020,26 +1085,14 @@ impl Runtime {
                     }
                     return;
                 }
-                if self.n.has(id::SET_WEATHER_TYPE) {
-                    // The game runs the transition itself (its forced transition, which runs even
-                    // while a weather is held); the hold lands just before it ends.
-                    if t == 0.0 {
-                        let secs = len_ms as f32 / 1000.0 * TRANSITION_STRETCH;
-                        self.transition(to.hash, secs);
-                        log!("weather: {} -> {} (the game blends over {:.0} s)", brain::hash_name(from), to.name(), secs);
-                    }
-                    return;
+                if self.step_fade(from, to.hash, t, len_ms) {
+                    let first = if self.fade.as_ref().is_some_and(Fade::finishes_another) { ", first to the end of the change under way" } else { "" };
+                    log!("weather: {} -> {} (fading over {:.0} s{first})", brain::hash_name(from), to.name(), len_ms as f32 / 1000.0);
                 }
-                if t == 0.0 {
-                    log!("weather: {} -> {} (blending)", brain::hash_name(from), to.name());
-                }
-                // SAFETY: (u32 from, u32 to, f32 blend, bool), both weathers checked above.
-                unsafe {
-                    self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to.hash), f32_arg(t), bool_arg(false)])
-                };
             }
             Act::Hold(k) => {
                 self.released = None;
+                let went = self.end_fade(k.hash);
                 // The game's own command first: under the weather lock it resets the forced
                 // transition and holds the type now (Weather_SetNowPersist, flags 0). The engine
                 // call is the fallback.
@@ -1052,7 +1105,10 @@ impl Runtime {
                         self.eng.hold(i);
                     }
                 }
-                log!("weather: now {} (held)", k.name());
+                match went {
+                    Some(went) => log!("weather: now {} (held); the fade: {went}", k.name()),
+                    None => log!("weather: now {} (held)", k.name()),
+                }
             }
             Act::Release => {
                 self.release();
@@ -1215,6 +1271,9 @@ impl Runtime {
                 }
             }
         }
+        if quiet {
+            self.keep_fade((from, to, blend));
+        }
         if self.tour.is_some() && self.weather.is_some() {
             if self.tour_tick(&look) {
                 return;
@@ -1235,13 +1294,7 @@ impl Runtime {
         let act = w.tick(&look);
         if w.blends_broken != self.blends_broken_logged {
             self.blends_broken_logged = w.blends_broken;
-            log!(
-                "weather: something else changed the weather while ours blended in (a menu or a script?): {}",
-                match act {
-                    Act::Hold(_) => "held at once (a load)",
-                    _ => "blending to ours again from there",
-                }
-            );
+            log!("weather: something else changed the weather while ours blended in (a mission, a menu or a script?)");
         }
         let idle = w.idle;
         if self.last_idle != Some(idle) {
@@ -1267,6 +1320,9 @@ impl Runtime {
             self.plan(&look, game_min);
         }
         self.apply(act);
+        if self.weather.as_ref().is_some_and(|w| w.blend.is_none()) {
+            self.drop_fade();
+        }
         self.log_spell(&look);
         if changed || now.wrapping_sub(self.last_state_save) >= STATE_SAVE_MS {
             self.save_state(now);
