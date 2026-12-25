@@ -60,8 +60,8 @@ impl Default for Config {
             fair_share: 25,
             light_share: 20,
             sunny_breaks: SunnyBreaks::Normal,
-            spell_minutes_min: 10,
-            spell_minutes_max: 90,
+            spell_minutes_min: 20,
+            spell_minutes_max: 180,
             long_spells: LongSpells::Rare,
             variance: Variance::High,
             fades: Fades::Varied,
@@ -102,7 +102,7 @@ pub const DEFAULT_INI: &str = "\
 ; Each next weather is drawn, so no two spells are the same; similar weathers are likelier.
 ; About one weather in three is a mix of two, such as clouds and overcast, whose shares wander while
 ; it lasts.
-; A spell lasts from spell_minutes_min to spell_minutes_max (about 35 minutes on average).
+; A spell lasts from spell_minutes_min to spell_minutes_max (about 75 minutes on average).
 ; The time of day shapes the weather: mist and fog gather before dawn and fog is gone by
 ; mid-morning, heat haze hangs over midday, thunderstorms build in the afternoon and fade
 ; overnight, and a storm never breaks straight out of a light sky (clouds or rain come first).
@@ -124,13 +124,14 @@ enabled = 1
 fair_share = 25
 light_share = 20
 
-; Sunny and clear skies in changeable spells, a few minutes at a time: off, few, normal or many.
+; Sunny and clear skies in changeable spells, 8 to 16 minutes at a time: off, few, normal or many.
 ; Storm systems never have any.
 sunny_breaks = normal
 
-; How long a spell lasts, in real minutes of play.
-spell_minutes_min = 10
-spell_minutes_max = 90
+; How long a spell lasts, in real minutes of play. (10 and 90, which this file had up to 1.0.0, when
+; weathers were half as long, count as 20 and 180.)
+spell_minutes_min = 20
+spell_minutes_max = 180
 
 ; Long spells, on top of those: rainy (drizzle, showers and rain, with short breaks), grey (overcast,
 ; clouds and mist) or sunny (open skies and a few clouds), for half a day of the game's to a day, now
@@ -141,17 +142,17 @@ spell_minutes_max = 90
 long_spells = rare
 
 ; How restless the weather is:
-;   low     = each weather lasts 6 to 16 minutes, storm systems rare
-;   medium  = 5 to 14 minutes, a storm system now and then
-;   high    = 4 to 12 minutes, storm systems often
-;   extreme = 3 to 8 minutes, storm systems half the time
-; Now and then one weather lasts longer (up to about 45 minutes), storms most of all. In a fair
-; spell the sun stays longer (with high, 12 to 30 minutes) and the clouds pass sooner.
+;   low     = each weather lasts 12 to 32 minutes, storm systems rare
+;   medium  = 10 to 28 minutes, a storm system now and then
+;   high    = 8 to 24 minutes, storm systems often
+;   extreme = 6 to 16 minutes, storm systems half the time
+; Now and then one weather lasts longer (up to about an hour and a half), storms most of all. In a
+; fair spell the sun stays longer (with high, 24 to 60 minutes) and the clouds pass sooner.
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
-;   varied = each its own: about three quarters take 1 to 3 minutes (75 seconds at the quickest), and
-;            one in eight or nine is a slow one of 5 to 12 minutes (at most about two thirds of the
+;   varied = each its own: about three quarters take 2.5 to 6 minutes, and
+;            one in eight or nine is a slow one of 10 to 24 minutes (at most about two thirds of the
 ;            time the new weather lasts)
 ;   even   = always 45 to 90 seconds
 fades = varied
@@ -296,6 +297,9 @@ fn weather_or_mix(v: &str) -> Option<(Weather, Option<Partner>)> {
     (weather != other).then_some((weather, Some(Partner { weather: other, percent: percent as u8, swing: 0, seed: 0 })))
 }
 
+/// How long spells were, least and most, in the settings file up to 1.0.0.
+const OLD_SPELL_MINUTES: (u64, u64) = (10, 90);
+
 /// Reads the settings; each line it could not use is reported in `problems`.
 pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
     let mut c = Config::default();
@@ -361,6 +365,12 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
         if !ok {
             problems.push(format!("line {}: \"{v}\" is not a value {k} takes; kept the default", n + 1));
         }
+    }
+    // A settings file from before 1.1, with the lengths it came with: weathers last twice as long now, and a
+    // spell of the old length would have room for two of them only.
+    if (c.spell_minutes_min, c.spell_minutes_max) == OLD_SPELL_MINUTES {
+        let new = Config::default();
+        (c.spell_minutes_min, c.spell_minutes_max) = (new.spell_minutes_min, new.spell_minutes_max);
     }
     if c.spell_minutes_max < c.spell_minutes_min {
         problems.push(format!(
@@ -470,6 +480,11 @@ mod tests {
         let c = parse("spell_minutes_min = 10\nspell_minutes_max = 5\n", &mut p);
         assert_eq!((c.spell_minutes_min, c.spell_minutes_max), (10, 10));
         assert_eq!(p.len(), 1);
+        // The lengths every settings file came with up to 1.0.0 are the new ones; any others are kept.
+        let old = "spell_minutes_min = 10\nspell_minutes_max = 90\n";
+        let spells = |text: &str| Some(parse(text, &mut Vec::new())).map(|c| (c.spell_minutes_min, c.spell_minutes_max));
+        assert_eq!([spells(old), spells("")], [Some((20, 180)); 2]);
+        assert_eq!([spells(&old.replace("90", "91")), spells(&old.replace("10", "15"))], [Some((10, 91)), Some((15, 90))]);
         // The old setting, in in-game hours.
         let mut p = Vec::new();
         let c = parse("spell_hours_min = 4\nspell_hours_max = 48\n", &mut p);

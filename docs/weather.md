@@ -16,18 +16,19 @@ inner workings in [how-it-works.md](how-it-works.md).
 All of it is the mod's: the game's own weather for the chapter doesn't play in free roam, so a fair
 spell is the same in every chapter. Missions keep their own weather.
 
-**Lengths.** A spell lasts 10 to 90 minutes of play, about 35 on average. Within it a weather usually
-lasts 4 to 12 minutes (`variance = high`), now and then up to about 45, storms most of all. A sunny
-break in a changeable spell lasts 4 to 8. In a fair spell the open sky lasts 12 to 30 minutes at a
-time, and what passes through it 4 to 8.
+**Lengths.** A spell lasts 20 to 180 minutes of play, about 75 on average. Within it a weather usually
+lasts 8 to 24 minutes (`variance = high`), now and then up to about an hour and a half, storms most of
+all. A sunny break in a changeable spell lasts 8 to 16. In a fair spell the open sky lasts 24 to 60
+minutes at a time, and what passes through it 8 to 16. The sky is changing for about a quarter of the
+time, and settled for the rest.
 
 **What follows what.** A fair or light spell is always followed by a changeable one or a storm system
 (unless their shares come to more than half). One stretch of steady rain and storms never outlasts
-about an hour and a half.
+about three hours of play.
 
 **Long spells.** About once in 10 in-game days a long spell comes: rainy (almost half of them), grey
 or sunny. It lasts half an in-game day to a day, one in seven up to two, so it can rain for a day or
-two on end. An in-game day is two to three hours of play. The weather still changes every few minutes,
+two on end. An in-game day is two to three hours of play. The weather still changes now and then,
 but only among that spell's few (one in a mix may be from outside them, mostly a close one), and a
 long rain eases to showers and drizzle in between. There is no thunder and no storm in one, there are
 never two in a row, and a rainy one doesn't come next to a storm system.
@@ -47,12 +48,11 @@ never two in a row, and a rainy one doesn't come next to a storm system.
   never drop straight away: clouds thicken, or rain starts first. Loading partway into a storm can
   still land on any weather.
 * **No two fades alike.** Every change takes its own time, whatever the two weathers are: about three
-  quarters take 1 to 3 minutes, 75 seconds at the quickest, and one in eight or nine is a slow one of
-  5 to
-  12. A fade takes half of the time the new weather lasts at most, a slow one two thirds. Only for a
-      weather that is over within two minutes it is quicker, down to half a minute. `fades = even`
-      always takes 45 to 90 seconds. The mod moves the sky along a little every frame, so that all of
-      it fades and nothing jumps at the end. Only loading in and dark screens are instant.
+  quarters take 2.5 to 6 minutes, and one in eight or nine is a slow one of 10 to 24. A fade takes half
+  of the time the new weather lasts at most, a slow one two thirds. Only for a weather that is over
+  within four minutes it is quicker, down to one minute. `fades = even` always takes 45 to 90 seconds.
+  The mod moves the sky along a little every frame, so that all of it fades and nothing jumps at the
+  end. Only loading in and dark screens are instant.
 * **Mixes of two.** About one weather in three is two at once: clouds 60% and overcast 40%, say. Who
   goes with whom is a matter of odds, with nothing ruled out for being odd: mostly a close one, one in
   five or so a step further off, a few further still, and once in a long while sun with a storm. The
