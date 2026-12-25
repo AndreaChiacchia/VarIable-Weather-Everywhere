@@ -48,10 +48,10 @@ impl Question {
     }
 }
 
-/// The game's own figure for how long an in-game minute lasts (real ms), until it is asked.
+/// How long an in-game minute lasts on the whole, without another mod (real ms).
 const GAME_MINUTE_MS: u32 = 5_000;
-/// How long they last by hour of the day where that wasn't timed yet, with that figure: as timed in the
-/// game over some days. The evening goes slowly and the night quickly.
+/// How long they last by hour of the day then, where that wasn't timed yet: as timed in the game over some
+/// days. The evening goes slowly and the night quickly.
 const TYPICAL_MS: [u32; 24] = [
     2_500, 2_800, 2_700, 3_000, 3_300, 3_600, 3_900, 4_200, 4_700, 4_700, 5_500, 5_200, 4_300, 4_200, 3_800, 4_700, 6_200, 7_000, 7_100,
     7_100, 6_800, 5_500, 2_800, 2_000,
@@ -73,18 +73,17 @@ const ANOTHERS_MS: u64 = 60_000;
 
 /// How long an in-game minute lasts at each hour of the day. The weather goes by the game's clock, and
 /// this says how much play an in-game hour holds, so that a weather is drawn to last minutes of play.
-/// `GET_MILLISECONDS_PER_GAME_MINUTE` tells a base speed only: the clock was timed at other speeds in
-/// the game, from 1.2 to 7.4 seconds a minute. It goes mostly by the hour, but the same hour can be
-/// half or twice as fast the next day. So it is timed as it goes.
+/// `GET_MILLISECONDS_PER_GAME_MINUTE` is no help: it told 2.5 seconds while the clock was timed in the
+/// game at 4.2 and 5.9, and at other times at anything from 1.2 to 8.1. It goes mostly by the hour, but
+/// the same hour can be half or twice as fast the next day. So it is timed as it goes.
 ///
 /// Nothing that is planned counts on it ([`crate::clock::Hours`]), only how much play that is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pace {
     /// What an in-game minute lasts at each hour of the day (real ms), 0 where not timed yet.
     hours: [u32; 24],
-    /// The game's own figure, and whether it has told it.
+    /// What it lasts on the whole: [`GAME_MINUTE_MS`], or as another mod has it.
     base: u32,
-    told: bool,
     /// How long they last just now, if that was timed.
     now: Option<u32>,
     /// The in-game minute of the last look, and when it began (play time in ms), if seen.
@@ -107,18 +106,17 @@ fn is_anothers(ms: u64, usual: u64) -> bool {
 
 impl Default for Pace {
     fn default() -> Pace {
-        Pace { told: false, ..Pace::known(GAME_MINUTE_MS, [0; 24]) }
+        Pace::timed([0; 24])
     }
 }
 
 impl Pace {
-    /// One timed before (0 for an hour not timed), and the game's own figure.
+    /// One timed before (0 for an hour not timed), and what a minute lasts on the whole.
     pub fn known(base: u32, hours: [u32; 24]) -> Pace {
         let sane = |ms: u32| ms.clamp(LEAST_MINUTE_MS, MOST_MINUTE_MS);
         Pace {
             hours: hours.map(|ms| if ms == 0 { 0 } else { sane(ms) }),
             base: sane(base),
-            told: true,
             now: None,
             last: None,
             began: None,
@@ -128,26 +126,14 @@ impl Pace {
         }
     }
 
-    /// One with these hours timed, for which the game is still to tell its own figure.
+    /// The game's own, with these hours timed.
     pub fn timed(hours: [u32; 24]) -> Pace {
-        Pace { told: false, ..Pace::known(GAME_MINUTE_MS, hours) }
+        Pace::known(GAME_MINUTE_MS, hours)
     }
 
     /// What [`Pace::known`] takes.
     pub fn figures(&self) -> (u32, [u32; 24]) {
         (self.base, self.hours)
-    }
-
-    /// Whether the game's own figure is still wanted.
-    pub fn wants_base(&self) -> bool {
-        !self.told
-    }
-
-    /// The game's own figure.
-    pub fn set_base(&mut self, base: u32) {
-        if !self.told && (LEAST_MINUTE_MS..=MOST_MINUTE_MS).contains(&base) {
-            (self.base, self.told) = (base, true);
-        }
     }
 
     /// One look at the game's clock (`game_min`, in in-game minutes) at `play_ms` of play, with play
@@ -344,11 +330,10 @@ mod tests {
 
     #[test]
     fn an_hour_not_timed_yet_is_as_it_mostly_is() {
-        let mut p = Pace::default();
-        assert_eq!(p.by_hour(), TYPICAL_MS);
-        assert!(p.wants_base());
-        p.set_base(10_000);
-        assert!(!p.wants_base() && (0..24).all(|h| p.minute_ms(h) == TYPICAL_MS[h] as u64 * 2));
+        assert_eq!(Pace::default().by_hour(), TYPICAL_MS);
+        // Another mod's clock, half as fast.
+        let p = Pace::known(10_000, [0; 24]);
+        assert!((0..24).all(|h| p.minute_ms(h) == TYPICAL_MS[h] as u64 * 2));
         // Timed ones are what they are.
         let p = Pace::known(10_000, std::array::from_fn(|h| if h == 3 { 4_321 } else { 0 }));
         assert_eq!((p.minute_ms(3), p.minute_ms(18)), (4_321, 14_200));
@@ -454,8 +439,5 @@ mod tests {
         let p = Pace::known(1, [0, u32::MAX, 3].repeat(8).try_into().unwrap());
         assert_eq!((p.minute_ms(1), p.minute_ms(2)), (MOST_MINUTE_MS as u64, LEAST_MINUTE_MS as u64));
         assert_eq!(p.minute_ms(0), LEAST_MINUTE_MS as u64);
-        let mut p = Pace::default();
-        p.set_base(0);
-        assert!(p.wants_base());
     }
 }

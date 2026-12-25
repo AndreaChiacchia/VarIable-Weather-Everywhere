@@ -95,8 +95,8 @@ pub fn to_text(s: &State) -> String {
          ; Written by the mod; delete this file to start the weather afresh.\n\
          ; The weather's own clock, and the game's then (in-game minutes).\n\
          clock = {}\n{time}spell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
-         ; How long an in-game minute lasts (ms): by the game's own figure, then as timed by hour of day.\n\
-         game_minute = {base} {}\n\
+         ; How long an in-game minute lasts (ms): on the whole, then as timed by hour of day (0 where not).\n\
+         minute_lasts = {base} {}\n\
          ; The settings last played with, and the weather planned after that (other settings leave it as it is).\n\
          settings = {}\n{}",
         s.weather_ms,
@@ -107,8 +107,8 @@ pub fn to_text(s: &State) -> String {
     )
 }
 
-/// The speed of the game's clock in a state file: elsewhere, and by the hour (0 where not timed). One
-/// that doesn't read is timed afresh.
+/// The speed of the game's clock in a state file: on the whole, and by the hour (0 where not timed).
+/// One that doesn't read is timed afresh.
 fn speeds(words: &[&str]) -> Option<(u32, [u32; 24])> {
     let ms: Vec<u32> = words.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
     let (&rest, hours) = ms.split_first()?;
@@ -137,7 +137,7 @@ pub fn parse(text: &str) -> Option<State> {
     let mut stormy = None;
     let mut rng = None;
     let mut time = None;
-    let mut timed = None;
+    let (mut timed, mut timed_before) = (None, None);
     let mut settings = String::new();
     let mut plan: Vec<Planned> = Vec::new();
     let mut plan_reads = true;
@@ -169,7 +169,10 @@ pub fn parse(text: &str) -> Option<State> {
             "stormy_since" => stormy = Some(if v.trim() == "none" { None } else { Some(v.trim().parse::<i64>().ok()?) }),
             "rng" => rng = Some(v.trim().parse::<u64>().ok()?),
             "time" => time = Some(v.trim().parse::<i64>().ok()?),
-            "game_minute" => timed = speeds(&words),
+            "minute_lasts" => timed = speeds(&words),
+            // (Before that line there was this one. Its first figure is what those versions took for hours
+            // not timed: any speed the clock once had, and last what the game told, half of the real one.)
+            "game_minute" => timed_before = speeds(&words),
             "settings" => settings = v.trim().into(),
             // One that doesn't read ends the plan: the rest is planned afresh.
             "next" if plan_reads => {
@@ -185,11 +188,9 @@ pub fn parse(text: &str) -> Option<State> {
     let (current, current_end_min) = weather?;
     let (time, pace) = match (time, timed) {
         (Some(min), Some((base, hours))) => (Time::Even(min), Pace::known(base, hours)),
-        (Some(min), None) => (Time::Even(min), Pace::default()),
-        (None, timed) => {
-            // (What an old one has for the hours not timed isn't the game's figure, but any speed the
-            // clock once had.)
-            let (rest, hours) = timed.unwrap_or((crate::clock::MINUTE_MS as u32, [0; 24]));
+        (Some(min), None) => (Time::Even(min), timed_before.map_or(Pace::default(), |(_, hours)| Pace::timed(hours))),
+        (None, _) => {
+            let (rest, hours) = timed_before.unwrap_or((crate::clock::MINUTE_MS as u32, [0; 24]));
             let pace = Pace::known(rest, hours);
             let (rest, hours) = pace.figures();
             (Time::ByPlay(hours.map(|ms| if ms == 0 { rest } else { ms })), Pace::timed(hours))
@@ -355,6 +356,19 @@ next = long_rainy 1606 6555 Drizzle 2277 126309
             let s = parse(&format!("{old}{more}time = 600\n")).unwrap();
             assert_eq!((s.pace, s.time), (Pace::default(), Time::Even(600)), "{more}");
         }
+    }
+
+    #[test]
+    fn what_the_game_told_for_its_clock_doesnt_count() {
+        // As the build before this wrote it in the game: a base of 2500, and two hours timed at twice that.
+        let old = "clock = 5\nspell = none\nweather = none\nstormy_since = none\nrng = 1\ntime = 600\n\
+                   game_minute = 2500 0 0 0 0 0 0 0 0 0 4150 5853 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+        let s = parse(old).unwrap();
+        let usual = Pace::default().by_hour();
+        assert_eq!(s.pace.by_hour(), std::array::from_fn(|h| [4_150, 5_853].get(h.wrapping_sub(9)).copied().unwrap_or(usual[h])));
+        // And as written now, what another mod made of the clock does.
+        let slow = State { pace: Pace::known(60_000, s.pace.figures().1), ..s };
+        assert_eq!(parse(&to_text(&slow)), Some(slow));
     }
 
     #[test]

@@ -792,12 +792,6 @@ impl Runtime {
     /// The weather clock goes on with the game's (`game_min`), which is timed for it. `counting`:
     /// play time counts now, `played` ms of it since the last tick.
     fn run_the_clocks(&mut self, now: u64, game_min: i64, played: u64, counting: bool, quiet: bool) {
-        if self.pace.wants_base() {
-            // SAFETY: no arguments.
-            if let Some(base) = unsafe { self.n.u32(id::GET_MILLISECONDS_PER_GAME_MINUTE, &[]) } {
-                self.pace.set_base(base);
-            }
-        }
         let anothers = self.pace.watch(game_min, self.play_ms, counting);
         if self.weather.is_none() {
             return;

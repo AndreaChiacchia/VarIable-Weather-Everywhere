@@ -80,7 +80,8 @@ The plan is on the mod's own clock (`src/clock.rs`), which goes with the game's:
 as long on it, five seconds, however long it really takes. So a weather planned for 15:00 comes at 15:00.
 The game's own clock isn't that even. Timed in the game, a minute of it took 1.2 to 8 seconds: about 7 in
 the evening, 2 to 3 at night, 4 to 6 in between, and the same hour half or twice as long on another day.
-(The game tells only a base speed, five seconds.)
+(The game's own figure for it, `GET_MILLISECONDS_PER_GAME_MINUTE`, is no help: it said 2.5 seconds while a
+minute took 4 to 6.)
 
 Weathers and changes should last minutes of play, though. So the mod times the game's clock by the hour of
 day (`src/phone.rs`), starting from what was timed in the game. When a weather is drawn, its minutes of play
