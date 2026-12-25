@@ -68,6 +68,7 @@ fn main() {
         &game::SCRIPT_THREADS_READ,
         &game::SEASON_TABLE_READ,
         &game::RAIN_WRITE,
+        &game::WEATHER_START_TIMED,
     ] {
         let ok = game::verify(&img, s);
         all &= ok;

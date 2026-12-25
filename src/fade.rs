@@ -260,6 +260,10 @@ impl Fade {
     pub fn step(&mut self, t: f32, sky: Sky) -> Sky {
         self.note(sky);
         self.t = t.clamp(0.0, 1.0);
+        if self.t >= 1.0 && self.goal.with.is_none() {
+            // There: on the new weather alone, which the game stays on, and not at the end of a change.
+            return self.record.give((self.goal.main, self.goal.main, 0.0));
+        }
         let (a, b, blend) = self.route.at(self.t);
         self.record.give((a, b, blend.min(NOT_DONE)))
     }
@@ -418,6 +422,10 @@ mod tests {
         assert!(f.finishes_another());
         assert_eq!((all[1].0, all[1].1), (A, C));
         assert!(share_of(all[1 + 1000 * 2 / 7 + 1], C) > 0.99);
+        // The marks are those of the whole way.
+        let mut f = f;
+        let said = f.summary(all[all.len() - 1]);
+        assert!(said.contains("showed 25%, 50%, 75%"), "{said}");
         assert!(!run(A, pure(B), (A, A, 0.6)).0.finishes_another());
         // A state that can't be read is taken as still.
         assert!(!run(A, pure(B), (0, 0, 0.0)).0.finishes_another());
@@ -472,6 +480,15 @@ mod tests {
         }
         let said = f.summary((A, A, 0.0));
         assert!(said.starts_with("0 of 1000 steps") && said.contains("-, -, -"), "{said}");
+    }
+
+    #[test]
+    fn at_the_end_the_sky_is_on_the_new_weather_alone() {
+        for sky in [(A, A, 0.0), (A, B, 0.3), (C, A, 0.8)] {
+            let mut f = Fade::new(A, pure(B), 60_000, sky);
+            assert_eq!(f.step(1.0, sky), (B, B, 0.0));
+            assert_eq!(f.step(1.2, (B, B, 0.0)), (B, B, 0.0));
+        }
     }
 
     #[test]

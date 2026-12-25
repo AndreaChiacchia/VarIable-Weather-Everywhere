@@ -1460,15 +1460,18 @@ pub struct Blend {
     pub with: Option<(Weather, f32)>,
     pub start_ms: u64,
     pub len_ms: u64,
-    /// The way there from the sky there was.
+    /// What the game showed when it began (from, to), and the way there from that sky.
+    pub over: (u32, u32),
     pub route: Route,
     /// The game has been seen on its way to `to` (see [`Engine::watch_blend`]).
     pub seen: bool,
 }
 
 impl Blend {
+    /// A blend from now on, over what the game shows.
     fn new(l: &Look, from: u32, to: Weather, with: Option<(Weather, f32)>, len_ms: u64) -> Blend {
-        Blend { from, to, with, start_ms: l.now_ms, len_ms, route: way(l.sky(), from, to, with), seen: false }
+        let route = way(l.sky(), from, to, with);
+        Blend { from, to, with, start_ms: l.now_ms, len_ms, over: (l.from, l.to), route, seen: false }
     }
 
     /// How far it is (0 to 1).
@@ -1636,6 +1639,8 @@ pub const FORCED_BLEND_MS: u64 = 15_000;
 pub const SETTLE_MS: u64 = 20_000;
 /// After time was skipped in plain sight, the weather of then blends in over this long (real ms).
 pub const SKIP_BLEND_MS: u64 = 15_000;
+/// A blend that is done waits at most this long (real ms) for a timed change of something else's.
+pub const MOST_WAIT_MS: u64 = 5 * 60_000;
 /// A clock this far behind the last look: a save was loaded (or the clock was set back).
 pub const CLOCK_BACK_MIN: i64 = 30;
 
@@ -1684,6 +1689,9 @@ pub struct Engine {
     /// as is known.
     mix_breaks: u32,
     mix_broken: bool,
+    /// Something else has a timed change of the weather running (a mission's script): holding ours
+    /// would end it, so a blend that is done waits for it (see [`Engine::is_done`]).
+    pub others_change: bool,
     /// One weather held all the time instead of spells (the `force` setting), or a mix.
     pub forced: Option<Weather>,
     pub forced_partner: Option<Partner>,
@@ -1736,6 +1744,7 @@ impl Engine {
             mixes_given_up: false,
             mix_breaks: 0,
             mix_broken: false,
+            others_change: false,
             forced: None,
             forced_partner: None,
             snap: false,
@@ -1839,22 +1848,30 @@ impl Engine {
         self.current.map(|_| self.current_end_min - l.clock_min)
     }
 
-    /// Watches our blend: the game seen on its way to our weather, and whether it has left that
-    /// way since, because something else changed the weather (a menu, a script). A blend broken off
-    /// is dropped with our hold, so ours is blended to again from what the game shows; held when
-    /// our time was up, it would snap there at once. A game whose weather can't be read is never
-    /// seen on its way, so its blends run as before. `true`: broken off just now.
+    /// Watches our blend: the game is on its way to our weather, or still on the change the blend
+    /// began over. Anything else, or back to that once it was on its way, is not ours: something else
+    /// changed the weather (a menu, a script). A blend broken off is dropped with our hold, so ours is
+    /// blended to again from what the game shows; held when our time was up, it would snap there at
+    /// once. `true`: broken off just now.
     fn watch_blend(&mut self, l: &Look) -> bool {
         let Some(b) = self.blend.as_mut() else { return false };
         let to = b.to.hash;
         let ours = l.from == to || l.to == to || b.route.has(l.from, l.to);
-        let broken = b.seen && !ours;
+        let broken = !ours && (b.seen || (l.from, l.to) != b.over);
         b.seen |= ours;
         if broken {
             self.drop_hold();
             self.blends_broken += 1;
         }
         broken
+    }
+
+    /// Whether a blend is done and can be held. It waits for a timed change of something else's: a
+    /// mission's ends in a hold of its own, and then the weather is the mission's.
+    fn is_done(&self, b: &Blend, l: &Look) -> bool {
+        let ms = l.now_ms.saturating_sub(b.start_ms);
+        let waits = self.others_change && ms < b.len_ms + MOST_WAIT_MS;
+        ms >= b.len_ms && !waits
     }
 
     /// As [`Engine::watch_blend`] for a mix that is up: the game has left its two weathers. A game that
@@ -2192,7 +2209,7 @@ impl Engine {
 
     /// The blend under way: a step, or, at its end, the weather it leads to held (the mix kept up).
     fn blend_on(&mut self, l: &Look, b: Blend) -> Act {
-        if l.now_ms.saturating_sub(b.start_ms) < b.len_ms {
+        if !self.is_done(&b, l) {
             return b.step(l.now_ms);
         }
         self.be_on(l, b.to, b.with)
@@ -2550,8 +2567,8 @@ impl Engine {
             return Act::Nothing;
         }
         if self.watch_blend(l) || self.watch_mix(l) {
-            // Ours comes back from the next tick on: by then it is known whether a mission did it, and
-            // its weather is not written over.
+            // Ours comes back from the next tick on. Before that one it is looked up whether a mission
+            // runs (`crate::runtime`), so a mission's weather is not written over.
             return Act::Nothing;
         }
         let after_mission = std::mem::take(&mut self.after_mission);
@@ -3765,6 +3782,35 @@ mod tests {
         let len2 = e.blend.unwrap().len_ms;
         assert!(matches!(e.tick(&heading(len + len2 / 2, 3, k)), Act::Step { .. }));
         assert_eq!(e.tick(&heading(len + len2, 4, k)), Act::Hold(k));
+    }
+
+    #[test]
+    fn a_weather_set_while_a_fade_still_finishes_another_change_breaks_it_off() {
+        let mut e = in_a_fair_spell();
+        let sky = |from, to, now| Look { from, to, blend: 0.7, ..look(now, 3, false, Holder::Us) };
+        // A fade out of a change under way: the game goes on with that one first.
+        e.blend = Some(Blend::new(&sky(hash::MISTY, hash::SUNNY, 1_000), hash::SUNNY, Kind::Clouds.into(), None, 60_000));
+        e.current = Some(Kind::Clouds.into());
+        assert!(matches!(e.tick(&sky(hash::MISTY, hash::SUNNY, 2_000)), Act::Step { .. }));
+        // Rain from somewhere else, before our clouds were ever on their way.
+        assert_eq!(e.tick(&sky(hash::RAIN, hash::RAIN, 3_000)), Act::Nothing);
+        assert_eq!((e.blends_broken, e.blend), (1, None));
+    }
+
+    #[test]
+    fn a_fade_that_is_done_waits_for_a_missions_timed_change() {
+        let mut e = Engine::new(Tuning::new(Variance::High, true, 0, (2880, 2880), false), 3, Kind::ALL.to_vec());
+        let Act::Step { to: k, len_ms, .. } = e.tick(&look(0, 0, false, Holder::Nobody)) else { panic!() };
+        e.others_change = true;
+        assert!(matches!(e.tick(&heading(len_ms + 1_000, 1, k)), Act::Step { t: 1.0, .. }));
+        // Its change is over and held: broken off, not held over.
+        let theirs = Look { from: hash::FOG, to: hash::FOG, ..look(len_ms + 2_000, 1, false, Holder::Other) };
+        assert_eq!(e.clone().tick(&theirs), Act::Nothing);
+        // One that ends without a hold: ours is held then. And one that never ends is waited for only so long.
+        let mut stuck = e.clone();
+        assert_eq!(stuck.tick(&heading(len_ms + MOST_WAIT_MS, 1, k)), Act::Hold(k));
+        e.others_change = false;
+        assert_eq!(e.tick(&heading(len_ms + 2_000, 1, k)), Act::Hold(k));
     }
 
     #[test]

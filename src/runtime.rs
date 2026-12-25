@@ -37,6 +37,7 @@ const SCHEDULE_MS: u64 = 15_000;
 /// Development tour: the rain and storm types, each blended to and held for a while, with the rain
 /// that reaches the camera measured.
 const TOUR: &[&str] = &[
+    "drizzle", "shower", "rain", "thunderstorm",
     "am_mixed_heavy", "am_drizzle", "am_shower_clear_sp", "am_shower_mixed_sp", "am_shower", "am_rain", "am_heavyrain",
     "am_thunder", "am_thunder_lightning", "am_thunder_storm", "am_tropical_storm", "am_hurricane", "am_rain_su",
     "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au", "am_tropical_storm_au",
@@ -81,6 +82,10 @@ pub struct Runtime {
     mission_flag: MissionFlag,
     /// The mission flag as last logged.
     flag_logged: Option<bool>,
+    /// Something else held a weather at the last tick.
+    other_held: bool,
+    /// Something else broke off a fade at the last tick.
+    fade_broken: bool,
     /// Something else holds a weather outside a mission: said once until it lets go.
     other_hold_logged: bool,
     last_season_check: u64,
@@ -194,6 +199,8 @@ impl Runtime {
             mission_known: false,
             mission_flag: MissionFlag::default(),
             flag_logged: Some(false),
+            other_held: false,
+            fade_broken: false,
             other_hold_logged: false,
             last_season_check: 0,
             last_status: 0,
@@ -556,9 +563,13 @@ impl Runtime {
     }
 
     /// The rainy ones of `weathers` whose precipitation preset brings no rain, by the game's own
-    /// table: a long rainy spell goes without them. None with the rain fix, which makes them rain.
+    /// table: a long rainy spell goes without them. So it does without one that can't be read, where
+    /// another version of its kind is known to rain. None with the rain fix, which makes them rain.
     fn dry_rain(&self, weathers: impl Iterator<Item = Weather>) -> Vec<Weather> {
-        let Some((table, _)) = self.eng.type_table().filter(|_| !self.cfg.rain_fix) else { return Vec::new() };
+        if self.cfg.rain_fix {
+            return Vec::new();
+        }
+        let table = self.eng.type_table().map_or(0, |(table, _)| table);
         let falls = |w: &Weather| self.index.get(w).and_then(|&i| rain::falls(&GameMem, table, i as usize));
         let (mut dry, mut wet, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
         for w in weathers.filter(|w| w.kind.is_wet()) {
@@ -570,6 +581,13 @@ impl Runtime {
         }
         let names = |list: &[Weather]| if list.is_empty() { "none".into() } else { list.iter().map(|w| w.name()).collect::<Vec<_>>().join(", ") };
         log!("rainy weathers whose preset rains: {}; dry: {}; can't be read: {}", names(&wet), names(&dry), names(&unknown));
+        let unsure = |k: &Kind| !wet.iter().any(|w| w.kind == *k);
+        let long_rain = [Kind::Drizzle, Kind::Shower, Kind::Rain];
+        if long_rain.iter().any(unsure) {
+            let list: Vec<&str> = long_rain.iter().filter(|k| unsure(k)).map(|k| k.name()).collect();
+            log!("no version known to rain: {}; a long rainy spell may bring only the clouds with it", list.join(", "));
+        }
+        dry.extend(unknown.into_iter().filter(|w| wet.iter().any(|r| r.kind == w.kind)));
         dry
     }
 
@@ -885,6 +903,9 @@ impl Runtime {
     /// a change the mod was stepping, or a mix.
     fn hand_back(&mut self) {
         let shown = shown(self.weather_state());
+        if self.eng.weather_index(shown).is_none() {
+            return; // it can't be read
+        }
         // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool): now
         // and not held is the game's hand-back to its cycle.
         unsafe {
@@ -1038,7 +1059,8 @@ impl Runtime {
                 tour.started = l.now_ms.max(1);
                 tour.held = false;
                 tour.samples.clear();
-                tour.from = l.shown();
+                // (Where that can't be read, the type is there at once.)
+                tour.from = Some(l.shown()).filter(|&h| self.eng.weather_index(h).is_some()).unwrap_or(hash);
                 log!("TOUR {}/{}: blending to {name}", tour.step + 1, TOUR.len());
                 break;
             }
@@ -1297,7 +1319,14 @@ impl Runtime {
             self.released = None;
         }
         let holder = self.holder();
-        let ours = self.weather.as_ref().is_some_and(|w| w.holding());
+        // Something else has just taken the weather: a mission, maybe, that began since the last check.
+        let broken = std::mem::take(&mut self.fade_broken);
+        if broken || holder == Holder::Other && !self.other_held {
+            self.last_mission_check = 0;
+            self.check_mission(now);
+        }
+        self.other_held = holder == Holder::Other;
+        let ours = broken || self.weather.as_ref().is_some_and(|w| w.holding());
         let was_busy = self.mission_busy;
         self.mission_busy = self.mission_weather.update(self.in_mission, holder, ours);
         if self.mission_busy && !was_busy {
@@ -1370,9 +1399,11 @@ impl Runtime {
             );
         }
         self.other_hold_logged = other || (self.other_hold_logged && look.holder == Holder::Other);
+        w.others_change = self.eng.timed_change();
         let act = w.tick(&look);
         if w.blends_broken != self.blends_broken_logged {
             self.blends_broken_logged = w.blends_broken;
+            self.fade_broken = true;
             log!("weather: something else changed the weather while ours blended in (a mission, a menu or a script?)");
         }
         if w.mixes_given_up && !self.mixes_given_up_logged {
