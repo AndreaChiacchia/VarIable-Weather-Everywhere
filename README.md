@@ -56,7 +56,7 @@ phone's forecast and the sleep.
 
 **To update**, replace the files in that folder, but keep your own `VarIableWeather.ini` if you
 changed it: the one in the ZIP has the default settings. A setting your file doesn't have yet gets its
-default.
+default. The weather planned stays as it was ([when it doesn't](#settings)).
 
 **To uninstall**, delete the `VarIableWeather` folder, and `.pengvin/data/VarIableWeather/` in the
 mods folder.
@@ -69,6 +69,12 @@ for it is still here, but this version hasn't been built or tried there:
 
 They are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value, save, and
 restart the game.
+
+The weather is planned about an in-game day ahead, and that plan stays when you change the settings or
+update the mod: new spell, weather and mix settings count for the weathers planned after it. What you
+turn off (hurricanes, sunny breaks, a kind of spell) doesn't come any more: the plan is drawn anew from
+the first such weather on. To have all of it drawn anew, delete `VarIableWeather.state`
+([where it is](#files)) while the game is closed.
 
 | Setting | Default | |
 |---|---|---|
@@ -87,7 +93,7 @@ restart the game.
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |
 | `sleep` | `1` | The weather moves on while you sleep or skip time. `0`: it waits for you. |
 | `schedule` | `1` | Keep a readable [schedule](#files) of the weather. `0`: no such file. |
-| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Rain (summer)`, or one mix, such as `Clouds 60% + Overcast 40%`. |
+| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Rain (summer)`, or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |
 | `dev` | `0` | [Development mode](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md): keys to change the weather, and a detailed log. |
 
 ## Files
@@ -99,7 +105,7 @@ All of these are in the mods folder:
 | `VarIableWeather/VarIableWeather.ini` | The settings. |
 | `.pengvin/logs/` | The mod's log. Look there first if something seems off. |
 | `.pengvin/data/VarIableWeather/VarIableWeather.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-schedule)). |
-| `.pengvin/data/VarIableWeather/VarIableWeather.state` | Where the weather was and what is planned. Delete it to start the weather afresh. |
+| `.pengvin/data/VarIableWeather/VarIableWeather.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
 
 ## Known limits
 

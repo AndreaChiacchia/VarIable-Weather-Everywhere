@@ -79,7 +79,7 @@ pub fn to_text(s: &State) -> String {
          clock = {}\nspell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
          ; How long an in-game minute lasts (ms): where not timed, then as timed by hour of day.\n\
          game_minute = {rest} {}\n\
-         ; The weather planned after that, and the settings it was planned with.\n\
+         ; The settings last played with, and the weather planned after that (other settings leave it as it is).\n\
          settings = {}\n{}",
         s.weather_ms,
         v.rng,
@@ -260,6 +260,50 @@ mod tests {
             let s = parse(&text.replace(line, bad)).unwrap().saved;
             assert_eq!((s.current, s.partner, s.planned), (Some(Kind::Rain.into()), None, plan()[..1].to_vec()), "{bad}");
         }
+    }
+
+    /// As version 1.0.0 wrote it: an update carries on with its plan, also with other settings.
+    const FROM_1_0_0: &str = "\
+; VarIable Weather Everywhere: where the weather is, so it carries on after a restart.
+; Written by the mod; delete this file to start the weather afresh.
+clock = 71850000
+spell = unsettled 504 1606
+weather = Rain_(spring) 1306
+stormy_since = 0
+rng = 5148811058739160819
+; How long an in-game minute lasts (ms): where not timed, then as timed by hour of day.
+game_minute = 5000 0 0 0 0 0 0 0 0 0 7500 7500 7500 7500 7500 7500 7500 0 0 0 0 0 0 0 0
+; The weather planned after that, and the settings it was planned with.
+settings = high 1 normal 25 20 300 2700 rare varied 75000 300000 33 0 1
+next = unsettled 504 1606 Thunder 1606 334800
+next = long_rainy 1606 6555 Shower_(summer) 1780 120914
+next = long_rainy 1606 6555 Shower_(spring) 1935 91941 Rain_(summer) 43 35 3909895749
+next = long_rainy 1606 6555 Drizzle 2277 126309
+";
+
+    #[test]
+    fn an_update_keeps_the_plan() {
+        use crate::brain::{Engine, Fades, LongSpells, SunnyBreaks, Tuning, Variance};
+        let s = parse(FROM_1_0_0).unwrap();
+        let clock_min = (s.weather_ms / 60_000) as i64;
+        let tuning = Tuning::new(Variance::Low, false, 40, (600, 3_000), false).with_sun(10, SunnyBreaks::Few);
+        let mut e = Engine::new(tuning.with_long(LongSpells::Rare).with_fades(Fades::Varied).with_mixes(20), 1, Kind::ALL.to_vec());
+        e.seasonal = Weather::seasonal().collect();
+        assert!(e.restore(s.saved.clone(), clock_min));
+        assert_ne!(e.settings(), s.saved.settings);
+        let words = |w: Weather, end_min, p: Option<Partner>| (w.name(), end_min, p.map(|p| p.weather.name()));
+        let plan: Vec<_> = e.planned.iter().map(|p| words(p.weather, p.end_min, p.partner)).collect();
+        let weather = |w: &str, end_min, with: Option<&str>| (w.to_string(), end_min, with.map(String::from));
+        assert_eq!(words(e.current.unwrap(), e.current_end_min, e.partner), weather("Rain (spring)", 1_306, None));
+        assert_eq!(
+            plan,
+            [
+                weather("Thunder", 1_606, None),
+                weather("Shower (summer)", 1_780, None),
+                weather("Shower (spring)", 1_935, Some("Rain (summer)")),
+                weather("Drizzle", 2_277, None)
+            ]
+        );
     }
 
     #[test]

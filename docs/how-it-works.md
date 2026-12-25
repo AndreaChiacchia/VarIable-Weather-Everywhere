@@ -82,7 +82,8 @@ each hour of the day (the game tells only a base speed, and the clock has been s
 than that). An hour's new figure counts once that hour is over, so it doesn't shift what is coming
 next. When the game's clock jumps (a loaded save, a checkpoint, a mission), the mod's own doesn't, and
 when it stands still for over five minutes of play, the weather goes on by play time. The plan and the
-mod's clock are saved to `VarIableWeather.state`. Time slept is added to the mod's clock
+mod's clock are saved to `VarIableWeather.state`, which every later version has to read. It also has the
+settings last played with, but only for the log to say that they changed. Time slept is added to the mod's clock
 ([Sleep](#sleep)).
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has

@@ -77,8 +77,14 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   the plan down and keeps to it: new ones are only ever added at its end. The phone's forecast, the
   schedule and a night's sleep all go by it. It follows the game's clock, so a dark screen or a
   cutscene doesn't shift it. If the game's clock is set (a mission, a loaded save), the weathers
-  planned stay the same, at other times of day. Changing the settings for the spells, the weathers or
-  the fades draws a new plan.
+  planned stay the same, at other times of day.
+* **The plan outlasts updates and new settings.** They count for the weathers planned after it. Only what
+  you turn off is gone at once: hurricanes, sunny breaks, a share of 0 or long spells. The plan stays up
+  to the first weather that can't come any more, and is new from there on (if that is the weather there
+  is now, a new spell starts). Without `seasonal` the planned weathers come in their general version, and
+  without `mixes` unmixed. The fades still to come are fitted to the `fades` setting. With `force`, or
+  with the mod turned off, the plan waits. To have it all drawn anew, delete `VarIableWeather.state` while
+  the game is closed.
 * **The weather carries on.** Loading a save, a mission setting the time, or restarting the game
   doesn't start it over: it picks up where it was. When you load in, the weather is there straight
   away. The very first time, it starts partway through a spell, so you may load straight into a storm.

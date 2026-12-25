@@ -296,10 +296,12 @@ impl Runtime {
         self.state_path = Some(path);
     }
 
-    /// Writes where the weather is to the state file.
+    /// Writes where the weather is to the state file. With one weather forced all the time it stays as
+    /// it is: the plan waits there until the spells are back.
     fn save_state(&mut self, now: u64) {
         self.last_state_save = now.max(1);
-        let (Some(path), Some(w)) = (self.state_path.as_ref(), self.weather.as_ref()) else { return };
+        let weather = self.weather.as_ref().filter(|w| w.forced.is_none());
+        let (Some(path), Some(w)) = (self.state_path.as_ref(), weather) else { return };
         let text = state::to_text(&State { weather_ms: self.clock.ms, saved: w.saved(), pace: self.pace });
         if !write_whole(path, &text) {
             dlog!("the weather state could not be written to {}", path.display());
@@ -564,6 +566,7 @@ impl Runtime {
             engine.seasonal = seasonal;
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
+                let (planned, changed) = (saved.planned.len(), saved.settings != engine.settings());
                 if engine.restore(saved, clock_min) {
                     let spell = engine.spell.unwrap();
                     log!(
@@ -575,8 +578,14 @@ impl Runtime {
                             self.real(engine.current_end_min - clock_min)
                         ))
                     );
+                    let kept = engine.planned.len();
+                    log!(
+                        "the weathers planned stay: {kept}{}{}",
+                        if kept < planned { format!(" of {planned}, the next one can't come any more (turned off?) and new ones follow") } else { String::new() },
+                        if changed { ". The settings have changed (or the mod has): that counts for the weathers planned after them" } else { "" }
+                    );
                 } else {
-                    log!("the saved weather doesn't fit the settings now: a new spell starts");
+                    log!("the saved weather is over or can't come any more (turned off?): a new spell starts");
                 }
             }
             // Coming in: the weather is there at once (a new spell starts partway through).

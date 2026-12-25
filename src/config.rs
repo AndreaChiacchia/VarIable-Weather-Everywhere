@@ -1,6 +1,6 @@
 //! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
 
-use crate::brain::{Fades, Kind, LongSpells, Partner, SunnyBreaks, Variance, Weather};
+use crate::brain::{Fades, Kind, LongSpells, MOST_SPELL_MINUTES, Partner, SunnyBreaks, Variance, Weather};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -107,8 +107,10 @@ pub const DEFAULT_INI: &str = "\
 ; passing shower, never straight out of a storm.
 ; The weather carries on where it was after a save loads, a mission or a restart of the game
 ; (VarIableWeather.state remembers it; delete that file to start afresh).
-; It is planned about a day of the game's ahead, and the plan is kept. Changing the settings for the
-; spells, the weathers or the fades below draws a new one.
+; It is planned about a day of the game's ahead, and the plan is kept, also when you change the
+; settings below or install a new version: those count for the weathers planned after it. Only what you
+; turn off is gone at once: the plan is drawn anew from the first weather that can't come any more. To
+; have all of it drawn anew, delete VarIableWeather.state while the game is closed.
 
 [weather]
 ; 1 = on, 0 = the whole mod off.
@@ -192,7 +194,7 @@ schedule = 1
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
 ; Thunderstorm, Rain, Rain (summer)...). It is there as soon as you load in. A mix of two works
 ; too, any two, with the shares you give it: force = Clouds 60% + Overcast 40%
-; Story missions still get their own weather. none = the spells as usual.
+; Story missions still get their own weather. none = the spells as usual, from where they were.
 force = none
 
 [dev]
@@ -304,11 +306,11 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "fair_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.fair_share = p).is_some(),
             "light_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.light_share = p).is_some(),
             "sunny_breaks" => SunnyBreaks::parse(v).map(|x| c.sunny_breaks = x).is_some(),
-            "spell_minutes_min" => v.parse::<u64>().ok().filter(|&m| (2..=600).contains(&m)).map(|m| c.spell_minutes_min = m).is_some(),
-            "spell_minutes_max" => v.parse::<u64>().ok().filter(|&m| (2..=600).contains(&m)).map(|m| c.spell_minutes_max = m).is_some(),
+            "spell_minutes_min" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_min = m).is_some(),
+            "spell_minutes_max" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_max = m).is_some(),
             // Before 0.2: in-game hours, about two real minutes each on the mod's clock now.
-            "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(600)).is_some(),
-            "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(600)).is_some(),
+            "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
+            "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
             "long_spells" => LongSpells::parse(v).map(|x| c.long_spells = x).is_some(),
             "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
             "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),

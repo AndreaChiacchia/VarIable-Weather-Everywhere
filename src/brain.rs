@@ -797,6 +797,15 @@ pub struct Mix {
     pub sunny: SunnyBreaks,
 }
 
+/// Whether the settings keep `k` out of a spell, as the weather or as part of a mix.
+fn turned_off(k: Kind, spell: SpellKind, mix: Mix) -> bool {
+    match k {
+        Kind::Hurricane => !mix.hurricanes,
+        Kind::Sunny | Kind::Clear | Kind::HighPressure => spell == SpellKind::Mixed && mix.sunny == SunnyBreaks::Off,
+        _ => false,
+    }
+}
+
 /// How likely each weather is in a spell, in percent of a table weight and before the hour of the
 /// day and the step from the current one.
 const fn base_weight(spell: SpellKind, k: Kind, mix: Mix) -> u64 {
@@ -1066,13 +1075,8 @@ pub fn mix_name(a: &str, b: &str, share: f32) -> String {
 /// What stays out is what the settings turn off, storms in a long spell, fog and early mist the sun
 /// would burn off at once, and rain or storms when a stretch of them has lasted too long (`calm`).
 fn partner_weight(main: Kind, k: Kind, spell: SpellKind, hour: u32, mix: Mix, calm: bool) -> u64 {
-    let off = match k {
-        Kind::Hurricane => !mix.hurricanes,
-        Kind::Sunny | Kind::Clear | Kind::HighPressure => spell == SpellKind::Mixed && mix.sunny == SunnyBreaks::Off,
-        _ => false,
-    };
     let burnt = burns_off(k, spell) && (fog_burns(hour) || k == Kind::Misty && !early_morning(hour));
-    if k == main || off || burnt || calm && is_stormy_stretch(k) || spell.is_long() && k.is_stormy() {
+    if k == main || turned_off(k, spell, mix) || burnt || calm && is_stormy_stretch(k) || spell.is_long() && k.is_stormy() {
         return 0;
     }
     let apart = (main.level() - k.level()).unsigned_abs() as usize;
@@ -1303,7 +1307,7 @@ impl Tuning {
     /// The settings in words (see [`Engine::settings`]).
     fn words(&self) -> String {
         let Tuning { variance, mix, fair_share, light_share, spell_min: (least, most), long, fades, mixes, fast } = self;
-        // (With the times of the fades: a plan with an older version's is drawn anew.)
+        // (With the times of the fades, which a new version may change.)
         let (quickest, usual) = self.blend_ms();
         format!(
             "{} {} {} {fair_share} {light_share} {least} {most} {} {} {quickest} {usual} {mixes} {}",
@@ -1330,11 +1334,6 @@ impl Tuning {
     fn spell_range(&self) -> (u64, u64) {
         let lo = self.spell_min.0.max(60);
         (lo, self.spell_min.1.max(lo))
-    }
-
-    /// The most weather minutes a spell of `kind` is drawn for.
-    fn longest(&self, kind: SpellKind) -> i64 {
-        if kind.is_long() { 2 * LONG_SPELL_DAY.1 } else { self.spell_range().1 as i64 }
     }
 
     /// The odds that the next spell is a long one, with an in-game day of `day_min` weather minutes:
@@ -1721,6 +1720,10 @@ const USUAL_DAY_MIN: i64 = 3_600;
 /// The shortest and longest in-game day long spells go by, in weather minutes (48 real minutes to 4
 /// hours): with a clock slowed down to real time, two days of rain would be two days of play.
 const LONG_SPELL_DAY: (i64, i64) = (1_440, 7_200);
+/// The most real minutes of play the settings let a spell last, and in weather minutes (long spells are
+/// shorter): a saved number beyond that can't be right.
+pub const MOST_SPELL_MINUTES: u64 = 600;
+const LONGEST_SPELL_MIN: i64 = (MOST_SPELL_MINUTES * WEATHER_MINUTES_PER_REAL_MINUTE) as i64;
 /// The longest one stretch of rain and storms may last, in weather minutes (96 real minutes).
 pub const MAX_STORMY_MIN: i64 = 48 * 60;
 /// A weather that would end this close to its spell's end runs to the end instead (weather minutes).
@@ -1823,7 +1826,7 @@ pub struct Saved {
     pub stormy_since: Option<i64>,
     pub rng: u64,
     pub planned: Vec<Planned>,
-    /// The settings the plan was drawn with ([`Engine::settings`]).
+    /// The settings then ([`Engine::settings`]). The plan can be older than those.
     pub settings: String,
 }
 
@@ -1883,63 +1886,73 @@ impl Engine {
         }
     }
 
-    /// The settings in words: a plan drawn with others is drawn again.
-    fn settings(&self) -> String {
+    /// The settings in words, to tell whether they have changed since the weather was saved.
+    pub fn settings(&self) -> String {
         format!("{} {}", self.tuning.words(), !self.seasonal.is_empty() as u8)
     }
 
-    /// Whether `w` can come: the game has it, and the settings let it.
-    fn has(&self, w: Weather) -> bool {
-        self.available.contains(&w.kind) && (w == w.kind.into() || self.seasonal.contains(&w))
+    /// Whether `k` can come in a spell of `kind` at all: the game has it, and the settings turn neither
+    /// of them off.
+    fn lets(&self, kind: SpellKind, k: Kind) -> bool {
+        let Tuning { fair_share, light_share, long, mix, .. } = self.tuning;
+        let bright = fair_share + light_share;
+        let spell = match kind {
+            SpellKind::Fair => fair_share > 0,
+            SpellKind::Light => light_share > 0,
+            SpellKind::LongSunny => bright > 0,
+            _ => bright < 100,
+        } && !(kind.is_long() && long == LongSpells::Off);
+        spell && self.available.contains(&k) && !turned_off(k, kind, mix) && (!k.is_fair() || base_weight(kind, k, mix) > 0)
     }
 
-    /// Carries on from `s` (saved on the same weather clock, now at `clock_min`). A spell that
-    /// doesn't fit the settings now (a fair or light one with no share, one longer than allowed, a
-    /// weather this game lacks) is dropped: a new one starts. So is a plan drawn with other settings,
-    /// but for the weather now. A spell that has run out (a long mission held it up) carries on with
-    /// what the plan has next. `true` if the weather carries on.
+    /// A saved weather as it comes now: a version that doesn't come any more as the general one.
+    fn version_now(&self, w: Weather) -> Weather {
+        if self.seasonal.contains(&w) { w } else { w.kind.into() }
+    }
+
+    /// The saved partner of `main` in a spell of `kind`, if it still comes.
+    fn partner_now(&self, partner: Option<Partner>, main: Weather, kind: SpellKind) -> Option<Partner> {
+        let p = partner.map(|p| Partner { weather: self.version_now(p.weather), ..p })?;
+        let k = p.weather.kind;
+        let comes = self.tuning.mixes > 0 && self.available.contains(&k) && !turned_off(k, kind, self.tuning.mix);
+        (comes && p.weather != main).then_some(p)
+    }
+
+    /// Carries on from `s` (saved on the same weather clock, now at `clock_min`), with the plan as it
+    /// was. It stays with other settings, or another version of the mod: those count for what is drawn
+    /// after it. Only what the settings turn off, or this game lacks, doesn't come any more
+    /// ([`Engine::lets`]): the plan ends there and is drawn on from there, and if it is the weather now,
+    /// a new spell starts. A spell that has run out (a long mission held it up) carries on with what the
+    /// plan has next. `true` if the weather carries on.
     pub fn restore(&mut self, s: Saved, clock_min: i64) -> bool {
         self.rng = Rng::resume(s.rng);
         let Some(mut spell) = s.spell else { return false };
-        let bright = self.tuning.fair_share + self.tuning.light_share;
-        let share_ok = match spell.kind {
-            SpellKind::Fair => self.tuning.fair_share > 0,
-            SpellKind::Light => self.tuning.light_share > 0,
-            SpellKind::LongSunny => bright > 0,
-            _ => bright < 100,
-        } && !(spell.kind.is_long() && self.tuning.long == LongSpells::Off);
-        // Sun only where the settings still have it. (No weather: a fair spell saved by a version
-        // that left those to the game.)
-        let weather_ok = s
-            .current
-            .map(|w| w.kind)
-            .is_some_and(|k| self.available.contains(&k) && (!k.is_fair() || base_weight(spell.kind, k, self.tuning.mix) > 0));
-        let longest = |kind| self.tuning.longest(kind) + MIN_TAIL_MIN;
+        // (No weather: a fair spell saved by a version that left those to the game.)
+        let Some(now) = s.current.filter(|w| self.lets(spell.kind, w.kind)) else { return false };
+        let now = self.version_now(now);
+        let longest = LONGEST_SPELL_MIN + MIN_TAIL_MIN;
+        let (shortest, slowest) = (self.tuning.blend_ms().0, self.tuning.slowest_ms());
         let mut plan = Vec::new();
-        if s.settings == self.settings() {
-            let (shortest, slowest) = (self.tuning.blend_ms().0, self.tuning.slowest_ms());
-            let mut from = s.current_end_min.min(spell.end_min);
-            for p in s.planned.into_iter().take(MOST_PLANNED) {
-                // Nothing the mod plans is longer than a spell: a number that is can't be right.
-                let latest = from.saturating_add(longest(p.spell.kind));
-                if p.end_min <= from || p.end_min.max(p.spell.end_min) > latest || !self.has(p.weather) || p.partner.is_some_and(|x| !self.has(x.weather)) {
-                    break;
-                }
-                let partner = p.partner.filter(|x| x.weather != p.weather);
-                let fade_ms = self.tuning.fade_within(p.fade_ms.clamp(shortest, slowest), (p.end_min - from) as u64);
-                plan.push(Planned { start_min: from, partner, fade_ms, ..p });
-                from = p.end_min;
+        let mut from = s.current_end_min.min(spell.end_min);
+        for p in s.planned.into_iter().take(MOST_PLANNED) {
+            let too_long = p.end_min.max(p.spell.end_min) > from.saturating_add(longest);
+            if p.end_min <= from || too_long || !self.lets(p.spell.kind, p.weather.kind) {
+                break;
             }
+            let weather = self.version_now(p.weather);
+            let partner = self.partner_now(p.partner, weather, p.spell.kind);
+            let fade_ms = self.tuning.fade_within(p.fade_ms.clamp(shortest, slowest), (p.end_min - from) as u64);
+            plan.push(Planned { weather, partner, start_min: from, fade_ms, ..p });
+            from = p.end_min;
         }
         let over = spell.end_min <= clock_min && plan.last().is_none_or(|p| p.end_min <= clock_min);
-        if !share_ok || !weather_ok || over || spell.start_min > clock_min {
+        if over || spell.start_min > clock_min {
             return false;
         }
-        spell.end_min = spell.end_min.min(clock_min + longest(spell.kind));
+        spell.end_min = spell.end_min.min(clock_min + longest);
         self.spell = Some(spell);
-        // A version that doesn't come any more: the general one.
-        self.current = s.current.map(|w| if self.has(w) { w } else { w.kind.into() });
-        self.partner = s.partner.filter(|p| self.tuning.mixes > 0 && self.has(p.weather) && Some(p.weather) != self.current);
+        self.current = Some(now);
+        self.partner = self.partner_now(s.partner, now, spell.kind);
         self.current_end_min = s.current_end_min.min(spell.end_min);
         self.stormy_since = s.stormy_since.filter(|&t| t <= clock_min).map(|t| t.max(clock_min - MAX_STORMY_MIN));
         self.last_clock = Some(clock_min);
@@ -4273,10 +4286,10 @@ mod tests {
         assert!(!engine(40).restore(saved(SpellKind::Mixed, Some(Kind::Rain.into())), 1_000));
         let mut only_rain = Engine::new(Tuning::new(Variance::High, true, 40, (240, 480), false), 1, vec![Kind::Rain, Kind::Clouds, Kind::Thunder]);
         assert!(!only_rain.restore(saved(SpellKind::Mixed, Some(Kind::Hurricane.into())), 100));
-        // Longer than the settings allow now: cut to the longest.
+        // Longer than the settings draw them now: it stays as it was.
         let mut e = engine(40);
         assert!(e.restore(saved(SpellKind::Mixed, Some(Kind::Rain.into())), 100));
-        assert_eq!(e.spell.unwrap().end_min, 100 + 480 + MIN_TAIL_MIN);
+        assert_eq!(e.spell, spell(SpellKind::Mixed));
         let mut f = engine(40);
         assert!(f.restore(saved(SpellKind::Fair, Some(Kind::HighPressure.into())), 100));
         f.snap_next();
@@ -4782,14 +4795,13 @@ mod tests {
         let share = s.e.partner.unwrap().share_at(s.l.clock_min);
         let l = Look { now_ms: 5, from: hash::SUNNY, to: hash::SUNNY, holder: Holder::Nobody, ..s.l };
         assert_eq!(new.tick(&l), Act::Mix { main: Kind::Clouds.into(), with: Kind::Overcast.into(), share, began: true });
-        // Without mixes, or without that weather, there is only the main one.
-        for (tuning, seasonal) in [(s.e.tuning.with_mixes(0), true), (s.e.tuning, false)] {
+        // Without mixes there is only the main one; a version that doesn't come any more is the general one.
+        let mut saved = s.e.saved();
+        saved.partner = Some(Partner { weather: Weather::parse("Overcast (summer)").unwrap(), ..saved.partner.unwrap() });
+        for (tuning, partner) in [(s.e.tuning.with_mixes(0), None), (s.e.tuning, s.e.partner)] {
             let mut new = Engine::new(tuning, 1, Kind::ALL.to_vec());
-            let mut saved = s.e.saved();
-            if !seasonal {
-                saved.partner = Some(Partner { weather: Weather::parse("Overcast (summer)").unwrap(), ..saved.partner.unwrap() });
-            }
-            assert!(new.restore(saved, s.l.clock_min) && new.partner.is_none());
+            assert!(new.restore(saved.clone(), s.l.clock_min));
+            assert_eq!(new.partner, partner);
         }
     }
 
@@ -5231,9 +5243,8 @@ mod tests {
             let up = planned_at(&plan, min).unwrap();
             assert!([told[0].weather, told[0].mix.map(|m| m.0)].contains(&Some(up.hash)), "seed {seed}");
             assert!(matches!(new.tick(&l), Act::Hold(w) | Act::Mix { main: w, .. } if w == up), "seed {seed}");
-            // With other settings there is no plan, and nothing to carry on.
-            let mut other = versioned(Tuning { fair_share: 30, ..e.tuning }, 5);
-            assert!(!other.restore(e.saved(), min));
+            // Without a plan there is nothing to carry on.
+            assert!(!versioned(e.tuning, 5).restore(Saved { planned: Vec::new(), ..e.saved() }, min));
         }
     }
 
@@ -5282,21 +5293,88 @@ mod tests {
         let mut s = e.saved();
         (s.current_end_min, s.spell.as_mut().unwrap().end_min) = (i64::MAX, i64::MAX);
         let mut new = versioned(e.tuning, 5);
-        assert!(new.restore(s, l.clock_min) && new.current_end_min - l.clock_min < 5_000);
+        assert!(new.restore(s, l.clock_min) && new.current_end_min - l.clock_min <= LONGEST_SPELL_MIN + MIN_TAIL_MIN);
+    }
+
+    /// A plan but for its fades, which keep to the settings.
+    fn unfaded<'a>(plan: impl IntoIterator<Item = &'a Planned>) -> Vec<Planned> {
+        plan.into_iter().map(|p| Planned { fade_ms: 0, ..*p }).collect()
     }
 
     #[test]
-    fn the_plan_carries_on_after_a_restart_but_not_with_other_settings() {
+    fn the_plan_stays_when_the_settings_change() {
         for seed in 1..=20 {
             let (mut e, l) = midway(seed);
             e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
             let mut same = versioned(e.tuning, 1);
             assert!(same.restore(e.saved(), l.clock_min));
             assert_eq!((&same.planned, same.current, same.current_end_min), (&e.planned, e.current, e.current_end_min));
-            let mut other = versioned(Tuning { fair_share: 30, ..e.tuning }, 1);
-            assert!(other.restore(e.saved(), l.clock_min));
-            assert_eq!((other.planned.len(), other.current), (0, e.current));
+            let t = e.tuning;
+            let others = [
+                Tuning { fair_share: 60, light_share: 5, ..t },
+                Tuning { variance: Variance::Medium, spell_min: (60, 90), ..t },
+                Tuning { long: LongSpells::Sometimes, mixes: 80, ..t }.with_sun(20, SunnyBreaks::Many),
+                Tuning { spell_min: (9_000, 18_000), ..t.with_fades(Fades::Even) },
+                Tuning { fast: true, ..t },
+            ];
+            // One after the other: a plan older than the settings before is as good.
+            let (mut before, plan) = (e.clone(), unfaded(&e.planned));
+            for other in others {
+                let mut new = versioned(other, 1);
+                assert!(new.restore(before.saved(), l.clock_min) && new.settings() != before.settings());
+                assert_eq!((new.spell, new.current, new.partner, new.current_end_min), (e.spell, e.current, e.partner, e.current_end_min));
+                assert_eq!(unfaded(&new.planned)[..plan.len()], plan, "seed {seed}: {other:?}");
+                // Planned further than before, it goes on from there.
+                new.plan(&l, PLANNED + 2_000, |m| hour_at(l.clock_min + m));
+                assert_eq!(unfaded(&new.planned)[..plan.len()], plan, "seed {seed}: {other:?}");
+                assert!(new.planned.iter().all(|p| p.fade_ms <= other.slowest_ms()));
+                sound(&new, &l, hour_at, "with other settings");
+                before = new;
+            }
+            assert!(before.planned.len() > plan.len());
         }
+    }
+
+    #[test]
+    fn the_plan_ends_where_the_settings_turn_a_weather_off() {
+        let mut cut = [0; 6];
+        for seed in 1..=60 {
+            let (mut e, l) = midway(seed);
+            // (Long spells and hurricanes are too rare to wait for.)
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let mut saved = e.saved();
+            if let Some(p) = saved.planned.iter_mut().find(|p| p.spell.kind == SpellKind::StormSystem && p.weather.kind == Kind::Thunderstorm) {
+                p.weather = Kind::Hurricane.into();
+            }
+            let t = e.tuning;
+            let off: [(Tuning, &dyn Fn(&Planned) -> bool); 6] = [
+                (Tuning { mix: Mix { hurricanes: false, ..t.mix }, ..t }, &|p| p.weather.kind == Kind::Hurricane),
+                (t.with_sun(t.light_share, SunnyBreaks::Off), &|p| p.spell.kind == SpellKind::Mixed && p.weather.kind.is_fair()),
+                (Tuning { light_share: 0, ..t }, &|p| p.spell.kind == SpellKind::Light),
+                (Tuning { fair_share: 0, ..t }, &|p| p.spell.kind == SpellKind::Fair),
+                (t.with_long(LongSpells::Off), &|p| p.spell.kind.is_long()),
+                (Tuning { fair_share: 100, light_share: 0, ..t }, &|p| !p.spell.kind.is_bright()),
+            ];
+            for (i, (other, is_off)) in off.into_iter().enumerate() {
+                let mut new = versioned(other, 1);
+                let now = Planned { spell: e.spell.unwrap(), weather: e.current.unwrap(), ..saved.planned[0] };
+                let up = new.restore(saved.clone(), l.clock_min);
+                if is_off(&now) || other.fair_share == 100 && now.spell.kind == SpellKind::Light {
+                    assert!(!up && new.spell.is_none() && new.planned.is_empty(), "seed {seed}, {i}");
+                    continue;
+                }
+                assert!(up, "seed {seed}, {i}");
+                let is_off = |p: &Planned| is_off(p) || other.fair_share == 100 && p.spell.kind == SpellKind::Light;
+                let kept = saved.planned.iter().position(is_off).unwrap_or(saved.planned.len());
+                cut[i] += (kept < saved.planned.len()) as u32;
+                let part = |p: &Planned| p.partner.is_some_and(|x| turned_off(x.weather.kind, p.spell.kind, other.mix));
+                let plan: Vec<Planned> = saved.planned[..kept].iter().map(|p| Planned { partner: p.partner.filter(|_| !part(p)), ..*p }).collect();
+                assert_eq!(unfaded(&new.planned), unfaded(&plan), "seed {seed}, {i}");
+                new.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+                assert!(!new.planned.iter().any(is_off), "seed {seed}, {i}: {:?}", new.planned);
+            }
+        }
+        assert!(cut.iter().all(|&n| n > 0), "{cut:?}");
     }
 
     #[test]
@@ -5350,12 +5428,14 @@ mod tests {
         (e.current, e.current_end_min) = (Some(summer), 500);
         e.plan(&look(0, 100, false, Holder::Nobody), PLANNED, hour_at);
         // The setting is as it was, and off now.
-        for (mut new, now, planned) in [
-            (versioned(shipped(), 1), summer, e.planned.len()),
-            (Engine::new(shipped(), 1, Kind::ALL.to_vec()), Kind::Rain.into(), 0),
-        ] {
+        for (mut new, on) in [(versioned(shipped(), 1), true), (Engine::new(shipped(), 1, Kind::ALL.to_vec()), false)] {
+            let as_now = |w: Weather| if on { w } else { w.kind.into() };
             assert!(new.restore(e.saved(), 100));
-            assert_eq!((new.current, new.current_end_min, new.planned.len()), (Some(now), 500, planned));
+            assert_eq!((new.current, new.current_end_min), (Some(as_now(summer)), 500));
+            let partner = |p: Partner| Partner { weather: as_now(p.weather), ..p };
+            let plan: Vec<Planned> = e.planned.iter().map(|p| Planned { weather: as_now(p.weather), partner: p.partner.map(partner), ..*p }).collect();
+            assert!(on || e.planned != plan);
+            assert_eq!(new.planned, plan);
         }
     }
 
