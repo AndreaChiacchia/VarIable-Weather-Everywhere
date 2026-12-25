@@ -1,0 +1,154 @@
+# The weather
+
+How the mod's weather behaves in play. The settings are in the [README](../README.md#settings), the
+inner workings in [how-it-works.md](how-it-works.md).
+
+## The spells
+
+| Spell | Share of the time | Weather in it | For example |
+|---|---|---|---|
+| **Fair** | about 23% (`fair_share`) | Settled: long stretches of sunny, clear or high pressure skies, with scattered clouds, a few clouds, some haze or an early morning mist passing through | High pressure → scattered clouds → sunny |
+| **Light** | about 18% (`light_share`) | On the move: sunny, clear, scattered clouds, clouds, sometimes a light overcast, a little haze or mist | Sunny → clouds → sunny |
+| **Changeable** | about 34% | Anything from sunny breaks (`sunny_breaks`) to thunderstorms, with mixed skies and showers under an open sky | Sunny → clouds → overcast → sunny → clouds → showers |
+| **Storm system** | about 17% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; no sun, but for a very rare mix with it | Overcast → rain → thunderstorm → rain |
+| **Long spell** (rare) | about 8% (`long_spells`) | One of three, for half an in-game day to two: *rainy* (drizzle, showers and rain, with short overcast breaks), *grey* (overcast, clouds and mist) or *sunny* (sunny, clear and high pressure skies, with a few clouds); no storms | Drizzle → rain → shower → overcast → rain |
+
+All of it is the mod's: the game's own weather for the chapter doesn't play in free roam, so a fair
+spell is the same in every chapter. Missions keep their own weather.
+
+**Lengths.** A spell lasts 10 to 90 minutes of play, about 35 on average. Within it a weather usually
+lasts 4 to 12 minutes (`variance = high`), now and then up to about 45, storms most of all. A sunny
+break in a changeable spell lasts 4 to 8. In a fair spell the open sky lasts 12 to 30 minutes at a
+time, and what passes through it 4 to 8.
+
+**What follows what.** A fair or light spell is always followed by a changeable one or a storm system
+(unless their shares come to more than half). One stretch of steady rain and storms never outlasts
+about an hour and a half.
+
+**Long spells.** About once in 10 in-game days a long spell comes: rainy (almost half of them), grey
+or sunny. It lasts half an in-game day to a day, one in seven up to two, so it can rain for a day or
+two on end. An in-game day is two to three hours of play. The weather still changes every few minutes,
+but only among that spell's few (one in a mix may be from outside them, mostly a close one), and a
+long rain eases to showers and drizzle in between. There is no thunder and no storm in one, there are
+never two in a row, and a rainy one doesn't come next to a storm system.
+
+## From one weather to the next
+
+* **Nothing is a fixed preset.** Each next weather in a spell is drawn. It moves back and forth
+  freely, not in a line, and similar weathers are likelier.
+* **Changes develop.** The sun goes in behind clouds, mist or an overcast, never straight into rain.
+  It comes back out of clouds or a passing shower: steady rain or a storm eases off first, also when a
+  fair spell follows. A shower under an open sky comes out of clouds too.
+* **The day has a shape.** Mist gathers towards dawn and thins by day, fog forms overnight and is gone
+  by mid-morning (10 o'clock), heat haze hangs over the midday hours. Thunderstorms build through the
+  afternoon and fade overnight, showers favour the morning and the afternoon, and heavy rain comes in
+  the afternoon.
+* **A storm has to build.** Out of a light sky (mist, haze, low cloud or overcast) thunder and worse
+  never drop straight away: clouds thicken, or rain starts first. Loading partway into a storm can
+  still land on any weather.
+* **No two fades alike.** Every change takes its own time, whatever the two weathers are: about three
+  quarters take 1 to 3 minutes, 75 seconds at the quickest, and one in eight or nine is a slow one of
+  5 to
+  12. A fade takes half of the time the new weather lasts at most, a slow one two thirds. Only for a
+      weather that is over within two minutes it is quicker, down to half a minute. `fades = even`
+      always takes 45 to 90 seconds. The mod moves the sky along a little every frame, so that all of
+      it fades and nothing jumps at the end. Only loading in and dark screens are instant.
+* **Mixes of two.** About one weather in three is two at once: clouds 60% and overcast 40%, say. Who
+  goes with whom is a matter of odds, with nothing ruled out for being odd: mostly a close one, one in
+  five or so a step further off, a few further still, and once in a long while sun with a storm. The
+  shares wander while the mix lasts, some hardly at all, some so far that the other weather becomes
+  the stronger one. In a long spell neither of the two is a storm.
+* **Every version of a weather.** The game has most weathers in up to four versions: a general one and
+  one each for spring, summer and autumn. Each time a weather comes, it is one of its versions at
+  random, whatever the chapter. How likely each weather is stays the same (`seasonal`).
+* **Lightning.** Thundery weathers add flashes, each at its own pace: now and then in plain thunder,
+  closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
+  or a hurricane. They start and stop halfway through a fade. In a mix they come further apart, the
+  smaller the thundery share.
+
+The game's weather drifts across the map: after a change, the new clouds and rain form nearby and roll
+over you within a couple of real minutes. Each weather lasts long enough for its clouds to arrive.
+
+## How it goes with the game
+
+* **It is planned a day ahead.** The mod draws its weathers about a day of the game's ahead, writes
+  the plan down and keeps to it: new ones are only ever added at its end. The phone's forecast, the
+  schedule and a night's sleep all go by it. It follows the game's clock, so a dark screen or a
+  cutscene doesn't shift it. If the game's clock is set (a mission, a loaded save), the weathers
+  planned stay the same, at other times of day. Changing the settings for the spells, the weathers or
+  the fades draws a new plan.
+* **The weather carries on.** Loading a save, a mission setting the time, or restarting the game
+  doesn't start it over: it picks up where it was. When you load in, the weather is there straight
+  away. The very first time, it starts partway through a spell, so you may load straight into a storm.
+* **Missions are left alone.** When a mission sets its own weather, the mod hands the weather back so
+  the mission plays with it, and takes over again about 20 seconds after the mission ends. It goes on
+  from the sky the mission left: over a clear or cloudy one the clouds build first. Then it is back to
+  the plan, mostly within an hour of the game's. Side jobs that leave the weather alone keep the mod's
+  weather. Loading screens, fades and character switches pause it without undoing anything.
+* **A weather left behind is taken back.** If a mission or a script leaves a weather held when it is
+  over, the mod fades back to its own. That includes a weather you hold with a menu. Where it could
+  still be a mission's, it waits first ([how long](how-it-works.md#missions)).
+* **The phone knows.** The Weather app forecasts the mod's weather: the next five hours and tomorrow.
+  Of a mix it shows the stronger one. A mission can still hold it up, or move it by setting the clock.
+* **It doesn't wait while you sleep.** It moves on with the clock, so you sleep through the rain and
+  wake up in the weather the forecast had for that hour. The same goes for anything else that skips
+  time in free roam. Loading a save, or a mission that sets the clock, leaves the weather as it is.
+
+## How often each weather comes
+
+Over 30,000 simulated hours of play with the default settings:
+
+| Weather | Share | Weather | Share |
+|---|---|---|---|
+| Clear | 13% | Mist | 2.5% |
+| Sunny | 12.5% | Mixed sky | 2% |
+| Clouds | 9.5% | Heavy mixed sky | 2% |
+| High pressure | 7.5% | Thunderstorm | 2% |
+| Overcast | 7.5% | Heat haze | 2% |
+| Scattered clouds | 6.5% | Thunder | 2% |
+| Rain | 5% | Thunder and lightning | 1.5% |
+| Shower | 4.5% | Clear-sky shower | 1% |
+| Light overcast | 4.5% | Mixed-sky shower | 1% |
+| Dark overcast | 4.5% | Fog | 1% |
+| Drizzle | 4% | Tropical storm | 1% |
+| Heavy rain | 3% | Hurricane | 0.1% |
+
+The sky is open (sunny, clear or high pressure) for about a third of the time in every chapter, and
+rain and storms take about a quarter. For more storms, lower `fair_share` and `light_share`. A mix
+counts for its stronger weather. To see the figures for other settings, see
+[development.md](development.md#simulating-the-weather).
+
+## The schedule
+
+`VarIableWeather.schedule.txt` is a plain text file beside `VarIableWeather.state`. The mod writes it
+again every 15 seconds and whenever something in it changes. All its times are the game's clock:
+
+```
+NOW
+  15:06              Changeable: Thunder and lightning, until 15:40 (in 4 min of play)
+
+COMING UP, unless a mission or a loaded save changes it
+  15:40              Changeable: Rain                     in 4 min of play
+  16:55              Changeable: Clouds 60% + Overcast 40% in 10 min of play
+  tomorrow 00:40     Fair: Sunny                          in 1h07 of play
+
+THE PHONE'S WEATHER APP: what it was told, and what then came
+  So far: 1 right, 0 right but up to 15 min early or late, 0 wrong, 0 changed by a mission.
+  Asked 14:05, weather then: Shower
+    in 1 h  15:05              Thunder and lightning, 19°   right
+    in 24 h tomorrow 14:05     Sunny, 25°                   not yet
+
+EARLIER: the weather the game showed, newest first
+  14:06              Changeable: Thunder and lightning
+  14:00              Changeable: Shower
+```
+
+* **Coming up** goes a day of the game ahead, as far as the phone does.
+* **The phone's app** gets a new entry when you open it, and one an hour while it stays open. It asks
+  for 1 to 5 hours from the minute it asks, and its tomorrow is 24 hours on. The weather that came is
+  read from the game, not from the mod's plans. The names are the mod's: the app may word them
+  differently.
+* **Earlier** has the last 60 weathers, a mission's own included. A mix has the share its stronger
+  weather had meanwhile, such as `Clouds 51 to 70% + Overcast`.
+
+The file from the last time you played becomes `VarIableWeather.schedule.previous.txt`.
