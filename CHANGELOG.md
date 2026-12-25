@@ -2,6 +2,13 @@
 
 ## Not released yet
 
+- The phone always has an icon and a temperature for the mod's weather. The light overcast that the mod
+  used is one the phone knows nothing about: its home screen, the game's Weather app and Weather+ showed 0
+  degrees and no icon in it. It is the game's other light overcast now, and at the start the mod leaves out
+  any weather that the phone has no icon for. The log lists the icons (#16).
+- Weather+: the other weather of a mix shows better in the icon (the sun behind clouds, haze, a storm in the
+  rain), overcast has an icon of its own, and a sunny weather is called clear by night. Closing the app
+  makes the phone's sound for it, if the game has it by one of the names tried (#16).
 - The weather planned stays when you change the settings or update the mod; they count for what is planned
   after it. Only what you turn off ends the plan early, and `force` only holds it up (#17).
 - New: Weather+, the mod's own app on the phone (PengVIn 0.3.2 or newer). It has the weather now with

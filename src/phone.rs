@@ -34,6 +34,12 @@ impl Question {
         })
     }
 
+    /// The game's own answer: a weather and its temperature, through `read` (four bytes at an address).
+    pub fn theirs(&self, mut read: impl FnMut(usize) -> Option<[u8; 4]>) -> Option<(u32, f32)> {
+        let mut value = |at: usize| if at == 0 { None } else { read(at).map(u32::from_le_bytes) };
+        Some((value(self.out[0])?, f32::from_bits(value(self.out[3])?)))
+    }
+
     /// Answers with one weather and its temperature, through `write` (an address and four bytes).
     pub fn answer(&self, weather: u32, temperature: f32, mut write: impl FnMut(usize, [u8; 4]) -> bool) -> bool {
         let t = temperature.to_bits();
@@ -231,6 +237,9 @@ mod tests {
         }));
         let t = 71.5f32.to_bits();
         assert_eq!(mem, HashMap::from([(0x100, 0x54A6_9840), (0x108, 0x54A6_9840), (0x110, 0), (0x118, t), (0x120, t)]));
+        // The game's own answer is read from the same places.
+        assert_eq!(q.theirs(|at| mem.get(&at).map(|v| v.to_le_bytes())), Some((0x54A6_9840, 71.5)));
+        assert_eq!(q.theirs(|_| None), None);
         // A place not given is passed over; one that can't be written ends it.
         let mut some = cells(3.0);
         some[2] = 0;

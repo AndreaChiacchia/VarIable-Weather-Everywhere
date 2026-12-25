@@ -152,6 +152,8 @@ pub enum Icon {
     SunCloud,
     MoonCloud,
     Clouds,
+    /// The same with a grey one in front.
+    Overcast,
     /// Mist and fog, day or night.
     Mist,
     /// Heat haze.
@@ -456,6 +458,10 @@ impl<'a> Canvas<'a> {
             Icon::Clouds => {
                 self.cloud(false, on(13.0, -4.0, 0.86));
                 self.cloud(true, on(-4.0, 6.0, 0.96));
+            }
+            Icon::Overcast => {
+                self.cloud(true, on(13.0, -4.0, 0.86));
+                self.cloud(false, on(-4.0, 6.0, 0.96));
             }
             Icon::Mist => {
                 self.cloud(false, on(0.0, -8.0, 1.0));

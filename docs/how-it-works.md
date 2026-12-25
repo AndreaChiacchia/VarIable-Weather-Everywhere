@@ -102,9 +102,16 @@ moments after a mission that had it.
 The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`...), so the mod
 can hold any of them in any chapter. The spells are drawn in kinds of weather, and the version is
 drawn when a weather is planned, so the plan, the phone, the schedule and the state file all know it.
-Three kinds have a general version only (light overcast, heavy mixed sky, dark overcast), and half of
-the rest lack a season or two. The showers under an open sky exist only as seasonal types, so spring's
+Two kinds have a general version only (heavy mixed sky, dark overcast), and half of the rest lack a
+season or two. The showers under an open sky exist only as seasonal types, so spring's
 stand in for a general one.
+
+What the phone shows for a weather (its icon by day and by night, the picture behind the Weather app,
+the words and the temperature) is in a record of the weather's own, and a few types have none: in
+`am_overcast_light` the phone's home screen and Weather app show 0 degrees and no icon. So light overcast
+is `am_overcast_bright` here. When the game's data is loaded, the mod looks up the icons of every version
+it could bring and leaves out those without one. If most seem to have none, it isn't the weathers that are
+wrong, and nothing is left out.
 
 Most weathers have two names. "drizzle" is another name for the game's type `am_drizzle`: the game
 takes both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game
@@ -139,7 +146,9 @@ engine, the settings for the clock and the temperature, sunrise, sunset and wind
 the county. The county is the nearest of the scripts' areas of that kind; no command gives the words of
 its name, so the game's own text lookup is called for them, under its lock and after a check of its
 bytes. If anything of that fails, the app does without it: a command that faults isn't asked again, and
-without the county the app shows its own name. The pages are drawn on a thread of the mod's own, only when
+without the county the app shows its own name. When Back closes the app, the mod plays the sound itself,
+from the phone's own set of sounds: the phone takes a mod's app off its screen without one, and its
+scripts don't name that sound, so the mod tries likely names (`src/app/sound.rs`). The pages are drawn on a thread of the mod's own, only when
 something on them changes, which takes about 10 ms, and handed to PengVIn as a picture. A panic in the
 app takes it off the phone and leaves the weather running.
 

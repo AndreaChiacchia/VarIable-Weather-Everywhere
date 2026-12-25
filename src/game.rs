@@ -337,8 +337,17 @@ pub mod id {
     pub const GET_MILLISECONDS_PER_GAME_MINUTE: u64 = 0x9AFE_13AD_1B34_72ED;
     /// `(u32 weather, bool in the player's unit) -> f32`.
     pub const GET_WEATHER_TYPE_TEMPERATURE: u64 = 0x5071_F60B_B354_A77E;
-    /// `(u32 weather) -> u64`: its name in the phone's Weather app, 0 without one.
-    pub const GET_WEATHER_NAME: u64 = 0xB01E_03C4_CC69_9E96;
+    // What the phone shows for a weather (its home screen and its Weather app), 0 where the game has
+    // nothing. All of it is in one record of the weather's, which some weathers are without. VISE calls
+    // them the name, the name at night, the description and the icon; the phone's script uses them so:
+    /// `(u32 weather) -> u64`: its icon by day.
+    pub const GET_WEATHER_ICON: u64 = 0xB01E_03C4_CC69_9E96;
+    /// `(u32 weather) -> u64`: its icon by night.
+    pub const GET_WEATHER_NIGHT_ICON: u64 = 0x4BDD_7280_D3CB_CA51;
+    /// `(u32 weather) -> u64`: the picture behind the Weather app.
+    pub const GET_WEATHER_BACKGROUND: u64 = 0x12BE_9A65_F39C_EAC2;
+    /// `(u32 weather) -> u32`: a text, its words in the Weather app.
+    pub const GET_WEATHER_WORDS: u64 = 0xF412_902D_0218_1CB9;
     /// What the phone's Weather app asks for the hours ahead and tomorrow (see `phone`). Watched,
     /// never called.
     pub const GET_WEATHER_FORECAST: u64 = 0x1DB7_C07A_600E_A75A;
@@ -355,8 +364,23 @@ pub mod id {
     pub const GET_ENTITY_COORDS: u64 = 0x6C66_0BB2_5792_A0F9;
     /// `(position (two slots), i32 kind, area* out) -> bool`.
     pub const READ_NEAREST_SCRIPT_AREA: u64 = 0x1011_7A64_433B_D4FA;
+    // The phone's own sounds (`app::sound`), as the game's scripts play one.
+    /// `(u32 name, i32 0) -> i32`: a set of sounds, -1 without it.
+    pub const SOUND_SET_CREATE: u64 = 0x7597_4C32_670B_A685;
+    /// `(i32 set, u32 name) -> bool`.
+    pub const SOUND_SET_HAS_SOUND: u64 = 0xD983_99CE_B2DD_4D4B;
+    /// `(i32 set, u32 name, options*) -> i32`: a sound of it, -1 without it.
+    pub const SOUND_CREATE: u64 = 0xEA8B_DD2E_7DA9_31BA;
+    /// `(i32 sound)`.
+    pub const SOUND_PREPARE: u64 = 0x7D02_B81E_75B5_4F63;
+    /// `(i32 sound, options*)`.
+    pub const SOUND_PLAY: u64 = 0x8EC3_AB43_B3C1_28B2;
+    /// `(i32 sound, i32 0)`.
+    pub const SOUND_STOP: u64 = 0x39C7_B199_5522_E6E6;
+    /// `(i32 sound)`.
+    pub const SOUND_CLEANUP: u64 = 0x0640_0395_7193_92FD;
 
-    pub const ALL: [(u64, &str); 30] = [
+    pub const ALL: [(u64, &str); 40] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -379,7 +403,10 @@ pub mod id {
         (GET_MISSION_FLAG, "GET_MISSION_FLAG"),
         (GET_MILLISECONDS_PER_GAME_MINUTE, "GET_MILLISECONDS_PER_GAME_MINUTE"),
         (GET_WEATHER_TYPE_TEMPERATURE, "GET_WEATHER_TYPE_TEMPERATURE"),
-        (GET_WEATHER_NAME, "GET_WEATHER_NAME"),
+        (GET_WEATHER_ICON, "GET_WEATHER_ICON"),
+        (GET_WEATHER_NIGHT_ICON, "GET_WEATHER_NIGHT_ICON"),
+        (GET_WEATHER_BACKGROUND, "GET_WEATHER_BACKGROUND"),
+        (GET_WEATHER_WORDS, "GET_WEATHER_WORDS"),
         (SHOULD_USE_24_HOUR_CLOCK, "SHOULD_USE_24_HOUR_CLOCK"),
         (SHOULD_USE_METRIC_TEMPERATURE, "SHOULD_USE_METRIC_TEMPERATURE"),
         (GET_SUNRISE_TIME, "GET_SUNRISE_TIME"),
@@ -387,6 +414,13 @@ pub mod id {
         (GET_WIND_SPEED, "GET_WIND_SPEED"),
         (GET_ENTITY_COORDS, "GET_ENTITY_COORDS"),
         (READ_NEAREST_SCRIPT_AREA, "READ_NEAREST_SCRIPT_AREA"),
+        (SOUND_SET_CREATE, "SOUND_SET_CREATE"),
+        (SOUND_SET_HAS_SOUND, "SOUND_SET_HAS_SOUND"),
+        (SOUND_CREATE, "SOUND_CREATE"),
+        (SOUND_PREPARE, "SOUND_PREPARE"),
+        (SOUND_PLAY, "SOUND_PLAY"),
+        (SOUND_STOP, "SOUND_STOP"),
+        (SOUND_CLEANUP, "SOUND_CLEANUP"),
     ];
 }
 

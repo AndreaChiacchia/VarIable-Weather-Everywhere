@@ -83,6 +83,10 @@ const _: () = {
 static APP: LazyLock<App> = LazyLock::new(App::default);
 /// Its id on the phone, 0 while it isn't there.
 static ID: AtomicU32 = AtomicU32::new(0);
+/// Asked for on the next tick: the phone's sound of an app closing.
+static CLOSES: AtomicBool = AtomicBool::new(false);
+/// Why it closed: by Back, to the phone's home.
+const BY_BACK: u32 = 0;
 /// The thread that draws it, from the first time it is opened.
 static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
@@ -165,7 +169,9 @@ unsafe extern "C" fn wheel(_user: usize, notches: i32) {
     guarded("the wheel", || APP.wheel(notches));
 }
 
-unsafe extern "C" fn closed(_user: usize, _why: u32) {
+unsafe extern "C" fn closed(_user: usize, why: u32) {
+    // (Put away, or with a call or a menu over it, the game has its own sound for that.)
+    CLOSES.store(why == BY_BACK, Ordering::Relaxed);
     guarded("closed", || APP.closed());
 }
 
@@ -209,6 +215,9 @@ pub fn feed() {
             && let Some(report) = runtime::report()
         {
             APP.tell(report, now);
+        }
+        if CLOSES.load(Ordering::Relaxed) && runtime::app_closed().is_some() {
+            CLOSES.store(false, Ordering::Relaxed);
         }
     });
 }

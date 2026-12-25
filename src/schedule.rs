@@ -424,7 +424,8 @@ impl Schedule {
             let sky = l.sky.map_or(String::new(), |h| format!(", weather then: {}", weather_name(h)));
             let _ = writeln!(out, "  Asked {}{sky}", time(l.last, now));
             for t in &l.told {
-                let what = format!("{}, {:.0}°", weather_name(t.weather), t.degrees);
+                // (Cut to a whole degree, as the phone writes it.)
+                let what = format!("{}, {}°", weather_name(t.weather), t.degrees as i32);
                 let _ = writeln!(out, "    in {:<4} {:<18} {what:<28} {}", format!("{} h", t.hours), time(t.at, now), t.came_text());
             }
         }
@@ -692,7 +693,7 @@ COMING UP, unless a mission or a loaded save changes it
 THE PHONE'S WEATHER APP: what it was told, and what then came
   So far: 1 right, 0 right but up to 15 min early or late, 0 wrong, 0 changed by a mission.
   Asked 14:05, weather then: Shower
-    in 1 h  15:05              Thunder and lightning, 19°   right
+    in 1 h  15:05              Thunder and lightning, 18°   right
     in 24 h tomorrow 14:05     Sunny, 25°                   not yet
 
 EARLIER: the weather the game showed, newest first

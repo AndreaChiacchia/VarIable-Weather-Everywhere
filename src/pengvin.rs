@@ -181,7 +181,12 @@ unsafe extern "C" fn forecast_asked(_user: usize, _hash: u64, args: *const u64, 
         // SAFETY: the call's own argument cells, as many as the host says.
         let q = Question::read(unsafe { std::slice::from_raw_parts(args, argc as usize) })?;
         let h = host()?;
-        let (weather, temperature) = runtime::forecast(&q)?;
+        let read = |at| {
+            let mut v = [0u8; 4];
+            // SAFETY: guarded by the host: a variable of the script's, into four bytes of ours.
+            unsafe { (h.memory.read)(at, v.as_mut_ptr(), v.len()) }.then_some(v)
+        };
+        let (weather, temperature) = runtime::forecast(&q, q.theirs(read))?;
         // SAFETY: guarded by the host: the script's variables the game has just written to.
         q.answer(weather, temperature, |at, v| unsafe { (h.memory.write)(at, v.as_ptr(), v.len()) }).then_some(())
     });

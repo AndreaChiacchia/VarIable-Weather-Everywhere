@@ -131,6 +131,14 @@ fn noun(k: Kind) -> &'static str {
 }
 
 impl Sky {
+    /// As it is by night: a sunny sky is a clear one then.
+    fn by_night(self) -> Sky {
+        let called = |k| if k == Kind::Sunny { Kind::Clear } else { k };
+        let kind = called(self.kind);
+        let mix = self.mix.map(|(k, share)| (called(k), share)).filter(|(k, _)| *k != kind);
+        Sky { kind, mix, ..self }
+    }
+
     pub fn wet(&self) -> Wet {
         let (main, other) = (rain_of(self.kind), self.mix.map_or((0.0, 0.0), |(k, share)| (rain_of(k), share as f32 / 100.0)));
         match (main > 0.0, other.0 > 0.0) {
@@ -163,27 +171,25 @@ impl Sky {
         }
     }
 
+    /// The other weather of a mix shows in it: some sun behind the clouds, or rain, or a storm.
     pub fn icon(&self, night: bool) -> Icon {
         let by = |day, dark| if night { dark } else { day };
-        // Some rain from the other weather of a mix shows.
-        if self.mix.is_some_and(|(k, share)| share >= SHOWS && k.is_wet()) && !self.kind.is_wet() {
-            return if self.kind.is_fair() { by(Icon::SunRain, Icon::MoonRain) } else { Icon::CloudRain };
-        }
+        let other = self.mix.filter(|&(_, share)| share >= SHOWS).map(|(k, _)| k);
+        let either = |f: fn(Kind) -> bool| f(self.kind) || other.is_some_and(f);
         match self.kind {
-            Kind::Sunny | Kind::Clear | Kind::HighPressure => match self.mix {
-                Some((k, share)) if share >= SHOWS && !k.is_fair() => by(Icon::SunCloud, Icon::MoonCloud),
-                _ => by(Icon::Sun, Icon::Moon),
-            },
+            Kind::Hurricane => Icon::Hurricane,
+            _ if either(Kind::is_stormy) => Icon::Storm,
+            _ if either(Kind::is_wet) && either(Kind::has_open_sky) => by(Icon::SunRain, Icon::MoonRain),
+            Kind::Rain | Kind::HeavyRain => Icon::Rain,
+            _ if either(Kind::is_wet) => Icon::CloudRain,
             Kind::Haze => by(Icon::Haze, Icon::Mist),
             Kind::Misty | Kind::Fog => Icon::Mist,
-            Kind::ScatteredClouds | Kind::MixedSky => by(Icon::SunCloud, Icon::MoonCloud),
+            k if k.is_fair() && other.is_some_and(|k| matches!(k, Kind::Haze | Kind::Misty | Kind::Fog)) => by(Icon::Haze, Icon::Mist),
+            k if k.is_fair() && other.is_none_or(Kind::is_fair) => by(Icon::Sun, Icon::Moon),
+            _ if either(Kind::has_open_sky) => by(Icon::SunCloud, Icon::MoonCloud),
             Kind::Clouds => by(Icon::Clouds, Icon::MoonCloud),
-            Kind::LightOvercast | Kind::Overcast | Kind::MixedHeavy | Kind::DarkOvercast => Icon::Clouds,
-            Kind::ShowerClear | Kind::ShowerMixed => by(Icon::SunRain, Icon::MoonRain),
-            Kind::Drizzle | Kind::Shower => Icon::CloudRain,
-            Kind::Rain | Kind::HeavyRain => Icon::Rain,
-            Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm | Kind::TropicalStorm => Icon::Storm,
-            Kind::Hurricane => Icon::Hurricane,
+            Kind::LightOvercast => Icon::Clouds,
+            _ => Icon::Overcast,
         }
     }
 }
@@ -304,6 +310,20 @@ impl Report {
             if let Some(o) = old.spans.iter().find(same).filter(|o| after < o.from && o.from < before) {
                 span.from = o.from;
             }
+        }
+    }
+
+    /// Calls each weather that comes by night, or is there now, what it is by night.
+    pub fn name_nights(&mut self) {
+        let mut spans = std::mem::take(&mut self.spans);
+        for span in &mut spans {
+            if self.night(span.from.max(self.now)) {
+                span.sky = span.sky.take().map(Sky::by_night);
+            }
+        }
+        self.spans = spans;
+        if self.night(self.now) {
+            self.sky = self.sky.take().map(Sky::by_night);
         }
     }
 
@@ -546,6 +566,65 @@ pub mod tests {
         let here = with(&[(0, Hurricane), (90, Rain)]);
         assert_eq!(here.warning(), Some(Warning { from: NOW, to: NOW + 90, storms: None }));
         assert_eq!(with(&[(0, Clouds), (1_441, Hurricane)]).warning(), None);
+    }
+
+    #[test]
+    fn each_weather_has_its_icon_by_day_and_by_night() {
+        use Kind::*;
+        let icons = |kind, mix| [false, true].map(|night| sky(kind, mix, 20).icon(night));
+        for k in Kind::ALL {
+            let want = match k {
+                Sunny | Clear | HighPressure => [Icon::Sun, Icon::Moon],
+                Haze => [Icon::Haze, Icon::Mist],
+                Misty | Fog => [Icon::Mist; 2],
+                ScatteredClouds | MixedSky => [Icon::SunCloud, Icon::MoonCloud],
+                Clouds => [Icon::Clouds, Icon::MoonCloud],
+                LightOvercast => [Icon::Clouds; 2],
+                Overcast | MixedHeavy | DarkOvercast => [Icon::Overcast; 2],
+                ShowerClear | ShowerMixed => [Icon::SunRain, Icon::MoonRain],
+                Drizzle | Shower => [Icon::CloudRain; 2],
+                Rain | HeavyRain => [Icon::Rain; 2],
+                Thunder | ThunderLightning | Thunderstorm | TropicalStorm => [Icon::Storm; 2],
+                Hurricane => [Icon::Hurricane; 2],
+            };
+            assert_eq!(icons(k, None), want, "{k:?}");
+            // A little of another weather doesn't show.
+            assert_eq!(icons(k, Some((Thunder, SHOWS - 1))), want, "{k:?}");
+        }
+        for (main, other, day) in [
+            (Overcast, Sunny, Icon::SunCloud),
+            (Sunny, Clouds, Icon::SunCloud),
+            (Sunny, Clear, Icon::Sun),
+            (Sunny, Haze, Icon::Haze),
+            (Clear, Misty, Icon::Haze),
+            (Overcast, Clouds, Icon::Overcast),
+            (Rain, Clear, Icon::SunRain),
+            (Clear, Drizzle, Icon::SunRain),
+            (Rain, Overcast, Icon::Rain),
+            (Fog, Drizzle, Icon::CloudRain),
+            (Rain, Thunder, Icon::Storm),
+            (Overcast, Thunder, Icon::Storm),
+            (Hurricane, Rain, Icon::Hurricane),
+        ] {
+            assert_eq!(icons(main, Some((other, 40)))[0], day, "{main:?} and {other:?}");
+        }
+    }
+
+    #[test]
+    fn it_is_not_sunny_by_night() {
+        use Kind::*;
+        // 18:03, and dark from 19:30 to 6:50.
+        let mut r = with(&[(0, Sunny), (120, Sunny), (300, Rain), (840, Sunny)]);
+        r.spans[1].sky = Some(sky(Sunny, Some((Clear, 30)), 20));
+        r.spans[2].sky = Some(sky(Clouds, Some((Sunny, 30)), 20));
+        r.name_nights();
+        let skies: Vec<_> = r.spans.iter().map(|s| s.sky.clone().unwrap()).map(|s| (s.kind, s.mix)).collect();
+        assert_eq!(skies, [(Sunny, None), (Clear, None), (Clouds, Some((Clear, 30))), (Sunny, None)]);
+        assert_eq!(r.sky.as_ref().map(|s| s.kind), Some(Sunny));
+        // Later, with the first of them still there.
+        r.now += 100;
+        r.name_nights();
+        assert_eq!((r.sky.unwrap().kind, r.spans[0].sky.as_ref().unwrap().kind), (Clear, Clear));
     }
 
     #[test]

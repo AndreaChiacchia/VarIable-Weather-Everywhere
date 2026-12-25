@@ -160,9 +160,13 @@ pub struct Runtime {
     /// The coming weathers as worked out last, and for which tick (its game timer).
     coming: Option<(u64, Vec<Coming>)>,
     forecast_logged: bool,
+    /// The game's own forecasts, the first few, for the log.
+    own_forecasts: Vec<String>,
     /// The county the player is in, for the mod's own app.
     #[cfg(target_os = "linux")]
     place: crate::app::place::Place,
+    #[cfg(target_os = "linux")]
+    sounds: crate::app::sound::Sounds,
     /// How fast the game's own clock runs.
     pace: Pace,
     /// Time skipped on the game's clock.
@@ -271,8 +275,11 @@ impl Runtime {
             last_look: None,
             coming: None,
             forecast_logged: false,
+            own_forecasts: Vec::new(),
             #[cfg(target_os = "linux")]
             place: Default::default(),
+            #[cfg(target_os = "linux")]
+            sounds: Default::default(),
             pace: Pace::default(),
             skips: Skips::default(),
             schedule: None,
@@ -537,6 +544,10 @@ impl Runtime {
         if !self.cfg.seasonal {
             seasonal.clear();
         }
+        let bare = self.without_icon(available.iter().map(|&k| Weather::from(k)).chain(seasonal.iter().copied()));
+        seasonal.retain(|w| !bare.contains(w));
+        let seasonal_only: Vec<Kind> = available.iter().copied().filter(|&k| bare.contains(&k.into())).collect();
+        available.retain(|k| !seasonal_only.contains(k) || seasonal.iter().any(|w| w.kind == *k));
         let missing: Vec<&str> = Kind::ALL.iter().filter(|k| !available.contains(k)).map(|k| k.name()).collect();
         log!(
             "weathers the mod can use: {}{}",
@@ -544,20 +555,6 @@ impl Runtime {
             if missing.is_empty() { String::new() } else { format!("; not in this game: {}", missing.join(", ")) }
         );
         log!("spring, summer and autumn versions of them that come too: {}", seasonal.len());
-        if self.cfg.phone_forecast && self.n.has(id::GET_WEATHER_NAME) {
-            // SAFETY: (u32 weather) -> u64: a lookup, of a weather the game has.
-            let n = &mut self.n;
-            let nameless: Vec<String> = available
-                .iter()
-                .map(|&k| Weather::from(k))
-                .chain(seasonal.iter().copied())
-                .filter(|w| unsafe { n.call(id::GET_WEATHER_NAME, &[u32_arg(w.hash)]) }.is_some_and(|r| r[0] == 0))
-                .map(Weather::name)
-                .collect();
-            if !nameless.is_empty() {
-                log!("the phone's Weather app has no name for: {}", nameless.join(", "));
-            }
-        }
         if available.iter().filter(|k| !k.is_fair()).count() >= 3 {
             let per = brain::WEATHER_MINUTES_PER_REAL_MINUTE;
             let tuning = brain::Tuning::new(
@@ -572,7 +569,7 @@ impl Runtime {
             .with_fades(self.cfg.fades)
             .with_mixes(self.cfg.mixes);
             let mut engine = brain::Engine::new(tuning, self.seed, available);
-            engine.seasonal = seasonal;
+            (engine.seasonal, engine.seasonal_only) = (seasonal, seasonal_only);
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 let (planned, changed) = (saved.planned.len(), saved.settings != engine.settings());
@@ -622,6 +619,55 @@ impl Runtime {
         } else {
             log!("weather spells: OFF (fewer than three usable weathers)");
         }
+    }
+
+    /// Which of these weathers the phone has no icon for, by day or by night. Its home screen and its
+    /// Weather app go by the weather there is, so in one of those they show no icon and 0 degrees. The
+    /// log gets what icon each has. None of them where it can't be asked, or where most would be left out:
+    /// then it isn't the weathers that are wrong.
+    fn without_icon(&mut self, all: impl Iterator<Item = Weather>) -> Vec<Weather> {
+        let (mut bare, mut icons, mut lacking) = (Vec::new(), Vec::<((u64, u64), Vec<String>)>::new(), Vec::new());
+        for w in all {
+            let args = [u32_arg(w.hash), bool_arg(false)];
+            // SAFETY: on a script's thread; (u32 weather) -> u64, and (u32 weather, bool in the player's
+            // unit) -> f32: lookups, of a weather the game has.
+            let mut ask = |id, n: usize| unsafe { self.n.ask(id, &args[..n]) }.map(|r| r[0]);
+            let (Some(day), Some(night)) = (ask(id::GET_WEATHER_ICON, 1), ask(id::GET_WEATHER_NIGHT_ICON, 1)) else {
+                return Vec::new();
+            };
+            if day == 0 || night == 0 {
+                bare.push(w);
+                continue;
+            }
+            match icons.iter_mut().find(|(icon, _)| *icon == (day, night)) {
+                Some((_, names)) => names.push(w.name()),
+                None => icons.push(((day, night), vec![w.name()])),
+            }
+            let rest = [
+                (id::GET_WEATHER_BACKGROUND, 1, "background"),
+                (id::GET_WEATHER_WORDS, 1, "words"),
+                (id::GET_WEATHER_TYPE_TEMPERATURE, 2, "temperature"),
+            ];
+            for (.., what) in rest.into_iter().filter(|&(id, n, _)| ask(id, n) == Some(0)) {
+                lacking.push(format!("{what} for {}", w.name()));
+            }
+        }
+        let known: usize = icons.iter().map(|(_, names)| names.len()).sum();
+        let list: Vec<String> = icons.iter().map(|((day, night), names)| format!("{day:#x}/{night:#x} {}", names.join(", "))).collect();
+        log!("the phone's icons for them, by day/by night: {}", if list.is_empty() { "none".into() } else { list.join("; ") });
+        if !lacking.is_empty() {
+            log!("the phone has an icon, but no {}", lacking.join(", no "));
+        }
+        if bare.is_empty() {
+            return bare;
+        }
+        let names = bare.iter().map(|w| w.name()).collect::<Vec<_>>().join(", ");
+        if bare.len() >= known {
+            log!("the phone has no icon for {names}: too many to leave out, so they come all the same");
+            return Vec::new();
+        }
+        log!("left out, as the phone has no icon for them: {names}");
+        bare
     }
 
     // --- Reading the game --------------------------------------------------------------------------
@@ -925,8 +971,11 @@ impl Runtime {
             _ => (6.5, 19.5),
         };
         // SAFETY: as above.
-        let place = unsafe { self.place.name(&mut self.n) };
-        Some(Report {
+        let place = unsafe {
+            self.sounds.look(&mut self.n);
+            self.place.name(&mut self.n)
+        };
+        let mut report = Report {
             place,
             now: game_min,
             clock24,
@@ -937,7 +986,9 @@ impl Runtime {
             sky,
             spans,
             end: game_min + (report::HOURS * 60.0) as i64,
-        })
+        };
+        report.name_nights();
+        Some(report)
     }
 
     /// A weather for the app, with its temperature in the player's unit. `None` for one the mod
@@ -945,18 +996,40 @@ impl Runtime {
     #[cfg(target_os = "linux")]
     fn app_sky(&mut self, weather: u32, mix: Option<(u32, u8)>) -> Option<report::Sky> {
         let kind = Kind::of_sky(weather)?;
-        // SAFETY: on a script's thread; (u32 weather, bool in the player's unit) -> f32, a lookup.
-        let t = unsafe { self.n.ask(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(weather), bool_arg(true)]) };
+        // SAFETY: on a script's thread; (u32 weather) -> u64, and (u32 weather, bool in the player's unit)
+        // -> f32: lookups.
+        let t = unsafe {
+            // A mission's weather can be one that the game has no temperature for: then the mod's own of
+            // that kind tells it.
+            let known = self.n.ask(id::GET_WEATHER_ICON, &[u32_arg(weather)]).is_none_or(|r| r[0] != 0);
+            self.n.ask(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(if known { weather } else { kind.hash() }), bool_arg(true)])
+        };
         let degrees = t.map(|r| f32::from_bits(r[0] as u32)).filter(|t| t.is_finite()).map(|t| t as i32);
         // (Two versions of one kind are one weather here.)
         let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share))).filter(|(k, _)| *k != kind);
         Some(report::Sky { kind, mix, degrees })
     }
 
+    /// The game's own answers to the first of the app's calls, for the log, beside what such a weather has
+    /// now: whether the game reckons with the hour of the day in what it tells for later.
+    fn note_own_forecast(&mut self, q: &Question, theirs: Option<(u32, f32)>) {
+        const ENOUGH: usize = 6;
+        let Some((weather, t)) = theirs.filter(|_| self.own_forecasts.len() < ENOUGH) else { return };
+        // SAFETY: in a script's call of a command, on its thread; (u32 weather, bool in the player's
+        // unit) -> f32, a lookup.
+        let now = unsafe { self.n.ask(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(weather), bool_arg(q.players_unit)]) };
+        let now = now.map_or("?".into(), |r| format!("{:.1}", f32::from_bits(r[0] as u32)));
+        self.own_forecasts.push(format!("in {} h {} {t:.1} (now {now})", q.hours, brain::hash_name(weather)));
+        if self.own_forecasts.len() == ENOUGH {
+            log!("the game's own forecast, in degrees: {}", self.own_forecasts.join(", "));
+        }
+    }
+
     /// The mod's weather the phone's Weather app asks about, and its temperature. `None` leaves the
     /// game's own answer: where [`Runtime::look_ahead`] has none, and for a time the mod leaves the
     /// sky to the game.
-    fn forecast(&mut self, q: &Question) -> Option<(u32, f32)> {
+    fn forecast(&mut self, q: &Question, theirs: Option<(u32, f32)>) -> Option<(u32, f32)> {
+        self.note_own_forecast(q, theirs);
         let (look, game_min) = self.last_look?;
         let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
         let after = |hours: f32| look.clock_min + pace.minutes_ahead(hours, game_min, minute_ms);
@@ -1646,11 +1719,11 @@ pub fn install(rt: Runtime) {
 const FORECAST_TRIES: u32 = 20;
 
 /// The mod's answer to the phone's Weather app (on the thread of the script that asks), if it has
-/// one: a weather and its temperature.
-pub fn forecast(q: &Question) -> Option<(u32, f32)> {
+/// one: a weather and its temperature. `theirs` is the game's.
+pub fn forecast(q: &Question, theirs: Option<(u32, f32)>) -> Option<(u32, f32)> {
     for _ in 0..FORECAST_TRIES {
         if let Ok(mut g) = RT.try_lock() {
-            return g.as_mut()?.forecast(q);
+            return g.as_mut()?.forecast(q, theirs);
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
@@ -1665,6 +1738,21 @@ pub fn report() -> Option<Option<Report>> {
         return Some(None);
     }
     look_at(&RT, |rt| rt.as_mut().and_then(Runtime::report))
+}
+
+/// The mod's own app has closed: the phone's sound for that, on a script's thread. `None` as for
+/// [`report`].
+#[cfg(target_os = "linux")]
+pub fn app_closed() -> Option<()> {
+    if crate::hook::stopped() {
+        return Some(());
+    }
+    look_at(&RT, |rt| {
+        if let Some(rt) = rt.as_mut() {
+            // SAFETY: on a script's thread, as the caller is.
+            unsafe { rt.sounds.close(&mut rt.n) };
+        }
+    })
 }
 
 /// `f` with what `m` holds, unless that is in use. A panic in `f` goes on once `m` is free again, so it
