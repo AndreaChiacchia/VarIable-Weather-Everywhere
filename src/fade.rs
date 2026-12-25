@@ -359,7 +359,7 @@ impl Kept {
         self.note(sky);
         let shares = self.shares.map_or("-".into(), |(lo, hi)| format!("{:.0}% to {:.0}%", lo * 100.0, hi * 100.0));
         format!(
-            "{} of {} steps taken by the game; the second one's share went from {shares}; its largest step was {}",
+            "{} of {} steps taken by the game; the second one's share was {shares}; its largest step was {}",
             self.record.followed,
             self.record.steps,
             self.record.largest_step()

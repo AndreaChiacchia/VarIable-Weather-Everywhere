@@ -1,10 +1,17 @@
 //! Shows what the weather does over hours of play, without the game.
 //!
-//! `cargo run --release --example simulate -- [variance] [hours of play] [seed] [fair_share] [light_share] [sunny_breaks] [long_spells] [real minutes an in-game day lasts]`
+//! `cargo run --release --example simulate -- [variance] [hours of play] [seed] [fair_share] [light_share] [sunny_breaks] [long_spells] [real minutes an in-game day lasts] [mixes]`
 
 use std::collections::HashMap;
 
 use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Spell, SpellKind, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, hash};
+
+/// A mix that came: how many steps its two weathers are apart, and the least and most of the other one.
+struct Mix {
+    apart: u32,
+    least: f32,
+    most: f32,
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -18,9 +25,11 @@ fn main() {
     let long = args.get(7).and_then(|v| LongSpells::parse(v)).unwrap_or(LongSpells::Rare);
     // The game's clock at its usual speed: 5 real seconds a minute.
     let day_min = per * args.get(8).and_then(|v| v.parse().ok()).filter(|m| (10..=1_440).contains(m)).unwrap_or(120);
+    let mixes: u64 = args.get(9).and_then(|v| v.parse().ok()).unwrap_or(33).min(100);
     let tuning = Tuning::new(variance, true, fair, (10 * per as u64, 90 * per as u64), false)
         .with_sun(light, sunny)
         .with_long(long)
+        .with_mixes(mixes)
         .with_fades(Fades::Varied);
     let mut e = Engine::new(tuning, seed, Kind::ALL.to_vec());
     e.day_min = day_min;
@@ -35,16 +44,20 @@ fn main() {
     let mut by_spell: HashMap<SpellKind, (i64, i64)> = HashMap::new(); // all of it, and the open sky in it
     let mut in_spell: HashMap<(SpellKind, &str), i64> = HashMap::new();
     let mut spells: Vec<Spell> = Vec::new();
+    let mut mixed: Vec<Mix> = Vec::new();
+    let mut weathers = 0u64;
+    let mut last_changes = 0;
     while min < start + play_hours * 60 * per {
         let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
+        let (from, to, blend) = e.sky(now).unwrap_or((hash::SUNNY, hash::SUNNY, 0.0));
         let l = Look {
             now_ms: now,
             clock_min: min,
             busy: false,
             quiet: false,
-            from: hash::SUNNY,
-            to: hash::SUNNY,
-            blend: 0.0,
+            from,
+            to,
+            blend,
             holder,
             hour: hour_at(min),
         };
@@ -60,13 +73,34 @@ fn main() {
             Some(s) if (s.kind, s.start_min) == (spell.kind, spell.start_min) => *s = spell,
             _ => spells.push(spell),
         }
-        let label = format!("{} [{}]", e.current.map_or("-", |c| c.kind.name()), spell.kind.name());
+        // The other one of a mix, and its share.
+        let with = e.partner.map(|p| (p.weather.kind, p.share_at(min)));
+        if e.changes != last_changes {
+            last_changes = e.changes;
+            weathers += 1;
+            if let (Some(c), Some((k, _))) = (e.current, with) {
+                mixed.push(Mix { apart: c.kind.level().abs_diff(k.level()), least: 1.0, most: 0.0 });
+            }
+        }
+        if let (Some(m), Some((_, share))) = (mixed.last_mut(), with) {
+            (m.least, m.most) = (m.least.min(share), m.most.max(share));
+        }
+        // The stronger one, as the phone and the game have it.
+        let shown_now = match with {
+            Some((k, share)) if share > 0.5 => Some(k),
+            _ => e.current.map(|c| c.kind),
+        };
+        let what = match (e.current, with) {
+            (Some(c), Some((k, _))) => format!("{} + {}", c.kind.name(), k.name()),
+            (c, _) => c.map_or("-", |c| c.kind.name()).to_string(),
+        };
+        let label = format!("{what} [{}]", spell.kind.name());
         let of_spell = by_spell.entry(spell.kind).or_insert((0, 0));
         of_spell.0 += 5;
-        if e.current.is_some_and(|c| c.kind.is_fair()) {
+        if shown_now.is_some_and(|k| k.is_fair()) {
             of_spell.1 += 5;
         }
-        let shown_now = e.current.map_or("-", |c| c.kind.name());
+        let shown_now = shown_now.map_or("-", |k| k.name());
         *by.entry(shown_now.to_string()).or_insert(0) += 5;
         *in_spell.entry((spell.kind, shown_now)).or_insert(0) += 5;
         match &mut shown {
@@ -86,7 +120,7 @@ fn main() {
     }
 
     println!(
-        "variance {}, fair_share {fair}, light_share {light}, sunny_breaks {}, long_spells {}, {play_hours} hours of play, an in-game day of {} minutes, seed {seed}\n",
+        "variance {}, fair_share {fair}, light_share {light}, sunny_breaks {}, long_spells {}, mixes {mixes}, {play_hours} hours of play, an in-game day of {} minutes, seed {seed}\n",
         variance.name(),
         sunny.name(),
         long.name(),
@@ -158,5 +192,21 @@ fn main() {
         fades.iter().min().unwrap_or(&0),
         fades.iter().max().unwrap_or(&0)
     );
+    if !mixed.is_empty() {
+        let percent = |n: usize| n as f64 * 100.0 / mixed.len() as f64;
+        let far = |steps: u32| percent(mixed.iter().filter(|m| m.apart >= steps).count());
+        let mut moved: Vec<f32> = mixed.iter().map(|m| (m.most - m.least) * 100.0).collect();
+        moved.sort_by(f32::total_cmp);
+        println!(
+            "mixes: {:.0}% of the weathers; {:.0}% of them two or more steps apart, {:.1}% three or more, {:.1}% five or more; their shares move by {:.0}% (half of them less), {:.0}% in one of ten; in {:.0}% the stronger one changes",
+            mixed.len() as f64 * 100.0 / weathers.max(1) as f64,
+            far(2),
+            far(3),
+            far(5),
+            moved[moved.len() / 2],
+            moved[moved.len() * 9 / 10],
+            percent(mixed.iter().filter(|m| m.least < 0.5 && m.most > 0.5).count())
+        );
+    }
     println!("raining (drizzle to hurricane): {:.1}%", wet as f64 * 100.0 / total as f64);
 }

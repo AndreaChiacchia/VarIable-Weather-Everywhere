@@ -32,6 +32,12 @@ fair spell is the same in every chapter. Missions keep their own weather.
   spell's few. There is no thunder and no storm in one, never two in a row, and a rainy one doesn't
   come next to a storm system. The phone shows it coming, and sleep takes you through it.
   (`long_spells`: `off`, `rare` or `sometimes`, one in about 4 days.)
+* **Mixes of two.** About one weather in three is two at once: clouds 60% and overcast 40%, say. Who
+  goes with whom is a matter of odds, with nothing ruled out for being odd: mostly a close one, one in
+  five or so a step further off, a few further still, and once in a long while sun with a storm. The
+  shares wander while the mix lasts, some hardly at all, some so far that the other weather becomes
+  the stronger one. (`mixes`: the percentage of weathers that are one. In a long spell neither of
+  the two is a storm.)
 * **Every version of a weather.** The game has most weathers in up to four versions: a general one and
   one each for spring, summer and autumn. The mod uses them all in every chapter: each time a weather
   comes, it is one of its versions at random. How likely each weather is stays the same (`seasonal`).
@@ -67,14 +73,16 @@ fair spell is the same in every chapter. Missions keep their own weather.
   of building up from clear skies. The very first time, it starts partway through a spell, so
   you may load straight into a storm.
 * **No two fades alike.** Every change takes its own time, whatever the two weathers are: mostly 1
-  to 2 minutes, now and then only half a minute, or up to 4. That is half of the time the new
-  weather lasts at most, but never under half a minute (`fades = even`: always 45 to 90 seconds). The
+  to 2 minutes, now and then only half a minute, and about one in six a slow one of 4 to 10. A fade takes
+  half of the time the new weather lasts at most, a slow one two thirds, but never under half a minute
+  (`fades = even`: always 45 to 90 seconds). The
   mod moves the sky along a little every frame, the way the game's own weather changes go, so that
   all of it fades and nothing jumps at the end (only loading in and dark screens are instant). The log says
   how each fade went.
 * Thundery weathers add lightning flashes, each at its own pace: now and then in plain thunder,
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
-  or a hurricane. They start and stop halfway through a fade.
+  or a hurricane. They start and stop halfway through a fade. In a mix with a thundery weather they come
+  further apart, the smaller its share.
 * **Rain that falls, if you turn it on.** Most of the game's rain weathers bring the clouds but no
   rain, because the precipitation presets they point at are dry. With `rain_fix = 1` (off by default)
   the mod gives each of them the game's own rainy preset of its kind (drizzle, rain, shower,
@@ -89,7 +97,7 @@ fair spell is the same in every chapter. Missions keep their own weather.
   over, the mod fades back to its own, whatever the spell. That includes a weather you hold with a
   menu.
 * **The phone knows.** Under PengVIn the phone's Weather app forecasts the mod's weather: the next
-  five hours and tomorrow (`phone_forecast`). A mission can still hold it up, or move it by setting
+  five hours and tomorrow (`phone_forecast`). Of a mix it shows the stronger one. A mission can still hold it up, or move it by setting
   the clock.
 * **The weather doesn't wait while you sleep.** Under PengVIn it moves on with the clock, so you
   sleep through the rain and wake up in the weather the forecast had for that hour (`sleep`). The
@@ -191,14 +199,15 @@ fade back to its own.
 | `spell_minutes_min` / `spell_minutes_max` | `10` / `90` | How long a spell lasts, in real minutes of play. |
 | `long_spells` | `rare` | Rainy, grey or sunny weather that settles in for half an in-game day to two: `off`, `rare` (one in about 10 in-game days) or `sometimes` (one in about 4). |
 | `variance` | `high` | How restless the weather is: `low` (each weather lasts 6–16 minutes, few storm systems), `medium` (5–14), `high` (4–12, storm systems often), `extreme` (3–8, storm systems half the time). |
-| `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 4 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
+| `fades` | `varied` | How long the change from one weather to the next takes: `varied` (each its own, 30 seconds to 10 minutes, mostly 1 to 2) or `even` (always 45 to 90 seconds). |
+| `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `seasonal` | `1` | The weathers also come in the game's spring, summer and autumn versions, at random and in any chapter. `0`: the general versions only. |
 | `rain_fix` | `0` | `1`: rain weathers whose precipitation preset is dry get the game's own rainy one, so the rain falls. Missions that set their own weather keep the game's presets. `0`: the presets are left alone, and only some of the rain weathers rain; the log lists which ones should. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather (PengVIn 0.3.1 or newer). `0`: the game's own forecast, which knows nothing of the mod. |
 | `sleep` | `1` | The weather moves on while you sleep, or skip time some other way (PengVIn 0.3.1 or newer). `0`: it waits, as it was when you went to bed. |
 | `schedule` | `1` | Keep `VarIableWeather.schedule.txt` up to date as you play ([below](#the-schedule)). `0`: no such file. |
-| `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm` or `Rain (summer)`. |
+| `force` | `none` | One weather all the time instead of the spells, e.g. `Thunderstorm` or `Rain (summer)`, or one mix, e.g. `Clouds 60% + Overcast 40%`. |
 | `dev` | `0` | Development mode (below). |
 
 ## The schedule
@@ -212,6 +221,7 @@ NOW
 
 COMING UP, unless a mission or a loaded save changes it
   15:40              Changeable: Rain                     in 4 min of play
+  16:55              Changeable: Clouds 60% + Overcast 40% in 10 min of play
   tomorrow 00:40     Fair: Sunny                          in 1h07 of play
 
 THE PHONE'S WEATHER APP: what it was told, and what then came
@@ -230,7 +240,8 @@ EARLIER: the weather the game showed, newest first
   for 1 to 5 hours from the minute it asks, and its tomorrow is 24 hours on. The weather that came is
   read from the game, not from the mod's plans. The names are the mod's: the app may word them
   differently.
-* **Earlier** has the last 60 weathers, a mission's own included.
+* **Earlier** has the last 60 weathers, a mission's own included. A mix has the share its stronger
+  weather had meanwhile, such as `Clouds 51 to 70% + Overcast`.
 
 The file from the last time you played becomes `VarIableWeather.schedule.previous.txt`.
 
@@ -290,6 +301,15 @@ Weather changes go through the game's own commands, each of which takes the game
   held. A hold over a state that is still on another weather also takes an
   extra step in the game (at `0x1D9081B`, a hard cut by the look of it), which is why stepping used
   to snap at the hold: it was held with the state still between the two.
+* A mix is that state left part way: from Clouds to Overcast, 40% of the way, sent again every frame, a
+  little further or back as the shares wander. (The game's cycle passes through the same states, but
+  never stays in one.) The state has room for two weathers, so a change out of a mix goes by way of one
+  of the two, and one into a mix by one of its two, all at an even speed. While a mix is up, the
+  first of its two is held under it (`SET_WEATHER_TYPE`, hold but not now), which leaves the sky as it
+  is: by that hold the mod tells whether a mission takes the weather or clears it.
+* A game that doesn't keep a mix where the mod puts it for ten seconds, or that has broken off three in
+  a row outside missions, gets no more of them until it is started again: the mod fades to single
+  weathers and the log says so. The log also has the shares each mix went through.
 * A change left alone would be finished by the game in a minute, and then the game goes its own way.
   So it waits, re-sent as it is, while the screen is dark, and is ended at once if a mission takes
   the weather or the mod is switched off.
@@ -351,7 +371,7 @@ mod by itself. Its next hours and tomorrow come from `GET_WEATHER_FORECAST`, whi
 own calendar. Under PengVIn the mod watches the scripts' calls of that command (the host's native
 watch) and, once the game has answered, writes its own coming weather and that weather's temperature
 over the answer. The coming weather is read off the plan, each weather from halfway through the
-fade to it. If the command can't be watched, the log says so and the app keeps the game's forecast.
+fade to it, and of a mix the one that has the larger share at that minute. If the command can't be watched, the log says so and the app keeps the game's forecast.
 
 Sleeping makes the game's clock jump, and so do loaded saves and missions. They are told apart by who
 moves the clock: scripts do it with a few commands (`SET_CLOCK_TIME`, `ADD_TO_CLOCK_TIME` and others),
@@ -369,8 +389,8 @@ that faults is logged instead of crashing the game, and after 20 faults the mod 
 
 The weather logic in `src/brain.rs` makes no game calls, so it is unit-tested: `cargo test`.
 So is the schedule (`src/schedule.rs`).
-`examples/simulate.rs` shows a timeline, the time shares and the fade lengths over any number of
-hours of play.
+`examples/simulate.rs` shows a timeline, the time shares, the mixes and the fade lengths over any
+number of hours of play.
 `examples/offline_check.rs` runs the binding and site checks against a `game_scarlett_master.exe`
 on disk without starting it.
 
