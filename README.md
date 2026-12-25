@@ -52,7 +52,8 @@ This mod fixes that, without making you play further into the story. The weather
   rains, the game's own rain in fair spells included (`rain_fix`).
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather
   back so the mission plays with it, and takes over again about 20 seconds after the mission
-  ends. Side jobs that leave the weather alone keep the mod's weather. Loading screens, fades and character switches pause it without undoing anything.
+  ends. It goes on from the sky the mission left: over a clear one the clouds build first, so a
+  storm from before the mission doesn't drop straight back in. Side jobs that leave the weather alone keep the mod's weather. Loading screens, fades and character switches pause it without undoing anything.
 
 The game's weather drifts across the map: after a change, the new clouds and rain form nearby and
 roll over you within a couple of real minutes, so each weather lasts long enough for its clouds

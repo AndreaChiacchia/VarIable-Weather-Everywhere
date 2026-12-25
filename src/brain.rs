@@ -132,6 +132,37 @@ impl Kind {
         Kind::ALL.iter().copied().find(|k| k.hash() == h)
     }
 
+    /// The weather a sky of the game's looks like: ours, or one of the game's own types (the ones
+    /// its cycle and its missions use, also per season).
+    pub fn of_sky(h: u32) -> Option<Kind> {
+        Kind::from_hash(h).or_else(|| {
+            let name = GAME_TYPE_NAMES.iter().find(|n| joaat(n) == h)?;
+            let name = name.strip_prefix("am_").unwrap_or(name);
+            let name = ["_sp", "_su", "_au"].iter().find_map(|s| name.strip_suffix(s)).unwrap_or(name);
+            Some(match name {
+                "highpressure" | "sunny" => Kind::Sunny,
+                "clear" => Kind::Clear,
+                "misty" => Kind::Misty,
+                "fog" => Kind::Fog,
+                "haze" => Kind::Haze,
+                "scattered_clouds" | "clouds" | "mixed" => Kind::Clouds,
+                "overcast_light" => Kind::LightOvercast,
+                "overcast" | "mixed_heavy" => Kind::Overcast,
+                "dark_overcast" => Kind::DarkOvercast,
+                "drizzle" => Kind::Drizzle,
+                "shower" | "shower_clear" | "shower_mixed" => Kind::Shower,
+                "rain" | "hail" => Kind::Rain,
+                "heavyrain" => Kind::HeavyRain,
+                "thunder" => Kind::Thunder,
+                "thunder_lightning" => Kind::ThunderLightning,
+                "thunder_storm" | "thunderstorm" => Kind::Thunderstorm,
+                "tropical_storm" => Kind::TropicalStorm,
+                "hurricane" => Kind::Hurricane,
+                _ => return None,
+            })
+        })
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Kind::Sunny => "Sunny",
@@ -936,6 +967,8 @@ pub struct Engine {
     pub forced: Option<Kind>,
     /// The next take-over is at once, not blended (the game just started, or a load ended).
     snap: bool,
+    /// A mission had the weather, and the engine has not taken it again since.
+    after_mission: bool,
     /// The next spell is fair, drawn already: the rain or storm before it is easing off.
     fair_next: bool,
 }
@@ -971,6 +1004,7 @@ impl Engine {
             blends_broken: 0,
             forced: None,
             snap: false,
+            after_mission: false,
             fair_next: false,
         }
     }
@@ -1138,8 +1172,10 @@ impl Engine {
             }
         }
         let calm = self.too_stormy(l);
+        // Out of the weather we hold, else out of the sky there is: after a mission that is the
+        // mission's, whatever the last spell had before it.
+        let from = self.held.or_else(|| Kind::of_sky(l.shown())).unwrap_or(Kind::Sunny);
         // Coming out of fair weather, clouds usually build first. A light spell has no need to.
-        let from = self.held.or(self.current).or_else(|| Kind::from_hash(l.shown())).unwrap_or(Kind::Sunny);
         let first = if kind != SpellKind::Light && from.is_fair() && !self.rng.chance(30) {
             let night = foggy_hour(l.hour);
             let build: Vec<(Kind, u64)> = [
@@ -1282,6 +1318,10 @@ impl Engine {
         if l.busy {
             self.idle = Idle::Busy;
             self.settle_until = None;
+            // The mission's sky is what the weather goes on from, so nothing is there at once
+            // afterwards (missions usually start on a fade).
+            self.snap = false;
+            self.after_mission = true;
             return if self.let_go(l) { Act::Release } else { Act::Nothing };
         }
         if self.idle == Idle::Busy {
@@ -1296,10 +1336,12 @@ impl Engine {
             self.settle_until = None;
         }
         if l.quiet {
-            // A load or a fade: whatever is gone afterwards comes back at once.
-            self.snap = true;
+            // A load or a fade: whatever is gone afterwards comes back at once. Not after a
+            // mission, which often ends on a fade: its sky changes as any other does.
+            self.snap = !self.after_mission;
             return Act::Nothing;
         }
+        self.after_mission = false;
         self.idle = Idle::Running;
         let snap = std::mem::take(&mut self.snap);
 
@@ -1382,6 +1424,15 @@ impl Engine {
                     self.stormy_since = None;
                 }
                 return Act::Hold(k);
+            }
+            // The sky is someone else's now (a mission's, mostly). A weather that can't come
+            // straight out of it (a storm over a clear sky) doesn't: the spell goes on from there.
+            let sky = Kind::of_sky(l.shown()).unwrap_or(Kind::Sunny);
+            if sky != k && !develops(sky, k) {
+                let calm = self.too_stormy(l);
+                if let Some(next) = pick_next_calm(spell.kind, sky, l.hour, self.tuning.mix, &self.available, calm, &mut self.rng) {
+                    return self.change_to(next, l, false);
+                }
             }
             let end = self.current_end_min;
             let act = self.change_to(k, l, false);
@@ -1520,6 +1571,20 @@ mod tests {
         assert_eq!(hash_name(hash::LIGHT_OVERCAST), "am_overcast_light");
         assert_eq!(hash_name(hash::HEAVY_RAIN), "am_heavyrain");
         assert_eq!(hash_name(hash::THUNDER_LIGHTNING), "am_thunder_lightning");
+    }
+
+    #[test]
+    fn the_games_own_skies_are_told_apart() {
+        for n in GAME_TYPE_NAMES {
+            assert_eq!(Kind::of_sky(joaat(n)).is_none(), *n == "sandstorm", "{n}");
+        }
+        assert_eq!(Kind::of_sky(joaat("am_highpressure_su")), Some(Kind::Sunny));
+        assert_eq!(Kind::of_sky(joaat("am_scattered_clouds_sp")), Some(Kind::Clouds));
+        assert_eq!(Kind::of_sky(joaat("am_thunder_storm_au")), Some(Kind::Thunderstorm));
+        assert_eq!(Kind::of_sky(0), None);
+        for k in Kind::ALL {
+            assert_eq!(Kind::of_sky(k.hash()), Some(k));
+        }
     }
 
     #[test]
@@ -1967,6 +2032,76 @@ mod tests {
         match e.tick(&look(end + SETTLE_MS, 61, false, Holder::Other)) {
             Act::Step { to, .. } => assert_eq!(to, held),
             a => panic!("{a:?}"),
+        }
+    }
+
+    /// An engine with this storm held in a spell of `kind` until `end`, then a mission from minute 10
+    /// to 60 that puts its own `sky` on (starting on a fade, as missions do), up to the moment the
+    /// engine takes over again. Returns the engine and that moment's look.
+    fn after_a_mission(kind: SpellKind, seed: u64, end: i64, sky: u32) -> (Engine, Look) {
+        let mut e = Engine::new(shipped(), seed, Kind::ALL.to_vec());
+        e.spell = Some(Spell { kind, start_min: 0, end_min: end });
+        (e.current, e.held, e.current_end_min) = (Some(Kind::Thunderstorm), Some(Kind::Thunderstorm), end);
+        let at = |now, min, busy, holder| Look { from: sky, to: sky, hour: 15, ..look(now, min, busy, holder) };
+        assert_eq!(e.tick(&Look { quiet: true, ..at(0, 10, false, Holder::Us) }), Act::Nothing);
+        assert_eq!(e.tick(&at(10, 10, true, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&at(500_000, 59, true, Holder::Other)), Act::Nothing);
+        assert_eq!(e.tick(&at(500_010, 60, false, Holder::Other)), Act::Nothing);
+        (e, at(500_010 + SETTLE_MS, 61, false, Holder::Nobody))
+    }
+
+    #[test]
+    fn no_storm_straight_out_of_a_missions_clear_sky() {
+        for sky in ["am_sunny", "am_clear_sp", "sunny", "am_clouds"].map(joaat) {
+            for seed in 0..200 {
+                // The spell ended during the mission, or it is still running.
+                for (kind, end) in [(SpellKind::Mixed, 50), (SpellKind::Mixed, 900), (SpellKind::StormSystem, 900)] {
+                    let (mut e, l) = after_a_mission(kind, seed, end, sky);
+                    match e.tick(&l) {
+                        Act::Fair { .. } => assert_eq!(end, 50),
+                        Act::Step { from, to, .. } => {
+                            assert_eq!(from, sky);
+                            assert!(!to.is_stormy(), "{kind:?} until {end}: {to:?} at once");
+                            assert_eq!(e.spell.unwrap().kind == kind && e.spell.unwrap().end_min == end, end == 900);
+                        }
+                        a => panic!("{a:?}"),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_mission_ending_on_a_fade_doesnt_snap_the_storm_back() {
+        let (mut e, l) = after_a_mission(SpellKind::StormSystem, 1, 900, hash::SUNNY);
+        // The screen is still faded when the engine would take over.
+        assert_eq!(e.tick(&Look { quiet: true, ..l }), Act::Nothing);
+        assert!(matches!(e.tick(&Look { now_ms: l.now_ms + 10, ..l }), Act::Step { to: Kind::Overcast, .. }));
+        // A load later on is there at once again.
+        let len = e.blend.unwrap().len_ms;
+        assert_eq!(e.tick(&Look { now_ms: l.now_ms + 10 + len, ..l }), Act::Hold(Kind::Overcast));
+        assert_eq!(e.tick(&Look { now_ms: l.now_ms + 20 + len, quiet: true, ..l }), Act::Nothing);
+        assert_eq!(e.tick(&Look { now_ms: l.now_ms + 30 + len, ..l }), Act::Hold(Kind::Overcast));
+    }
+
+    #[test]
+    fn the_storm_goes_on_after_a_mission_with_rain_of_its_own() {
+        for sky in ["am_rain", "am_thunder_su", "am_thunder_storm"].map(joaat) {
+            let (mut e, l) = after_a_mission(SpellKind::StormSystem, 1, 900, sky);
+            assert!(matches!(e.tick(&l), Act::Step { to: Kind::Thunderstorm, .. }));
+            assert_eq!(e.current_end_min, 900);
+        }
+    }
+
+    #[test]
+    fn no_sun_straight_out_of_a_missions_storm() {
+        for seed in 0..200 {
+            let (mut e, l) = after_a_mission(SpellKind::Light, seed, 900, joaat("am_thunder_storm"));
+            e.current = Some(Kind::Sunny);
+            match e.tick(&l) {
+                Act::Step { to, .. } => assert!(matches!(to, Kind::Clouds | Kind::LightOvercast), "{to:?}"),
+                a => panic!("{a:?}"),
+            }
         }
     }
 
