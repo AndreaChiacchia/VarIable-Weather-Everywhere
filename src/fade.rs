@@ -112,6 +112,8 @@ impl Fade {
     /// The sky `t` of the way.
     fn at(&self, t: f32) -> Sky {
         match self.start {
+            // There: not "all of the way", which the game would go on from by itself.
+            _ if t >= 1.0 => (self.to, self.to, 0.0),
             Start::Still => (self.from, self.to, t),
             Start::Ahead(at) => (self.from, self.to, t.max(at)),
             Start::Between { a, b, at, end } => {
@@ -147,8 +149,10 @@ impl Fade {
         if let Some(before) = self.seen.replace(sky).filter(|b| (b.0, b.1) == (sky.0, sky.1)) {
             self.largest = self.largest.max((sky.2 - before.2).abs());
         }
+        let own_way = (given.0, given.1) == (self.from, self.to) && self.still_there(sky).is_some();
         for (i, shown) in self.on_the_way.iter_mut().enumerate() {
-            if shown.is_none() && self.t >= 0.25 * (i + 1) as f32 && (sky.0, sky.1) == (self.from, self.to) {
+            // (Of its own way: a change it finishes first doesn't count.)
+            if shown.is_none() && own_way && given.2 >= 0.25 * (i + 1) as f32 {
                 *shown = Some(sky.2);
             }
         }
@@ -215,6 +219,10 @@ mod tests {
         assert!(f.finishes_another());
         assert_eq!((all[1].0, all[1].1), (A, C));
         assert!(part(all[1 + 1000 * 2 / 7 + 1], C) > 0.99);
+        // The marks are those of its own way.
+        let mut f = f;
+        let said = f.summary(all[all.len() - 1]);
+        assert!(said.contains("showed 25%, 50%, 75%"), "{said}");
         assert!(!run(A, B, (A, A, 0.6)).0.finishes_another());
         // A state that can't be read is taken as still.
         assert!(!run(A, B, (0, 0, 0.0)).0.finishes_another());
@@ -234,6 +242,15 @@ mod tests {
         }
         let said = f.summary((A, A, 0.0));
         assert!(said.starts_with("0 of 1000 steps") && said.contains("-, -, -"), "{said}");
+    }
+
+    #[test]
+    fn at_the_end_the_sky_is_on_the_new_weather_alone() {
+        for sky in [(A, A, 0.0), (A, B, 0.3), (C, A, 0.8)] {
+            let mut f = Fade::new(A, B, 60_000, sky);
+            assert_eq!(f.step(1.0, sky), (B, B, 0.0));
+            assert_eq!(f.step(1.2, (B, B, 0.0)), (B, B, 0.0));
+        }
     }
 
     #[test]

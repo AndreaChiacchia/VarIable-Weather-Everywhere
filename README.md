@@ -278,9 +278,12 @@ Weather changes go through the game's own commands, each of which takes the game
 * A change left alone would be finished by the game in a minute, and then the game goes its own way.
   So it waits, re-sent as it is, while the screen is dark, and is ended at once if a mission takes
   the weather or the mod is switched off.
+* Holding a weather ends a timed change of something else's (a mission's script). So a change that is
+  done while one runs is held only after it, or after five minutes.
 * Each fade is logged when it is done: how many of its steps the game took, what the game showed a
   quarter, half and three quarters of the way, and the largest step it showed. A real fade has nearly
-  all its steps taken, about 25%, 50% and 75%, and steps well under 1%.
+  all its steps taken, about 25%, 50% and 75% (more where the sky was partway there already), and
+  steps well under 1%.
 * The weather is handed back with `CLEAR_WEATHER_TYPE_PERSIST`, which blends back to the natural
   cycle.
 
