@@ -118,15 +118,20 @@ impl Sky {
         matches!(self.wet(), Wet::Rain(_))
     }
 
+    /// The other weather of a mix, unless a sentence has the same word for both: "showers, some showers".
+    fn said_apart(&self, l: Language) -> Option<(Kind, u8)> {
+        self.mix.filter(|&(other, _)| l.noun(other) != l.noun(self.kind))
+    }
+
     /// "Clouds, some drizzle": the weather in a few words.
     pub fn words(&self, l: Language) -> String {
-        let Some((other, share)) = self.mix else { return l.name(self.kind).into() };
+        let Some((other, share)) = self.said_apart(l) else { return l.name(self.kind).into() };
         format!("{}, {}", l.name(self.kind), l.some(other, share))
     }
 
     /// The same in fewer: "Clouds, drizzle".
     pub fn short_words(&self, l: Language) -> String {
-        let Some((other, _)) = self.mix else { return l.name(self.kind).into() };
+        let Some((other, _)) = self.said_apart(l) else { return l.name(self.kind).into() };
         format!("{}, {}", l.name(self.kind), l.noun(other))
     }
 
@@ -650,6 +655,8 @@ pub mod tests {
         assert_eq!(sky(Clear, Some((ShowerMixed, 15)), 0).words(it), "Sereno, rari rovesci");
         assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).other_words(en).as_deref(), Some("Some drizzle"));
         assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).other_words(it).as_deref(), Some("Un po' di pioviggine"));
+        assert_eq!(sky(Shower, Some((ShowerMixed, 20)), 0).words(it), "Rovesci");
+        assert_eq!(sky(Shower, Some((ShowerMixed, 20)), 0).short_words(en), "Shower");
         assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).icon(false), Icon::CloudRain);
         assert_eq!(sky(Clouds, Some((Haze, 15)), 0).icon(true), Icon::MoonCloud);
         assert_eq!(sky(Clear, Some((Clouds, 43)), 0).icon(true), Icon::MoonCloud);
