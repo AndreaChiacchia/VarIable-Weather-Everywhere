@@ -96,6 +96,29 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   wake up in the weather the forecast had for that hour. The same goes for anything else that skips
   time in free roam. Loading a save, or a mission that sets the clock, leaves the weather as it is.
 
+## Weather+
+
+The mod's own app is on the phone beside the game's Weather app, with PengVIn 0.3.2 or newer. The game's
+app knows one weather at a time and six moments ahead; this one shows the plan itself.
+
+![Now, Rain, Next 24 hours, Tomorrow and a hurricane warning](weather-plus.jpg)
+
+* **The first page** has the weather now with the shares of a mix, when the rain stops or the next one
+  starts, the next five hours, the rain of the next six hours, the next 24 hours, today and tomorrow,
+  sunset, sunrise and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back
+  goes back, and closes the app on the first page.
+* **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
+  hours, and each shower.
+* **Next 24 hours**: each weather, and what it is a mix of.
+* **Tomorrow**: the afternoon in short, the four parts of the day, and each weather from 6:00 on.
+* **A hurricane warning** is on top of the first page from a day before the hurricane.
+
+It goes by the same plan as the forecast in the game's app. What is more than a day ahead isn't fixed yet
+and can still change. How heavy the rain is goes by the kind of weather: some of the game's rain weathers
+stay dry, more so in a mix, and the app can't know that ("A few drops" is rain that only the weaker weather
+of a mix has). In a mission it shows the mission's weather, and the plan as it would go on from there.
+Temperatures and times are in the units of your game settings. `phone_app = 0` leaves the app out.
+
 ## How often each weather comes
 
 Over 30,000 simulated hours of play with the default settings:

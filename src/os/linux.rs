@@ -55,7 +55,10 @@ pub unsafe fn vwe_read(dst: *mut c_void, src: *const c_void, n: usize) -> i32 {
 }
 
 /// A guarded call of a game function: its `rax`, or the signal it raised.
-unsafe fn call(f: *mut c_void, args: &[u64]) -> Result<u64, i32> {
+///
+/// # Safety
+/// `f` is a function of the game's that takes `args`.
+pub unsafe fn call(f: *mut c_void, args: &[u64]) -> Result<u64, i32> {
     let Some(h) = host() else { return Err(FAILED) };
     let (mut rax, mut signal) = (0u64, 0u32);
     // SAFETY: guarded by the host; the caller vouches for the function and its arguments.

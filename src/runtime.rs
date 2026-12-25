@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(target_os = "linux")]
+use crate::app::report::{self, Report};
 use crate::brain::{self, Act, Coming, Holder, Kind, Look, Mission, MissionFlag, MissionWeather, PartOf, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
 use crate::clouds::Clouds;
@@ -156,6 +158,9 @@ pub struct Runtime {
     /// The coming weathers as worked out last, and for which tick (its game timer).
     coming: Option<(u64, Vec<Coming>)>,
     forecast_logged: bool,
+    /// The county the player is in, for the mod's own app.
+    #[cfg(target_os = "linux")]
+    place: crate::app::place::Place,
     /// How fast the game's own clock runs.
     pace: Pace,
     /// Time skipped on the game's clock.
@@ -264,6 +269,8 @@ impl Runtime {
             last_look: None,
             coming: None,
             forecast_logged: false,
+            #[cfg(target_os = "linux")]
+            place: Default::default(),
             pace: Pace::default(),
             skips: Skips::default(),
             schedule: None,
@@ -845,20 +852,94 @@ impl Runtime {
     /// The coming weathers from the last tick on, for as far ahead as the phone's app asks. `None`
     /// before the spells run and with the mod switched off.
     fn look_ahead(&mut self) -> Option<&[Coming]> {
-        let (look, game_min) = self.last_look?;
-        let minute_ms = 60_000 / self.speed();
-        if self.tour.is_some() {
-            return None;
-        }
-        let pace = self.pace;
+        let (look, _) = self.last_look?;
         // The app asks for all its hours at once: they are worked out together.
         if self.coming.as_ref().is_none_or(|(at, _)| *at != look.now_ms) {
-            let w = self.weather.as_ref().filter(|w| w.on)?;
-            let most = pace.minutes_ahead(MOST_HOURS, game_min, minute_ms);
-            let list = w.ahead(&look, most, minute_ms, |m| pace.hour_after(game_min, m, minute_ms));
-            self.coming = Some((look.now_ms, list));
+            self.coming = Some((look.now_ms, self.ahead(MOST_HOURS)?));
         }
         self.coming.as_ref().map(|(_, list)| list.as_slice())
+    }
+
+    /// The coming weathers from the last tick on, for so many in-game hours.
+    fn ahead(&self, hours: f32) -> Option<Vec<Coming>> {
+        let (look, game_min) = self.last_look?;
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let w = self.weather.as_ref().filter(|w| w.on && self.tour.is_none())?;
+        let most = pace.minutes_ahead(hours, game_min, minute_ms);
+        Some(w.ahead(&look, most, minute_ms, |m| pace.hour_after(game_min, m, minute_ms)))
+    }
+
+    /// What the mod's own app on the phone tells, from the last tick on: the weather the game shows,
+    /// and the plan. `None` before the first tick.
+    #[cfg(target_os = "linux")]
+    fn report(&mut self) -> Option<Report> {
+        let (look, game_min) = self.last_look?;
+        let (pace, minute_ms) = (self.pace, 60_000 / self.speed());
+        let whose = match self.whose(look.shown()) {
+            _ if self.weather.is_none() => report::Whose::Game,
+            Whose::Mod(_) => report::Whose::Mod,
+            Whose::Mission => report::Whose::Mission,
+            Whose::Game => report::Whose::Game,
+        };
+        let coming = self.ahead(report::HOURS).unwrap_or_default();
+        let mut spans = Vec::with_capacity(coming.len());
+        for c in &coming {
+            let minutes = (c.from_min - look.clock_min).max(0);
+            spans.push(report::Span {
+                from: pace.min_after(game_min, minutes, minute_ms),
+                play: minutes / self.speed() as i64,
+                sky: c.weather.and_then(|w| self.app_sky(w, c.mix)),
+            });
+        }
+        // The mod's weather as it is planned, else the one the game shows.
+        let sky = match (whose, spans.first()) {
+            (report::Whose::Mod, Some(first)) if first.sky.is_some() => first.sky.clone(),
+            _ => self.app_sky(look.shown(), None),
+        };
+        // SAFETY: on a script's thread, as its caller is; no arguments.
+        let (clock24, metric, rises, sets, wind) = unsafe {
+            let mut bits = |id| self.n.ask(id, &[]).map(|r| r[0]);
+            let flag = |r: Option<u64>| r.is_none_or(|r| r & 0xFF != 0);
+            let number = |r: Option<u64>| r.map(|r| f32::from_bits(r as u32)).filter(|v| v.is_finite());
+            (
+                flag(bits(id::SHOULD_USE_24_HOUR_CLOCK)),
+                flag(bits(id::SHOULD_USE_METRIC_TEMPERATURE)),
+                number(bits(id::GET_SUNRISE_TIME)),
+                number(bits(id::GET_SUNSET_TIME)),
+                number(bits(id::GET_WIND_SPEED)),
+            )
+        };
+        let sun = match (rises, sets) {
+            (Some(up), Some(down)) if 0.0 < up && up < down && down < 24.0 => (up, down),
+            _ => (6.5, 19.5),
+        };
+        // SAFETY: as above.
+        let place = unsafe { self.place.name(&mut self.n) };
+        Some(Report {
+            place,
+            now: game_min,
+            clock24,
+            metric,
+            sun: ((sun.0 * 60.0) as i64, (sun.1 * 60.0) as i64),
+            wind: wind.filter(|v| (0.0..200.0).contains(v)).map(|v| (v * if metric { 3.6 } else { 2.237 }).round() as u32),
+            whose,
+            sky,
+            spans,
+            end: game_min + (report::HOURS * 60.0) as i64,
+        })
+    }
+
+    /// A weather for the app, with its temperature in the player's unit. `None` for one the mod
+    /// doesn't know.
+    #[cfg(target_os = "linux")]
+    fn app_sky(&mut self, weather: u32, mix: Option<(u32, u8)>) -> Option<report::Sky> {
+        let kind = Kind::of_sky(weather)?;
+        // SAFETY: on a script's thread; (u32 weather, bool in the player's unit) -> f32, a lookup.
+        let t = unsafe { self.n.ask(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(weather), bool_arg(true)]) };
+        let degrees = t.map(|r| f32::from_bits(r[0] as u32)).filter(|t| t.is_finite()).map(|t| t as i32);
+        // (Two versions of one kind are one weather here.)
+        let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share))).filter(|(k, _)| *k != kind);
+        Some(report::Sky { kind, mix, degrees })
     }
 
     /// The mod's weather the phone's Weather app asks about, and its temperature. `None` leaves the
@@ -1563,6 +1644,13 @@ pub fn forecast(q: &Question) -> Option<(u32, f32)> {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     None
+}
+
+/// What the mod's own app on the phone tells, on a script's thread. `None` while a tick has the mod:
+/// it is asked again.
+#[cfg(target_os = "linux")]
+pub fn report() -> Option<Option<Report>> {
+    RT.try_lock().ok().map(|mut g| g.as_mut().filter(|_| !crate::hook::stopped()).and_then(Runtime::report))
 }
 
 /// One tick (from the hook, on a game script thread).

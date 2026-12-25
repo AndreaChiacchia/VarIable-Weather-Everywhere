@@ -7,6 +7,8 @@
 //! commands the mod needs and gives it a tick on the game's script threads. Everything after that
 //! happens in [`runtime`], decided by [`brain`]; what differs between the systems is in [`os`].
 
+#[cfg(target_os = "linux")]
+pub mod app;
 pub mod brain;
 pub mod clock;
 pub mod clouds;

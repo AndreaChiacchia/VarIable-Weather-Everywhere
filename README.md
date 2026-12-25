@@ -34,6 +34,8 @@ The weather comes in **spells** of 10 to 90 minutes of play:
 * **Spring, summer and autumn versions** of the weathers, at random in any chapter.
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
   its weather a day ahead and keeps to the plan.
+* **An app of its own, Weather+**, on the phone beside the game's: what the weather is a mix of, when it
+  rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a hurricane.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
 * **It carries on** where it was when you load a save or restart the game.
 * **Missions keep their own weather.** The mod steps aside for it, and comes back after the mission.
@@ -43,8 +45,8 @@ More about each of these, and how often each weather comes:
 
 ## Install
 
-You need PengVIn 0.3.1 or newer. An older one with native mods runs the mod too, but without the
-phone's forecast and the sleep.
+You need PengVIn 0.3.2 or newer. An older one with native mods runs the mod too, but without Weather+,
+and before 0.3.1 also without the phone's forecast and the sleep.
 
 1. Unpack `VarIableWeather-<version>-pengvin.zip` and copy the `VarIableWeather` folder into your mods
    folder.
@@ -85,6 +87,7 @@ restart the game.
 | `seasonal` | `1` | The spring, summer and autumn versions too. `0`: the general ones only. |
 | `rain_fix` | `0` | `1`: for a game where rain weathers bring clouds but no rain. Under PengVIn it rains without it. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |
+| `phone_app` | `1` | The mod's own app on the phone, Weather+. `0`: no such app. |
 | `sleep` | `1` | The weather moves on while you sleep or skip time. `0`: it waits for you. |
 | `schedule` | `1` | Keep a readable [schedule](#files) of the weather. `0`: no such file. |
 | `force` | `none` | One weather all the time, such as `Thunderstorm` or `Rain (summer)`, or one mix, such as `Clouds 60% + Overcast 40%`. |
@@ -159,6 +162,9 @@ The original builds on, and so does this:
 * **VODKA's Rain Fix** (GPL-3.0-or-later, github.com/skuza-oss/vodka, #2326 by kGierek, from Enlil's
   fix): the kinds it covers, and giving the game's presets back in missions.
 * **MinHook** by Tsuda Kageyu (BSD-2-Clause), via the `minhook` crate (MIT).
+
+Weather+ is drawn with **tiny-skia** (BSD-3-Clause), **ttf-parser** and **zune-jpeg** (MIT), in the font
+**Inter Tight** (SIL Open Font License). Their licences are in `THIRD-PARTY.txt`.
 
 ## Licence
 

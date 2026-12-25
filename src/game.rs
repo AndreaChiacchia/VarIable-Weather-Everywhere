@@ -342,8 +342,21 @@ pub mod id {
     /// What the phone's Weather app asks for the hours ahead and tomorrow (see `phone`). Watched,
     /// never called.
     pub const GET_WEATHER_FORECAST: u64 = 0x1DB7_C07A_600E_A75A;
+    // What only the mod's own app asks (`app`), as the game's Weather app does.
+    /// `() -> bool`: the player's settings.
+    pub const SHOULD_USE_24_HOUR_CLOCK: u64 = 0xCBA0_BB22_FE88_30DF;
+    pub const SHOULD_USE_METRIC_TEMPERATURE: u64 = 0x8A45_54B0_00B5_50CD;
+    /// `() -> f32`: hours of the day.
+    pub const GET_SUNRISE_TIME: u64 = 0x60C3_ABAF_41CD_75E1;
+    pub const GET_SUNSET_TIME: u64 = 0xCEA3_CA9C_BC0E_6009;
+    /// `() -> f32`: metres a second.
+    pub const GET_WIND_SPEED: u64 = 0xFBEE_AF5B_0048_18B1;
+    /// `(entity (two slots), bool even if dead) -> position (two slots)`.
+    pub const GET_ENTITY_COORDS: u64 = 0x6C66_0BB2_5792_A0F9;
+    /// `(position (two slots), i32 kind, area* out) -> bool`.
+    pub const READ_NEAREST_SCRIPT_AREA: u64 = 0x1011_7A64_433B_D4FA;
 
-    pub const ALL: [(u64, &str); 23] = [
+    pub const ALL: [(u64, &str); 30] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -367,6 +380,13 @@ pub mod id {
         (GET_MILLISECONDS_PER_GAME_MINUTE, "GET_MILLISECONDS_PER_GAME_MINUTE"),
         (GET_WEATHER_TYPE_TEMPERATURE, "GET_WEATHER_TYPE_TEMPERATURE"),
         (GET_WEATHER_NAME, "GET_WEATHER_NAME"),
+        (SHOULD_USE_24_HOUR_CLOCK, "SHOULD_USE_24_HOUR_CLOCK"),
+        (SHOULD_USE_METRIC_TEMPERATURE, "SHOULD_USE_METRIC_TEMPERATURE"),
+        (GET_SUNRISE_TIME, "GET_SUNRISE_TIME"),
+        (GET_SUNSET_TIME, "GET_SUNSET_TIME"),
+        (GET_WIND_SPEED, "GET_WIND_SPEED"),
+        (GET_ENTITY_COORDS, "GET_ENTITY_COORDS"),
+        (READ_NEAREST_SCRIPT_AREA, "READ_NEAREST_SCRIPT_AREA"),
     ];
 }
 
@@ -392,11 +412,13 @@ pub fn bool_arg(v: bool) -> u64 {
 pub struct Natives {
     map: HashMap<u64, usize>,
     pub faults: u32,
+    /// The commands [`Natives::ask`] is done with.
+    broken: Vec<u64>,
 }
 
 impl Natives {
     pub fn new(map: HashMap<u64, usize>) -> Self {
-        Natives { map, faults: 0 }
+        Natives { map, faults: 0, broken: Vec::new() }
     }
 
     pub fn has(&self, id: u64) -> bool {
@@ -429,6 +451,25 @@ impl Natives {
             return None;
         }
         Some(r)
+    }
+
+    /// As [`Natives::call`], for what the mod can do without: a command that faults is never called
+    /// again, and its fault doesn't count towards the mod's end.
+    ///
+    /// # Safety
+    /// As [`Natives::call`].
+    pub unsafe fn ask(&mut self, id: u64, args: &[u64]) -> Option<[u64; 4]> {
+        if self.broken.contains(&id) || !self.has(id) {
+            return None;
+        }
+        let faults = self.faults;
+        // SAFETY: as the caller vouches.
+        let r = unsafe { self.call(id, args) };
+        if r.is_none() {
+            self.faults = faults;
+            self.broken.push(id);
+        }
+        r
     }
 
     /// # Safety
