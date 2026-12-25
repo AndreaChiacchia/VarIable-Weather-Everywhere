@@ -43,8 +43,8 @@ This mod fixes that, without making you play further into the story. The weather
   of building up from clear skies. The very first time, it starts partway through a spell, so
   you may load straight into a storm.
 * **No two fades alike.** Every change takes its own time, whatever the two weathers are: mostly 1
-  to 2 minutes, now and then only half a minute, or up to 4, and never more than half of the time
-  the new weather lasts (`fades = even`: always 45 to 90 seconds). Each is a transition the game
+  to 2 minutes, now and then only half a minute, or up to 4. That is half of the time the new
+  weather lasts at most, but never under half a minute (`fades = even`: always 45 to 90 seconds). Each is a transition the game
   runs itself, and the result is held just before it ends, so nothing snaps (only loading in is
   instant). Going into a fair spell, the game's own weather fades in at the game's own pace.
 * Thundery weathers add lightning flashes, each at its own pace: now and then in plain thunder,

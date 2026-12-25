@@ -384,7 +384,8 @@ impl SunnyBreaks {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fades {
     /// Each its own length, whatever the weathers: mostly a minute or two, now and then half a
-    /// minute or several minutes, and at most half of the time the new weather lasts.
+    /// minute or several minutes, and at most half of the time the new weather lasts (though never
+    /// under half a minute).
     Varied,
     /// All much alike: 45 to 90 seconds.
     Even,
@@ -2453,7 +2454,12 @@ mod tests {
 
     #[test]
     fn fast_blends_are_short() {
-        assert!(Tuning::new(Variance::Low, true, 40, (240, 2880), true).blend_ms().1 <= 30_000);
+        let fast = Tuning::new(Variance::Low, true, 40, (240, 2880), true);
+        assert!(fast.blend_ms().1 <= 30_000);
+        // Varied ones: half as long as on the usual clock.
+        let varied = fast.with_fades(Fades::Varied);
+        let (lo, hi) = Tuning { fast: false, ..varied }.blend_ms();
+        assert_eq!(varied.blend_ms(), (lo / 2, hi / 2));
     }
 
     #[test]

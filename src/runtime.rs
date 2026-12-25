@@ -970,7 +970,12 @@ impl Runtime {
             );
             self.last_idle = Some(idle);
         }
-        let changed = act != Act::Nothing;
+        // The steps of a change under way are no news: they come every tick, for minutes.
+        let changed = match act {
+            Act::Nothing => false,
+            Act::Step { t, .. } => t == 0.0,
+            _ => true,
+        };
         self.apply(act);
         self.log_spell(&look);
         if changed || now.wrapping_sub(self.last_state_save) >= STATE_SAVE_MS {
