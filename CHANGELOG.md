@@ -1,0 +1,54 @@
+# Changelog
+
+## 1.0.0 (25 December 2026)
+
+The first version of this fork, for PengVIn. It is the original mod's 0.2.3 with its pull request 7
+(more realistic weather inside the spells, by Coalmeow), and the changes below. The numbers are this
+repository's pull requests.
+
+**The weather**
+
+- All weather in free roam is the mod's. Fair spells are its own, settled and mostly sunny, instead of
+  the game's weather for the chapter (#4).
+- Light spells, with sun and clouds by turns, and sunny breaks in changeable spells (#1).
+- Six more kinds of weather: high pressure, scattered clouds, mixed sky, heavy mixed sky, and showers
+  under a clear or a mixed sky (#4).
+- The spring, summer and autumn versions of the weathers, in any chapter (#9).
+- Rare long spells of rain, grey skies or sun, for half an in-game day to two (#11).
+- Mixes of two weathers whose shares wander (#12).
+
+**The changes from one weather to the next**
+
+- Each fade has a length of its own (#2), now 75 seconds to 5 minutes, and up to 12 for the slow ones
+  (#12, #13).
+- The whole sky fades. With the game's timed transition, part of it jumped at the end (#10).
+
+**With the game**
+
+- The weather is planned a day ahead and follows the game's clock (#8).
+- The phone's Weather app forecasts the mod's weather (#5).
+- The weather moves on while you sleep or skip time (#6).
+- A schedule file tells the weather to come, and what the phone was told against what came (#7).
+- No sudden storm or old rain after a mission (#1, #3), and a weather left held by something else is
+  taken back (#3, #4).
+- Free roam is told from a mission by the game's mission flag, and loading a save is no longer taken for
+  a mission (#13).
+- The game's two names for a weather count as one, so the mod no longer mistakes its own weather for a
+  mission's (#13).
+
+**The repository**
+
+- A README of its own, with the details moved to `docs/`, and this changelog. The package has the
+  screenshot, so PengVIn's Mods page shows it.
+
+**Settings**
+
+- New: `light_share`, `sunny_breaks`, `fades`, `long_spells`, `mixes`, `seasonal`, `phone_forecast`,
+  `sleep` and `schedule`.
+- `fair_share` is 25 by default (was 40), and is about the mod's own fair spells (#1, #4).
+- `rain_fix` is off by default: under PengVIn it rains without it (#8).
+
+## 0.2.3 and before
+
+These are the original mod's versions, by Adstar123:
+[VarIable Weather Everywhere](https://github.com/Adstar123/VarIable-Weather-Everywhere).

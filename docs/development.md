@@ -1,0 +1,95 @@
+# Development
+
+## Building
+
+On Linux it needs only Rust:
+
+```sh
+scripts/package.sh
+```
+
+This runs the tests, builds `target/release/libVarIableWeather.so`, and puts the mod's folder in
+`dist/VarIableWeather/` and, if `zip` is installed, `VarIableWeather-<version>-pengvin.zip` beside it.
+
+On Windows it needs Rust (MSVC toolchain) and the Visual Studio C++ build tools (for MinHook and
+`guard.c`). See [windows.md](windows.md) first:
+
+```powershell
+cargo test --release
+cargo build --release          # target\release\VarIableWeather.dll
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the files to copy
+```
+
+## Where things are
+
+| | |
+|---|---|
+| `src/brain.rs` | The weather itself: spells, odds, mixes, the plan. It makes no game calls. |
+| `src/runtime.rs` | What runs every tick: it holds the plan against the game and moves the weather. |
+| `src/fade.rs` | Moving the sky from one weather to the next, and holding a mix. |
+| `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
+| `src/names.rs` | The two names the game has for most weathers. |
+| `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
+| `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
+| `src/rain.rs` | The rain fix. |
+| `src/game.rs`, `src/hook.rs` | The game's commands and tables. |
+| `src/pengvin.rs`, `src/dll.rs`, `src/os/` | The entry under PengVIn and on Windows, and what differs between the two. |
+
+What they do in the game is in [how-it-works.md](how-it-works.md).
+
+## Tests
+
+`cargo test --release` runs the unit tests. The weather logic and the schedule make no game calls, so
+they are tested without the game. `examples/offline_check.rs` runs the binding and site checks against
+a `game_scarlett_master.exe` on disk without starting it:
+
+```sh
+cargo run --release --example offline_check -- /path/to/game_scarlett_master.exe
+```
+
+## Simulating the weather
+
+`examples/simulate.rs` shows a timeline, the time shares, the mixes and the fade lengths over any
+number of hours of play:
+
+```sh
+cargo run --release --example simulate -- high 30000 42 25 20 normal rare 120 33
+```
+
+The values are `variance`, the hours of play, a seed, `fair_share`, `light_share`, `sunny_breaks`,
+`long_spells`, how many real minutes an in-game day lasts, and `mixes`. All of them can be left out,
+from the end.
+
+## Development mode
+
+Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
+
+* With `fast = 1`, the mod's timing runs twice as fast, and fades take about half as long (20–30
+  seconds with `fades = even`).
+* Keys (they work only while the game window is in front, and beep when pressed, or show a short
+  message under PengVIn):
+
+  | Key | |
+  |---|---|
+  | Page Up | The next weather now |
+  | Page Down | A storm system now (`storm =` sets which weather it starts with) |
+  | Home | End the spell now (fair or light ↔ changeable or a storm system) |
+  | End | The mod off / on (off = the game's own weather) |
+  | Delete | Write a status line to the log |
+
+* With `tour = 1`, it first runs a tour of the game's rain and storm types (`am_rain`,
+  `am_thunder_storm`, `am_tropical_storm`...): each is held 45 s while the log measures the rain that
+  reaches the camera (the weather engine's rain value LarpCity measured in #5574). Stay outside in
+  free roam for its 21 minutes.
+* The log records every spell and change, the rain at the camera, the game's weather whenever it
+  changes, and a status line every 30 seconds.
+
+Set `dev = 0` again for normal play.
+
+## Releasing a version
+
+1. Set the version in `Cargo.toml` and `mod.toml`, run a build so that `Cargo.lock` follows, and add
+   the version to `CHANGELOG.md`.
+2. Run `scripts/package.sh`.
+3. Tag the commit `v<version>`, and add the ZIP and its `.sha256` from `dist/` to the release on
+   GitHub. Where GitHub Actions runs, `.github/workflows/pengvin.yml` builds and adds them by itself.

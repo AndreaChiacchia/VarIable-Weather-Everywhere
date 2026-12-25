@@ -1,4 +1,5 @@
 name = "VarIable Weather Everywhere"
-version = "0.2.3"
+version = "1.0.0"
+author = "Adstar123, AndreaChiacchia"
 description = "More, and more varied, weather, in spells timed in minutes of play."
 library = "libVarIableWeather.so"

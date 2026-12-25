@@ -1,0 +1,151 @@
+# How it works
+
+What the mod does inside the game, for whoever wants to change it or check it. What it looks like from
+the outside is in [weather.md](weather.md).
+
+## Getting in
+
+larp loads the DLL before the game starts. A thread waits for larp to map the game's image, then:
+
+1. **Binds the game's own script commands by their IDs.** Every command handler starts with a check
+   whose cold path stores the command's 64-bit ID, so reading that back maps IDs to handlers without
+   any address table. This is ViceHook's method: on 1.0.2.1 it binds 6,820 of 6,829.
+2. **Checks the engine sites it reads, byte for byte.** These are the weather type table, the held
+   weather, the script thread table and the season table, from VIper's verified layout for 1.0.2.1.
+   The globals are computed from the checked instructions themselves. Anything that doesn't match is
+   left alone, and the feature that needs it switches off.
+3. **Detours `PLAYER_PED_ID`.** Nearly every game script calls it every frame, so about 30 times a
+   second the mod runs on a game script thread, where the script commands may be called.
+
+Under PengVIn the mod host does most of this: it says where the game is, looks script commands up by
+ID, and calls the mod every frame on the game's script thread, so there is no detour. The engine sites
+are checked the same way. `src/os/` holds what differs between the two.
+
+## Changing the weather
+
+Weather changes go through the game's own commands, each of which takes the game's weather lock:
+
+* A change is stepped every frame with `SET_CURR_WEATHER_STATE` (from, to, how far). That sets the
+  state the game's own cycle moves, which everything the weather drives reads, and it goes before a
+  hold. At the end the state is put wholly on the new weather, and that is held with
+  `SET_WEATHER_TYPE(now, hold)`. Both weathers are checked against the game's type table first,
+  because the game stores their indices unchecked.
+* The game's timed transition (`SET_WEATHER_TYPE` with blend and seconds) isn't used any more. It lays
+  the new weather over that state with a weight of its own, and many of the functions that read the
+  state don't look at it: what they drive stays on the old weather and jumps when the new one is held.
+  A hold over a state that is still on another weather also takes an extra step in the game (at
+  `0x1D9081B`, a hard cut by the look of it), which is why stepping used to snap at the hold: it was
+  held with the state still between the two.
+* A mix is that state left part way: from Clouds to Overcast, 40% of the way, sent again every frame,
+  a little further or back as the shares wander. (The game's cycle passes through the same states, but
+  never stays in one.) The state has room for two weathers, so a change out of a mix goes by way of
+  one of the two, and one into a mix by one of its two, all at an even speed. While a mix is up, the
+  first of its two is held under it (`SET_WEATHER_TYPE`, hold but not now), which leaves the sky as it
+  is: by that hold the mod tells whether a mission takes the weather or clears it.
+* A game that doesn't keep a mix or a change where the mod puts it for ten seconds, or that breaks off
+  three mixes in a row (a weather held by a mission or a menu doesn't count), gets no more mixes and
+  no slow fades until it is started again: the mod fades to single weathers and the log says so. The
+  log also has the shares each mix went through.
+* A change left alone would be finished by the game in a minute, and then the game goes its own way.
+  So it waits, re-sent as it is, while the screen is dark, and is ended at once if a mission takes the
+  weather or the mod is switched off.
+* Holding a weather ends a timed change of something else's (a mission's script). So a change that is
+  done while one runs is held only after it, or after five minutes.
+* Each fade is logged when it is done: how many of its steps the game took, what the game showed a
+  quarter, half and three quarters of the way, and the largest step it showed. A real fade has nearly
+  all its steps taken, about 25%, 50% and 75% (more where the sky was partway there already), and
+  steps well under 1%.
+* The weather is handed back with `CLEAR_WEATHER_TYPE_PERSIST`, which blends back to the natural
+  cycle.
+
+## The rain fix
+
+`rain_fix = 1` reads the weather type table (0x38-byte records): a type names its kind at +0x30 and
+its precipitation preset at +0x28, and the preset's `f32` at +0x18 is how hard it rains. (That number
+isn't all: the game works the rain at the camera out anew each frame from other values, and takes the
+preset's only where the weather is cut to. So it can rain under a dry preset.) Every rainy type whose
+preset is dry is pointed at the preset of the base type that rains like it: rain and thunder at
+rain's, heavy rain and thunderstorms at the thunderstorm's, showers at the shower's, drizzle at the
+drizzle's, tropical storms at the hurricane's. Nothing changes unless those base presets are found by
+name and rain. Each change is an atomic compare-and-swap, so a value the game wrote is never
+overwritten, and missions that set their own weather get the game's presets back.
+
+## The plan and the clock
+
+The weathers are drawn about a day of the game's ahead and kept as a plan, which only grows at its
+end. A weather gives way only where it can't come any more: one that can't come out of the sky a
+mission left, or fog planned for what has become midday. Then a short one leads back to the plan.
+
+Spells last minutes of play, but they are timed on the game's clock, so that a weather planned for
+15:00 comes at 15:00. Each in-game minute counts for the play time it takes, which the mod times for
+each hour of the day (the game tells only a base speed, and the clock has been seen running slower
+than that). An hour's new figure counts once that hour is over, so it doesn't shift what is coming
+next. When the game's clock jumps (a loaded save, a checkpoint, a mission), the mod's own doesn't, and
+when it stands still for over five minutes of play, the weather goes on by play time. The plan and the
+mod's clock are saved to `VarIableWeather.state`. Time slept is added to the mod's clock
+([Sleep](#sleep)).
+
+Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
+timed it (taken as 4 hours of play at most, so a clock slowed down to real time doesn't make it rain
+for two days of play). The odds that the next spell is a long one follow from that length too, so that
+they come as far apart with any spell lengths and at any speed of the clock.
+
+## Seasons, versions and names
+
+The season still counts wherever the mod has let go of the weather, so with `SET_SEASON_AND_CYCLE`
+(the command the game's own season script uses) the mod puts the game on the season of the chapter the
+save has reached (from the game's story flags, read with the read-only `IS_STORY_FLAG_SET`), as that
+script would. It does so only while nothing holds the weather: when the game starts, and in the
+moments after a mission that had it.
+
+The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`...), so the mod
+can hold any of them in any chapter. The spells are drawn in kinds of weather, and the version is
+drawn when a weather is planned, so the plan, the phone, the schedule and the state file all know it.
+Three kinds have a general version only (light overcast, heavy mixed sky, dark overcast), and half of
+the rest lack a season or two. The showers under an open sky exist only as seasonal types, so spring's
+stand in for a general one.
+
+Most weathers have two names. "drizzle" is another name for the game's type `am_drizzle`: the game
+takes both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game
+reports back into those before it compares (`src/names.rs`). The log lists the pairs.
+
+## Missions
+
+Missions are recognised by the game's mission flag (`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets),
+once it has been seen off in the session and for no more than an hour on end, since only scripts clear
+it. The mod steps aside only once the mission sets its own weather (or clears the mod's), until the
+mission ends. The mission controller module being loaded (one of the modules a script thread links,
+found as VIper finds it) only says that there may be one: the game has it loaded in free roam too.
+Then the mod steps aside only for a weather that something else holds, and takes the weather again
+once nothing has held one for a minute, or the same one has been held for 20 (a minute, once the flag
+has told a mission in this session). A loaded save clears the mod's hold. That is no mission's doing:
+the mod's weather is there again as the screen clears. Where the flag can't be read, the module counts
+as a mission.
+
+## The phone
+
+The phone's Weather app shows the weather the game runs as the weather now, so that part follows the
+mod by itself. Its next hours and tomorrow come from `GET_WEATHER_FORECAST`, which reads the game's
+own calendar. Under PengVIn the mod watches the scripts' calls of that command (the host's native
+watch) and, once the game has answered, writes its own coming weather and that weather's temperature
+over the answer. The coming weather is read off the plan, each weather from halfway through the fade
+to it, and of a mix the one that has the larger share at that minute. If the command can't be watched,
+the log says so and the app keeps the game's forecast.
+
+## Sleep
+
+Sleeping makes the game's clock jump, and so do loaded saves and missions. They are told apart by who
+moves the clock: scripts do it with a few commands (`SET_CLOCK_TIME`, `ADD_TO_CLOCK_TIME` and others),
+and a load, as far as the decompiled scripts show, without them. The mod watches those calls too and
+adds up how far each one moved the clock. Once it has rested for half a second and the screen is light
+again (or for three seconds in plain sight), and no mission flag and no loading screen, that time was
+skipped: the mod's clock goes on by as much, and the weather is the one the plan has there. On a dark
+screen that weather is there at once, else it fades in over 15 seconds. A move back, or of less than
+five minutes or more than two days, doesn't count. The log has a line for each of five minutes or
+more.
+
+## Safety
+
+Every call into the game is wrapped in structured exception handling (`src/guard.c`), or under PengVIn
+made through its guarded calls. A command that faults is logged instead of crashing the game, and
+after 20 faults the mod stops itself.

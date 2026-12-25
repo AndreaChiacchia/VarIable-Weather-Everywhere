@@ -30,7 +30,4 @@ jobs:
       - name: Build
         run: sh scripts/package.sh
       - name: Add it to the release
-        run: |
-          cd dist
-          zip -qr "VarIableWeather-$TAG-pengvin.zip" VarIableWeather
-          gh release upload "$TAG" "VarIableWeather-$TAG-pengvin.zip" --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" dist/*-pengvin.zip dist/*-pengvin.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"
