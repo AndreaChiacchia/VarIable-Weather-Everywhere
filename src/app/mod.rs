@@ -14,12 +14,14 @@ pub mod report;
 pub mod sound;
 pub mod words;
 
+use std::cmp::Ordering;
 use std::sync::{Condvar, Mutex, MutexGuard};
 
 use pages::Art;
 use report::Report;
+use sound::Sound;
 
-/// What the app is called on the phone.
+/// What the app is called; on the phone, in an Italian game, see [`words::Language::app`].
 pub const NAME: &str = "Weather+";
 /// How often it looks whether there is something new to show (real ms).
 const LOOK_MS: u64 = 1_000;
@@ -43,8 +45,8 @@ pub enum Page {
     Tomorrow,
 }
 
-/// A card of the first page that can be chosen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// A card of the first page that can be chosen, in the order they are in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd)]
 pub enum Card {
     Warning,
     #[default]
@@ -78,7 +80,11 @@ impl Ui {
     /// Up or down by `by`: to another card, or along the page.
     fn go(&mut self, by: i32, cards: &[Card]) {
         if self.page != Page::Now {
-            self.scroll = (self.scroll + STEP * by as f32).clamp(0.0, self.most);
+            let to = (self.scroll + STEP * by as f32).clamp(0.0, self.most);
+            // (Down doesn't go up on a page that has just become shorter: drawing it does that.)
+            if (to > self.scroll) == (by > 0) {
+                self.scroll = to;
+            }
             return;
         }
         let at = cards.iter().position(|&c| c == self.card);
@@ -101,6 +107,18 @@ impl Ui {
             _ => {}
         }
         true
+    }
+
+    /// What the player should hear of a press that brought them here from `was`.
+    fn sound(&self, was: &Ui) -> Option<Sound> {
+        if self.page != was.page {
+            return Some(if self.page == Page::Now { Sound::Back } else { Sound::Open });
+        }
+        match self.card.partial_cmp(&was.card)?.then(self.scroll.partial_cmp(&was.scroll)?) {
+            Ordering::Less => Some(Sound::Previous),
+            Ordering::Greater => Some(Sound::Next),
+            Ordering::Equal => None,
+        }
     }
 }
 
@@ -129,7 +147,8 @@ impl App {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn change(&self, change: impl FnOnce(&mut State) -> bool) -> bool {
+    /// What `change` answers, and what is to be heard of it.
+    fn change(&self, change: impl FnOnce(&mut State) -> bool) -> (bool, Option<Sound>) {
         let mut state = self.state();
         let was = state.ui;
         let used = change(&mut state);
@@ -137,7 +156,7 @@ impl App {
             state.news = true;
             self.wake.notify_all();
         }
-        used
+        (used, state.ui.sound(&was))
     }
 
     /// The player opened it: at its first page.
@@ -150,17 +169,18 @@ impl App {
         self.state().open = false;
     }
 
-    /// See [`Ui::press`].
-    pub fn press(&self, press: u32) -> bool {
+    /// Whether the app used it (see [`Ui::press`]), and the sound it makes.
+    pub fn press(&self, press: u32) -> (bool, Option<Sound>) {
         self.change(|s| s.ui.press(press, &s.cards))
     }
 
-    /// The mouse wheel turned, up is positive.
-    pub fn wheel(&self, notches: i32) {
-        self.change(|s| {
+    /// The mouse wheel turned, up is positive. The sound it makes.
+    pub fn wheel(&self, notches: i32) -> Option<Sound> {
+        let went = self.change(|s| {
             s.ui.go(-notches.signum(), &s.cards);
             true
         });
+        went.1
     }
 
     /// Whether it is time to tell it about the weather again: at once when it was opened, then each
@@ -247,6 +267,40 @@ mod tests {
     }
 
     #[test]
+    fn each_press_that_does_something_is_heard() {
+        let mut ui = Ui { most: 200.0, ..Ui::default() };
+        let mut heard = |press| {
+            let was = ui;
+            ui.press(press, &ALL);
+            ui.most = 200.0;
+            ui.sound(&was)
+        };
+        // The first card is chosen already, and nothing is above it.
+        assert_eq!([UP, DOWN, DOWN, DOWN, UP].map(&mut heard), [None, Some(Sound::Next), Some(Sound::Next), None, Some(Sound::Previous)]);
+        assert_eq!([ACCEPT, ACCEPT, UP, DOWN, DOWN, DOWN, UP].map(&mut heard), [
+            Some(Sound::Open),
+            None,
+            None,
+            Some(Sound::Next),
+            Some(Sound::Next),
+            None,
+            Some(Sound::Previous)
+        ]);
+        // The page has just become shorter, and isn't drawn again yet: down doesn't sound like up.
+        ui.scroll = 300.0;
+        let was = ui;
+        ui.press(DOWN, &ALL);
+        assert_eq!(ui.sound(&was), None);
+        let mut heard = |press| {
+            let was = ui;
+            ui.press(press, &ALL);
+            ui.sound(&was)
+        };
+        // Back to the cards; the Back that closes the app is heard when it has closed (`host`).
+        assert_eq!([BACK, BACK].map(&mut heard), [Some(Sound::Back), None]);
+    }
+
+    #[test]
     fn without_a_plan_there_is_nothing_to_open() {
         let mut ui = Ui::default();
         assert!(ui.press(DOWN, &[]) && ui.press(ACCEPT, &[]) && ui.page == Page::Now);
@@ -275,7 +329,7 @@ mod tests {
             assert!(!app.wants_report(6) && app.wants_report(1_005));
             app.tell(Some(stormy()), 1_005);
             assert!(seen.recv_timeout(none).is_err(), "nothing new");
-            assert!(app.press(DOWN));
+            assert_eq!(app.press(DOWN), (true, Some(Sound::Next)));
             assert_eq!(seen.recv_timeout(wait), Ok(512 * 1024 * 4));
             app.closed();
             app.press(DOWN);

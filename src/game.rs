@@ -369,6 +369,8 @@ pub mod id {
     // The phone's own sounds (`app::sound`), as the game's scripts play one.
     /// `(u32 name, i32 0) -> i32`: a set of sounds, -1 without it.
     pub const SOUND_SET_CREATE: u64 = 0x7597_4C32_670B_A685;
+    /// `(i32 set)`: gets it ready to play from.
+    pub const SOUND_SET_LOAD: u64 = 0xA842_3A60_9903_71F0;
     /// `(i32 set, u32 name) -> bool`.
     pub const SOUND_SET_HAS_SOUND: u64 = 0xD983_99CE_B2DD_4D4B;
     /// `(i32 set, u32 name, options*) -> i32`: a sound of it, -1 without it.
@@ -382,7 +384,7 @@ pub mod id {
     /// `(i32 sound)`.
     pub const SOUND_CLEANUP: u64 = 0x0640_0395_7193_92FD;
 
-    pub const ALL: [(u64, &str); 41] = [
+    pub const ALL: [(u64, &str); 42] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -418,6 +420,7 @@ pub mod id {
         (GET_ENTITY_COORDS, "GET_ENTITY_COORDS"),
         (READ_NEAREST_SCRIPT_AREA, "READ_NEAREST_SCRIPT_AREA"),
         (SOUND_SET_CREATE, "SOUND_SET_CREATE"),
+        (SOUND_SET_LOAD, "SOUND_SET_LOAD"),
         (SOUND_SET_HAS_SOUND, "SOUND_SET_HAS_SOUND"),
         (SOUND_CREATE, "SOUND_CREATE"),
         (SOUND_PREPARE, "SOUND_PREPARE"),

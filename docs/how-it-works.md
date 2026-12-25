@@ -140,6 +140,13 @@ over the answer. The coming weather is read off the plan, each weather from half
 to it, and of a mix the one that has the larger share at that minute. If the command can't be watched,
 the log says so and the app keeps the game's forecast.
 
+How warm a weather is depends on the hour, but the game has a command only for the temperature now. In
+its files (`common.rpf`) each weather type names one of eight curves over the day, from cool to very hot. The
+mod has a copy of them (`src/heat.rs`). They run by a clock of the season's own, 88 minutes behind the
+player's in one summer morning's log. No command gives it, so the mod finds it: it asks how warm five
+weathers are now, and looks for the minute at which their curves have those temperatures. A mix is between
+its two by their shares. If no minute fits, later hours are as warm as now, and the log says so.
+
 **Weather+** is the mod's own app (`src/app/`), added with PengVIn's `phone` table while the mod loads. While
 it is open, a tick each second gathers what it tells: the plan, taken two days further on by a copy of the
 engine, the settings for the language, the clock and the temperature, sunrise, sunset and wind from
@@ -147,11 +154,17 @@ script commands, and the county. The county is the nearest of the scripts' areas
 its name, so the game's own text lookup is called for them, under its lock and after a check of its
 bytes. If anything of that fails, the app does without it: a command that faults isn't asked again, and
 without the county the app shows its own name. All else it writes is the mod's own, in English and
-Italian (`src/app/words.rs`). When Back closes the app, the mod plays the sound itself,
-from the phone's own set of sounds: the phone takes a mod's app off its screen without one, and its
-scripts don't name that sound, so the mod tries likely names (`src/app/sound.rs`). The pages are drawn
-on a thread of the mod's own, only when something on them changes, which takes about 10 ms, and handed to PengVIn as a picture. A panic in the
-app takes it off the phone and leaves the weather running.
+Italian (`src/app/words.rs`). It is added as "Weather+" before the game's language can be asked, and
+becomes "Meteo+" once that is Italian: added again under the same key, an app keeps its place.
+
+The phone gives a mod's app no sounds, so the mod plays the game's (`src/app/sound.rs`). The game's data
+(`data.rpf`) lists what each part of the phone plays: the home screen `NAV_UP`, `NAV_DOWN` and `ACCEPT` of
+the set `PHONE_APP_SOUNDSET`, and every app `BACK` of its own set, for the Weather app
+`PHONE_APP_WEATHER_SOUNDSET`. The log has a line on which of them were there.
+
+The pages are drawn on a thread of the mod's own, only when something on them changes, which takes about
+10 ms, and handed to PengVIn as a picture. A panic in the app takes it off the phone and leaves the
+weather running.
 
 ## Sleep
 

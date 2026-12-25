@@ -216,8 +216,9 @@ fn heading(c: &mut Canvas, sign: Option<Sign>, title: &str) {
 
 // --- Parts ----------------------------------------------------------------------------------------
 
-fn degrees(sky: Option<&Sky>) -> String {
-    sky.and_then(|s| s.degrees).map_or("–".into(), |d| format!("{d}°"))
+/// How warm a weather is at an in-game minute.
+fn degrees(sky: Option<&Sky>, min: i64) -> String {
+    sky.and_then(|s| s.heat).map_or("–".into(), |h| format!("{}°", h.at(min)))
 }
 
 /// Writes a time, "PM" small and high beside it. Where it ends.
@@ -241,6 +242,8 @@ fn time(c: &mut Canvas, t: &Time, x: f32, y: f32, line: f32, size: f32, w: Weigh
 struct Hero<'a> {
     label: &'a str,
     sky: Option<&'a Sky>,
+    /// The in-game minute it is of.
+    at: i64,
     night: bool,
     /// The first of these that fits.
     words: Vec<String>,
@@ -253,7 +256,7 @@ impl Hero<'_> {
         let lines = !self.line.is_empty();
         let (up, words, icon) = if lines { (40.0, 206.0, (54.0, 148.0)) } else { (50.0, 222.0, (66.0, 148.0)) };
         c.text(self.label, 28.0, y + 16.0, 32.0, 26.0, Weight::Medium, Align::Left);
-        c.text(&degrees(self.sky), 20.0, y + up, 156.0, 156.0, Weight::Regular, Align::Left);
+        c.text(&degrees(self.sky, self.at), 20.0, y + up, 156.0, 156.0, Weight::Regular, Align::Left);
         if let Some(sky) = self.sky {
             c.icon(sky.icon(self.night), WIDTH as f32 - 28.0 - icon.1, y + icon.0, icon.1);
         }
@@ -266,21 +269,22 @@ impl Hero<'_> {
     }
 }
 
-/// The small cards of some times beside each other.
-fn times(c: &mut Canvas, y: f32, all: &[(Time, Option<&Sky>, bool)]) {
+/// The small cards of some times beside each other: what each is called, the in-game minute, and the
+/// weather then.
+fn times(c: &mut Canvas, y: f32, r: &Report, all: &[(Time, i64, Option<&Sky>)]) {
     let n = all.len() as f32;
     let (gap, size) = (10.0, if n > 4.0 { 26.0 } else { 23.0 });
     let wide = (WIDE - gap * (n - 1.0)) / n;
-    for (i, (when, sky, night)) in all.iter().enumerate() {
+    for (i, (when, min, sky)) in all.iter().enumerate() {
         let x = LEFT + (wide + gap) * i as f32;
         let middle = x + wide / 2.0;
         time(c, when, middle, y, 32.0, size, Weight::Bold, Align::Middle);
         c.fading_card(x, y + 50.0, wide, 156.0, ROUND, glass(0.17));
         if let Some(sky) = sky {
-            c.icon(sky.icon(*night), middle - 33.0, y + 68.0, 66.0);
+            c.icon(sky.icon(r.night(*min)), middle - 33.0, y + 68.0, 66.0);
         }
         let known = sky.is_some();
-        c.text(&degrees(*sky), middle + if known { 3.0 } else { 0.0 }, y + 146.0, 34.0, 28.0, Weight::Bold, Align::Middle);
+        c.text(&degrees(*sky, *min), middle + if known { 3.0 } else { 0.0 }, y + 146.0, 34.0, 28.0, Weight::Bold, Align::Middle);
     }
 }
 const TIMES: f32 = 206.0;
@@ -320,7 +324,7 @@ fn coming(c: &mut Canvas, y: f32, r: &Report, list: &[(i64, &Sky)]) {
         time(c, &r.time(*from), LEFT + 18.0, y, ROW, 25.0, Weight::Bold, Align::Left);
         c.icon(sky.icon(r.night(*from)), icon, y + (ROW - 44.0) / 2.0, 44.0);
         let (at, right) = (icon + 55.0, RIGHT - 20.0);
-        let t = degrees(Some(sky));
+        let t = degrees(Some(sky), *from);
         c.text(&t, right, y, ROW, 25.0, Weight::Bold, Align::Right);
         let room = right - c.font.width(&t, 25.0, Weight::Bold) - 11.0 - at;
         c.text_in(&[&sky.words(l), &sky.short_words(l), l.name(sky.kind), &capital(l.noun(sky.kind))], room, at, y, ROW, 25.0, Weight::Medium);
@@ -399,7 +403,7 @@ const AFTERNOON: i64 = 14 * 60;
 
 fn first_page(r: &Report) -> Layout<'_> {
     let (l, place) = (r.language, r.place.as_deref());
-    let mut page = Layout::new(place.map(|_| Sign::Pin), place.unwrap_or(super::NAME));
+    let mut page = Layout::new(place.map(|_| Sign::Pin), place.unwrap_or(l.app()));
     let warning = r.warning();
     if let Some(w) = warning {
         page.add(14.0, 158.0, Some(Card::Warning), move |c, y| warn(c, y, r, &w));
@@ -408,6 +412,7 @@ fn first_page(r: &Report) -> Layout<'_> {
     let hero = Hero {
         label: l.say("Now", "Adesso"),
         sky: r.sky.as_ref(),
+        at: r.now,
         night: r.night(r.now),
         words: r.sky.as_ref().map_or(Vec::new(), |s| vec![s.shares(l), s.short_shares(l)]),
         // (The warning says what matters most.)
@@ -425,8 +430,8 @@ fn first_page(r: &Report) -> Layout<'_> {
     }
 
     page.add(28.0, TIMES, None, |c, y| {
-        let hours: Vec<_> = r.hours(5).into_iter().map(|(min, sky)| (r.hour(min), sky, r.night(min))).collect();
-        times(c, y, &hours);
+        let hours: Vec<_> = r.hours(5).into_iter().map(|(min, sky)| (r.hour(min), min, sky)).collect();
+        times(c, y, r, &hours);
     });
     let wet = r.wet_until(r.now + 6 * 60);
     let bars = if wet { 66.0 } else { 16.0 };
@@ -454,14 +459,14 @@ fn first_page(r: &Report) -> Layout<'_> {
     page.add(16.0, tall, Some(Card::Days), move |c, y| {
         panel(c, y, tall, Some((l.say("2 Day Forecast", "Previsioni a 2 giorni"), HEAD)));
         let then = r.tomorrow() + AFTERNOON;
-        let days = [(l.say("Today", "Oggi"), r.sky.as_ref(), r.night(r.now)), (l.say("Tomorrow", "Domani"), r.at(then), false)];
-        for (i, (name, sky, night)) in days.into_iter().enumerate() {
+        let days = [(l.say("Today", "Oggi"), r.sky.as_ref(), r.now), (l.say("Tomorrow", "Domani"), r.at(then), then)];
+        for (i, (name, sky, min)) in days.into_iter().enumerate() {
             let y = y + TITLE + 58.0 * i as f32;
             if i > 0 {
                 line_over(c, y);
             }
-            row(c, y, 58.0, name, sky.map(|s| s.icon(night)), |c, right| {
-                c.text(&degrees(sky), right, y, 58.0, 26.0, Weight::Bold, Align::Right);
+            row(c, y, 58.0, name, sky.map(|s| s.icon(r.night(min))), |c, right| {
+                c.text(&degrees(sky, min), right, y, 58.0, 26.0, Weight::Bold, Align::Right);
             });
         }
     });
@@ -625,7 +630,8 @@ fn hours_page(r: &Report) -> Layout<'_> {
             }
             let icon = LEFT + 18.0 + if r.clock24 { 72.0 } else { 98.0 } + 13.0;
             c.icon(sky.icon(r.night(from)), icon, y + (tall - 54.0) / 2.0, 54.0);
-            let t = degrees(Some(sky));
+            // (The first page says how warm it is now.)
+            let t = if i == 0 { degrees(r.sky.as_ref(), r.now) } else { degrees(Some(sky), from) };
             c.text(&t, RIGHT - 20.0, y, tall, 28.0, Weight::Bold, Align::Right);
             let (at, right) = (icon + 67.0, RIGHT - 33.0 - c.font.width(&t, 28.0, Weight::Bold));
             let room = right - at;
@@ -657,15 +663,15 @@ fn tomorrow_page(r: &Report) -> Layout<'_> {
     let mut page = Layout::new(Some(Sign::Calendar), l.say("Tomorrow", "Domani"));
     let day = r.tomorrow();
     let (words, line) = r.tomorrow_words();
-    let hero = Hero { label: l.say("Afternoon", "Pomeriggio"), sky: r.at(day + AFTERNOON), night: false, words: vec![words], line };
+    let hero = Hero { label: l.say("Afternoon", "Pomeriggio"), sky: r.at(day + AFTERNOON), at: day + AFTERNOON, night: false, words: vec![words], line };
     page.add(0.0, 294.0, None, move |c, y| hero.paint(c, y, 294.0));
     page.add(28.0, TIMES, None, move |c, y| {
         let names = [("Night", "Notte", 3), ("Morning", "Mattina", 9), ("Midday", "Mezzodì", 13), ("Evening", "Sera", 19)];
         let parts = names.map(|(english, italian, hour)| {
             let min = day + hour * 60;
-            (Time { text: l.say(english, italian).into(), half: None }, r.at(min), r.night(min))
+            (Time { text: l.say(english, italian).into(), half: None }, min, r.at(min))
         });
-        times(c, y, &parts);
+        times(c, y, r, &parts);
     });
     // From when people get up; the weather then may have come before.
     let up = day + 6 * 60;
@@ -683,8 +689,8 @@ fn tomorrow_page(r: &Report) -> Layout<'_> {
 
 /// Before the mod's weather runs, or where it can't.
 fn no_weather<'a>() -> Layout<'a> {
-    let mut page = Layout::new(None, super::NAME);
     let l = Language::kept();
+    let mut page = Layout::new(None, l.app());
     page.add(200.0, 200.0, None, move |c, y| {
         c.icon(Icon::SunCloud, 196.0, y, 120.0);
         c.text(l.say("The mod's weather", "Il meteo della mod"), 256.0, y + 130.0, 34.0, 27.0, Weight::Bold, Align::Middle);
@@ -775,7 +781,7 @@ mod tests {
                     fits(&capital(l.noun(k)), row, 25.0, Weight::Medium);
                     fits(&capital(l.noun(k)), hour, 24.0, Weight::Bold);
                     for other in Kind::ALL {
-                        let sky = Sky { kind: k, mix: Some((other, 49)), degrees: None };
+                        let sky = Sky { kind: k, mix: Some((other, 49)), heat: None };
                         fits(&sky.short_shares(l), 456.0, 26.0, Weight::Medium);
                     }
                 }

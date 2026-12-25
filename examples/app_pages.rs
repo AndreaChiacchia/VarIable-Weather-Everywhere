@@ -19,6 +19,7 @@ mod linux {
     use VarIableWeather::app::words::Language;
     use VarIableWeather::app::{Card, Page, Ui};
     use VarIableWeather::brain::Kind::{self, *};
+    use VarIableWeather::heat::Heat;
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
 
@@ -27,7 +28,7 @@ mod linux {
         let now = 750_000 * DAY + now;
         let spans: Vec<Span> = parts
             .iter()
-            .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, degrees: Some(t) }) })
+            .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }) })
             .collect();
         Report {
             language: Language::kept(),
@@ -82,7 +83,7 @@ mod linux {
         let night = report(23 * 60 + 12, &[(0, Clear, Some((Clouds, 25)), 22), (300, Fog, None, 20), (560, Sunny, None, 27), (1_100, ShowerMixed, None, 24)]);
         let rainy_night = report(60 + 5, &[(0, HeavyRain, None, 21), (90, Shower, Some((Clouds, 20)), 21), (1_500, Overcast, None, 20)]);
         let half = Report { clock24: false, metric: false, place: None, ..report(18 * 60 + 3, &evening) };
-        let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, degrees: Some(25) }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
+        let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)) }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
 
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let pages: [(&str, Option<&Report>, Ui); 20] = [

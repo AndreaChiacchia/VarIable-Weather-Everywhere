@@ -104,9 +104,9 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
 
 ## Weather+
 
-The mod's own app is on the phone beside the game's Weather app, with PengVIn 0.3.2 or newer. It is in
-Italian when the game is, else in English. The game's
-app knows one weather at a time and six moments ahead; this one shows the plan itself.
+The mod's own app is on the phone beside the game's Weather app, with PengVIn 0.3.2 or newer. When the
+game is in Italian it is too, and is called Meteo+; else it is in English. The game's app knows one weather
+at a time and six moments ahead; this one shows the plan itself.
 
 ![Now, Rain, Next 24 hours, Tomorrow and a hurricane warning](weather-plus.jpg)
 
@@ -124,7 +124,8 @@ It goes by the same plan as the forecast in the game's app. What is more than a 
 and can still change. How heavy the rain is goes by the kind of weather: some of the game's rain weathers
 stay dry, more so in a mix, and the app can't know that ("A few drops" is rain that only the weaker weather
 of a mix has). In a mission it shows the mission's weather, and the plan as it would go on from there.
-Temperatures and times are in the units of your game settings. `phone_app = 0` leaves the app out.
+Temperatures are those of the hour they stand at, and both they and times are in the units of your game
+settings. `phone_app = 0` leaves the app out.
 
 ## How often each weather comes
 

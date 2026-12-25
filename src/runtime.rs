@@ -9,13 +9,14 @@ use std::sync::Mutex;
 #[cfg(target_os = "linux")]
 use crate::app::report::{self, Report};
 #[cfg(target_os = "linux")]
-use crate::app::{place, words::Language};
+use crate::app::{place, sound::Sound, words::Language};
 use crate::brain::{self, Act, Coming, Holder, Kind, Look, Mission, MissionFlag, MissionWeather, PartOf, Season, SpellKind, Weather};
 use crate::clock::WeatherClock;
 use crate::clouds::Clouds;
 use crate::config::Config;
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
+use crate::heat::{self, Heat};
 use crate::names::Names;
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
@@ -164,6 +165,10 @@ pub struct Runtime {
     forecast_logged: bool,
     /// The game's own forecasts, the first few, for the log.
     own_forecasts: Vec<String>,
+    /// How far the clock that temperatures go by is ahead of the player's, in in-game minutes, and
+    /// the in-game minute that was looked at: see `heat`.
+    heat_ahead: Option<i64>,
+    heat_looked: Option<i64>,
     /// The county the player is in, for the mod's own app.
     #[cfg(target_os = "linux")]
     place: crate::app::place::Place,
@@ -281,6 +286,8 @@ impl Runtime {
             coming: None,
             forecast_logged: false,
             own_forecasts: Vec::new(),
+            heat_ahead: None,
+            heat_looked: None,
             #[cfg(target_os = "linux")]
             place: Default::default(),
             #[cfg(target_os = "linux")]
@@ -957,11 +964,13 @@ impl Runtime {
                 sky: c.weather.and_then(|w| self.app_sky(w, c.mix)),
             });
         }
-        // The mod's weather as it is planned, else the one the game shows.
-        let sky = match (whose, spans.first()) {
-            (report::Whose::Mod, Some(first)) if first.sky.is_some() => first.sky.clone(),
-            _ => self.app_sky(look.shown(), None),
-        };
+        // The mod's weather as it is planned, else the one the game shows; as warm as the game has it now.
+        let planned = coming.first().filter(|_| whose == report::Whose::Mod).and_then(|c| Some((c.weather?, c.mix)));
+        let (shown, mix) = planned.unwrap_or((look.shown(), None));
+        let sky = self.app_sky(shown, mix).map(|sky| report::Sky {
+            heat: self.temperature(shown, mix, true).map(|t| Heat::Now(t as i32)),
+            ..sky
+        });
         // SAFETY: on a script's thread, as its caller is; no arguments.
         let (clock24, metric, rises, sets, wind) = unsafe {
             let mut bits = |id| self.n.ask(id, &[]).map(|r| r[0]);
@@ -986,10 +995,7 @@ impl Runtime {
             log!("{} is in {language:?}. The phone's words for the weathers: {}", crate::app::NAME, words.as_deref().unwrap_or("?"));
         }
         // SAFETY: as above.
-        let place = unsafe {
-            self.sounds.look(&mut self.n);
-            self.place.name(&mut self.n)
-        };
+        let place = unsafe { self.place.name(&mut self.n) };
         let mut report = Report {
             language,
             place,
@@ -1016,15 +1022,42 @@ impl Runtime {
         known
     }
 
-    /// A weather for the app, with its temperature in the player's unit. `None` for one the mod
-    /// doesn't know.
+    /// A weather for the app, with its temperature by the hour in the player's unit. `None` for one the
+    /// mod doesn't know.
     #[cfg(target_os = "linux")]
     fn app_sky(&mut self, weather: u32, mix: Option<(u32, u8)>) -> Option<report::Sky> {
         let kind = Kind::of_sky(weather)?;
-        let degrees = self.temperature(weather, mix, true).map(|t| t as i32);
+        let heat = match self.by_hour(weather, mix, true) {
+            Some(h) => Some(Heat::ByHour(h)),
+            None => self.temperature(weather, mix, true).map(|t| Heat::Now(t as i32)),
+        };
         // (Two versions of one kind are one weather here.)
         let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share))).filter(|(k, _)| *k != kind);
-        Some(report::Sky { kind, mix, degrees })
+        Some(report::Sky { kind, mix, heat })
+    }
+
+    /// How warm a weather is at any hour, in the player's unit or in degrees Celsius. `None` where that
+    /// isn't known: then what it has now is all there is to tell.
+    fn by_hour(&mut self, weather: u32, mix: Option<(u32, u8)>, players_unit: bool) -> Option<heat::ByHour> {
+        let game_min = self.last_look?.1;
+        let looked = self.heat_looked.replace(game_min);
+        if looked != Some(game_min) {
+            let now = heat::tellers().map(|w| (w, self.temperature(w, None, false).unwrap_or(0.0)));
+            let clock = heat::clock(&now);
+            let ahead = clock.map(|c| heat::ahead(self.heat_ahead, c, game_min));
+            if looked.is_none() || ahead.is_some() != self.heat_ahead.is_some() {
+                match ahead {
+                    Some(m) => log!("temperatures of later hours: worked out, by a clock {m} min from the game's own"),
+                    None => log!("temperatures of later hours: not known, they are told as now ({now:.1?})"),
+                }
+            }
+            self.heat_ahead = ahead;
+        }
+        // SAFETY: on a script's thread, as its caller is; no arguments, a lookup.
+        let fahrenheit = players_unit && unsafe { self.n.ask(id::SHOULD_USE_METRIC_TEMPERATURE, &[]) }.is_some_and(|r| r[0] & 0xFF == 0);
+        // As warm as the game's own type for it: to the game, "thunder" is its thunderstorm.
+        let theirs = |w: u32| self.names.theirs(w);
+        heat::ByHour::new(theirs(weather), mix.map(|(w, share)| (theirs(w), share)), self.heat_ahead?, fahrenheit)
     }
 
     /// How warm a weather is now, in the player's unit or in degrees Celsius. A mix is as far between its
@@ -1073,7 +1106,10 @@ impl Runtime {
         let (weather, mix) = then(at).and_then(|c| Some((c.weather?, c.mix)))?;
         let near = NEAR_MIN as f32 / 60.0;
         let around = [q.hours - near, q.hours + near].map(|h| then(after(h)).and_then(|c| c.weather).unwrap_or(weather));
-        let t = self.temperature(weather, mix, q.players_unit)?;
+        let t = match self.by_hour(weather, mix, q.players_unit) {
+            Some(h) => h.at(game_min + (q.hours * 60.0).round() as i64),
+            None => self.temperature(weather, mix, q.players_unit)?,
+        };
         if !self.forecast_logged {
             self.forecast_logged = true;
             log!("the phone's Weather app asked for its forecast: it gets the mod's weather");
@@ -1768,17 +1804,38 @@ pub fn report() -> Option<Option<Report>> {
     look_at(&RT, |rt| rt.as_mut().and_then(Runtime::report))
 }
 
-/// The mod's own app has closed: the phone's sound for that, on a script's thread. `None` as for
-/// [`report`].
+/// The mod's own app has opened: the phone's sounds are made ready, on a script's thread. `None` as
+/// for [`report`].
 #[cfg(target_os = "linux")]
-pub fn app_closed() -> Option<()> {
+pub fn app_opened() -> Option<()> {
+    // SAFETY: on a script's thread, as the caller is.
+    for_app(|rt| unsafe { rt.sounds.ready(&mut rt.n) })
+}
+
+/// Plays the phone's own sounds for what the player did in the app, on a script's thread. `None` as
+/// for [`report`].
+#[cfg(target_os = "linux")]
+pub fn play(sounds: &[Sound]) -> Option<()> {
+    // SAFETY: on a script's thread, as the caller is.
+    for_app(|rt| sounds.iter().for_each(|&s| unsafe { rt.sounds.play(&mut rt.n, s) }))
+}
+
+/// The game's language, asked on a script's thread; `None` while it can't be.
+#[cfg(target_os = "linux")]
+pub fn language() -> Option<Language> {
+    let mut l = None;
+    for_app(|rt| l = Some(rt.language()))?;
+    l
+}
+
+#[cfg(target_os = "linux")]
+fn for_app(f: impl FnOnce(&mut Runtime)) -> Option<()> {
     if crate::hook::stopped() {
         return Some(());
     }
     look_at(&RT, |rt| {
         if let Some(rt) = rt.as_mut() {
-            // SAFETY: on a script's thread, as the caller is.
-            unsafe { rt.sounds.close(&mut rt.n) };
+            f(rt);
         }
     })
 }

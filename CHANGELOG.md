@@ -6,12 +6,16 @@
   used is one the phone knows nothing about: its home screen, the game's Weather app and Weather+ showed 0
   degrees and no icon in it. It is the game's other light overcast now, and at the start the mod leaves out
   any weather that the phone has no icon for. The log lists the icons (#16).
-- Weather+ is in Italian when the game is. In any other language it is in English (#16).
+- Weather+ is in Italian when the game is, and is called "Meteo+" then. In any other language it is in
+  English (#16).
+- Weather+ has the phone's own sounds: going from card to card sounds as going from app to app, opening a
+  card as opening an app, and Back as in the game's Weather app. The names are from the game's data (#16).
+- The temperatures of later hours and of tomorrow are those of that hour, as in the game's own forecast: in
+  Weather+ and in what the game's Weather app is told. They were as warm as now before (#16).
 - A mix has a temperature between those of its two weathers, as on the phone's home screen: in Weather+ and
   in what the game's Weather app is told (#16).
 - Weather+: the other weather of a mix shows better in the icon (the sun behind clouds, haze, a storm in the
-  rain), overcast has an icon of its own, and a sunny weather is called clear by night. Closing the app
-  makes the phone's sound for it, if the game has it by one of the names tried (#16).
+  rain), overcast has an icon of its own, and a sunny weather is called clear by night (#16).
 - The weather planned stays when you change the settings or update the mod; they count for what is planned
   after it. Only what you turn off ends the plan early, and `force` only holds it up (#17).
 - New: Weather+, the mod's own app on the phone (PengVIn 0.3.2 or newer). It has the weather now with

@@ -51,6 +51,11 @@ impl Language {
         }
     }
 
+    /// What the app is called: after the game's own, "Weather" or "Meteo".
+    pub const fn app(self) -> &'static str {
+        self.say(super::NAME, "Meteo+")
+    }
+
     /// A weather's name.
     pub const fn name(self, k: Kind) -> &'static str {
         match self {
@@ -253,6 +258,8 @@ const fn noun(k: Kind) -> &'static str {
 }
 
 /// A weather in Italian: its name, and as part of a sentence: in a word, some of it, and a little of it.
+/// The names are the game's own where it has one for that weather alone; it calls a dark overcast
+/// "Soleggiato con nubi" too, and drizzle and every shower "Pioggia leggera".
 const fn italian(k: Kind) -> [&'static str; 4] {
     match k {
         Kind::Sunny => ["Soleggiato", "sole", "sprazzi di sole", "poco sole"],
@@ -263,7 +270,7 @@ const fn italian(k: Kind) -> [&'static str; 4] {
         Kind::Haze => ["Afa", "afa", "un po' di afa", "lieve afa"],
         Kind::ScatteredClouds => ["Nubi sparse", "nubi sparse", "nubi sparse", "poche nubi"],
         Kind::Clouds => ["Nuvoloso", "nubi", "un po' di nubi", "poche nubi"],
-        Kind::MixedSky => ["Cielo variabile", "variabile", "cielo variabile", "cielo variabile"],
+        Kind::MixedSky => ["Soleggiato con nubi", "sole e nubi", "sole e nubi", "sole e nubi"],
         Kind::LightOvercast => ["Cielo velato", "velato", "cielo velato", "cielo velato"],
         Kind::Overcast => ["Coperto", "coperto", "a tratti coperto", "a tratti coperto"],
         Kind::MixedHeavy => ["Molto nuvoloso", "nubi dense", "nubi dense", "poche nubi dense"],
@@ -273,7 +280,7 @@ const fn italian(k: Kind) -> [&'static str; 4] {
         Kind::ShowerMixed => ["Rovesci e nubi", "rovesci", "qualche rovescio", "rari rovesci"],
         Kind::Shower => ["Rovesci", "rovesci", "qualche rovescio", "rari rovesci"],
         Kind::Rain => ["Pioggia", "pioggia", "un po' di pioggia", "poca pioggia"],
-        Kind::HeavyRain => ["Pioggia forte", "scrosci", "forti scrosci", "rari scrosci"],
+        Kind::HeavyRain => ["Pioggia intensa", "scrosci", "forti scrosci", "rari scrosci"],
         Kind::Thunder => ["Tuoni", "tuoni", "alcuni tuoni", "rari tuoni"],
         Kind::ThunderLightning => ["Tuoni e fulmini", "fulmini", "alcuni fulmini", "rari fulmini"],
         Kind::Thunderstorm => ["Temporale", "temporali", "temporali sparsi", "rari temporali"],

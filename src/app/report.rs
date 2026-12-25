@@ -4,6 +4,7 @@
 use super::draw::Icon;
 use super::words::{Day, Language, capital};
 use crate::brain::Kind;
+use crate::heat::Heat;
 
 /// How far ahead the app looks, in in-game hours: to the end of tomorrow, whatever the hour is.
 /// Beyond the mod's own plan of a day it is as the plan would go on now.
@@ -21,7 +22,7 @@ pub struct Sky {
     pub kind: Kind,
     pub mix: Option<(Kind, u8)>,
     /// In the player's unit.
-    pub degrees: Option<i32>,
+    pub heat: Option<Heat>,
 }
 
 /// A weather to come.
@@ -448,7 +449,7 @@ pub mod tests {
     pub const NOW: i64 = 750_000 * DAY + 18 * 60 + 3;
 
     pub fn sky(kind: Kind, mix: Option<(Kind, u8)>, degrees: i32) -> Sky {
-        Sky { kind, mix, degrees: Some(degrees) }
+        Sky { kind, mix, heat: Some(Heat::Now(degrees)) }
     }
 
     /// The plan of the mockups: a storm now, a dry night, drizzle in the morning.

@@ -17,6 +17,7 @@ pub mod config;
 pub mod dll;
 pub mod fade;
 pub mod game;
+pub mod heat;
 pub mod hook;
 pub mod log;
 pub mod names;

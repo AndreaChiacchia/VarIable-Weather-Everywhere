@@ -8,6 +8,8 @@ use std::thread::JoinHandle;
 
 use super::draw::{Font, tile};
 use super::pages::Art;
+use super::sound::Sound;
+use super::words::Language;
 use super::{App, NAME};
 use crate::pengvin::{self, HostApi, Utf8};
 use crate::{dlog, log, os, runtime};
@@ -83,8 +85,11 @@ const _: () = {
 static APP: LazyLock<App> = LazyLock::new(App::default);
 /// Its id on the phone, 0 while it isn't there.
 static ID: AtomicU32 = AtomicU32::new(0);
-/// Asked for on the next tick: the phone's sound of an app closing.
-static CLOSES: AtomicBool = AtomicBool::new(false);
+/// Wanted on the next tick: the phone's sounds made ready, and those to play.
+static OPENS: AtomicBool = AtomicBool::new(false);
+static SOUNDS: Mutex<Vec<Sound>> = Mutex::new(Vec::new());
+/// The language the app's name on the phone is in, and when the game's was last asked (ms).
+static NAMED: Mutex<(Language, u64)> = Mutex::new((Language::English, 0));
 /// Why it closed: by Back, to the phone's home.
 const BY_BACK: u32 = 0;
 /// The thread that draws it, from the first time it is opened.
@@ -93,14 +98,23 @@ static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 /// Puts the app on the phone. Only while the mod loads. Whether it is there.
 pub fn add(h: &HostApi) -> bool {
     let Some(api) = pengvin::table::<PhoneApi>(h, PHONE) else { return false };
-    let icon = Font::new().and_then(|f| tile(&f, ICON));
+    // (The game isn't up yet to tell its language.)
+    let id = put(&api, Language::English);
+    ID.store(id, Ordering::Release);
+    id != 0
+}
+
+/// Adds the app under its name in this language, or changes the one that is there. Its id, 0 for none.
+fn put(api: &PhoneApi, l: Language) -> u32 {
+    static ICON_DRAWN: LazyLock<Option<Vec<u8>>> = LazyLock::new(|| Font::new().and_then(|f| tile(&f, ICON)));
+    let icon = ICON_DRAWN.as_ref();
     let app = PhoneApp {
         size: size_of::<PhoneApp>() as u32,
         flags: 0,
         key: Utf8::new(KEY),
-        name: Utf8::new(NAME),
+        name: Utf8::new(l.app()),
         // (Without an icon of its own it gets one of PengVIn's.)
-        icon: icon.as_ref().map_or(std::ptr::null(), |i| i.as_ptr()),
+        icon: icon.map_or(std::ptr::null(), |i| i.as_ptr()),
         icon_width: if icon.is_some() { ICON } else { 0 },
         icon_height: if icon.is_some() { ICON } else { 0 },
         title_icon: 0,
@@ -115,9 +129,21 @@ pub fn add(h: &HostApi) -> bool {
     };
     // SAFETY: the host copies the app and what it points to; the functions live as long as the
     // library, which is never unloaded.
-    let id = unsafe { (api.add)(api.ctx, &app) };
-    ID.store(id, Ordering::Release);
-    id != 0
+    unsafe { (api.add)(api.ctx, &app) }
+}
+
+/// Calls the app on the phone as the game's language has it, once that is known or when it changes.
+fn name(now: u64) {
+    const EVERY_MS: u64 = 1_000;
+    let mut named = NAMED.lock().unwrap_or_else(|e| e.into_inner());
+    if now.wrapping_sub(named.1) < EVERY_MS {
+        return;
+    }
+    named.1 = now;
+    let Some(l) = runtime::language().filter(|l| *l != named.0) else { return };
+    named.0 = l;
+    let put = api().map_or(0, |api| put(&api, l));
+    log!("the app is called {} on the phone{}", l.app(), if put == 0 { ": the phone didn't take that name" } else { "" });
 }
 
 fn api() -> Option<PhoneApi> {
@@ -156,23 +182,41 @@ unsafe extern "C" fn chosen(_user: usize) {
 unsafe extern "C" fn opened(_user: usize) {
     guarded("opened", || {
         start_painter();
+        OPENS.store(true, Ordering::Relaxed);
         APP.opened();
         dlog!("{NAME} is open");
     });
 }
 
 unsafe extern "C" fn press(_user: usize, press: u32, _again: bool) -> bool {
-    guarded("a press", || APP.press(press)).unwrap_or(false)
+    guarded("a press", || {
+        let (used, sound) = APP.press(press);
+        hear(sound);
+        used
+    })
+    .unwrap_or(false)
+}
+
+/// Has a sound played on the next tick.
+fn hear(sound: Option<Sound>) {
+    /// More at once than anybody hears apart.
+    const MOST: usize = 4;
+    let mut sounds = SOUNDS.lock().unwrap_or_else(|e| e.into_inner());
+    if sounds.len() < MOST {
+        sounds.extend(sound);
+    }
 }
 
 unsafe extern "C" fn wheel(_user: usize, notches: i32) {
-    guarded("the wheel", || APP.wheel(notches));
+    guarded("the wheel", || hear(APP.wheel(notches)));
 }
 
 unsafe extern "C" fn closed(_user: usize, why: u32) {
     // (Put away, or with a call or a menu over it, the game has its own sound for that.)
-    CLOSES.store(why == BY_BACK, Ordering::Relaxed);
-    guarded("closed", || APP.closed());
+    guarded("closed", || {
+        hear((why == BY_BACK).then_some(Sound::Back));
+        APP.closed();
+    });
 }
 
 fn start_painter() {
@@ -216,9 +260,15 @@ pub fn feed() {
         {
             APP.tell(report, now);
         }
-        if CLOSES.load(Ordering::Relaxed) && runtime::app_closed().is_some() {
-            CLOSES.store(false, Ordering::Relaxed);
+        if OPENS.load(Ordering::Relaxed) && runtime::app_opened().is_some() {
+            OPENS.store(false, Ordering::Relaxed);
         }
+        let mut sounds = SOUNDS.lock().unwrap_or_else(|e| e.into_inner());
+        if !sounds.is_empty() && runtime::play(&sounds).is_some() {
+            sounds.clear();
+        }
+        drop(sounds);
+        name(now);
     });
 }
 

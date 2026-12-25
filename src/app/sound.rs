@@ -1,21 +1,66 @@
-//! The sound of an app closing, as the game's own apps make it. The phone takes a mod's app off its
-//! screen without one, so it is asked of the game: from the phone's own sets of sounds, with the
-//! commands that its scripts play theirs with. The scripts don't play this one themselves, so its name
-//! isn't in them: it is the first of [`names`] that a set has.
+//! The phone's own sounds for what the player does in the app. The phone gives a mod's app none, so they
+//! are asked of the game, with the commands that its scripts play theirs with.
+//!
+//! Which ones they are is in the game's data (`data.rpf`): each part of the phone has a list of what it
+//! plays (`phone/root/feedback_contexts/phone_app_feedback` for the home screen,
+//! `phone/app_weather/feedback_contexts/phone_app_weather_feedback` for the Weather app).
+
+use std::collections::VecDeque;
 
 use crate::brain::joaat;
 use crate::game::{Natives, id, u32_arg};
 use crate::log;
 
-/// The sets the phone's scripts load: `Phone_SoundSet_Default`, and one whose name isn't known.
-const SETS: [u32; 2] = [0x028C_8633, 0x346A_89AB];
+/// What a sound is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sound {
+    /// Up or left to the one before, and down or right to the next one.
+    Previous,
+    Next,
+    /// What was chosen opens.
+    Open,
+    /// Back, and an app closing by it.
+    Back,
+}
 
-/// What closing an app can be called, likelier first: "app_close", "close_app", "app_back"...
-fn names() -> impl Iterator<Item = String> {
-    const WHAT: [&str; 9] = ["app", "menu", "nav", "navigate", "navigation", "ui", "screen", "page", "frontend"];
-    const DOES: [&str; 8] = ["close", "exit", "back", "quit", "cancel", "dismiss", "minimize", "hide"];
-    let pairs = WHAT.iter().flat_map(|w| DOES.iter().flat_map(move |d| [format!("{w}_{d}"), format!("{d}_{w}")]));
-    pairs.chain(DOES.iter().map(|d| d.to_string()))
+impl Sound {
+    const ALL: [Sound; 4] = [Sound::Previous, Sound::Next, Sound::Open, Sound::Back];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Sound::Previous => "nav_up",
+            Sound::Next => "nav_down",
+            Sound::Open => "accept",
+            Sound::Back => "back",
+        }
+    }
+
+    /// The sets that have it, the one to take first. Moving and opening are as on the home screen, and
+    /// an app closes with the sound of its own set.
+    const fn sets(self) -> [Set; 2] {
+        match self {
+            Sound::Back => [Set::Weather, Set::Home],
+            _ => [Set::Home, Set::Weather],
+        }
+    }
+}
+
+/// The game's sets of sounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Set {
+    Home,
+    Weather,
+}
+
+impl Set {
+    const ALL: [Set; 2] = [Set::Home, Set::Weather];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Set::Home => "phone_app_soundset",
+            Set::Weather => "phone_app_weather_soundset",
+        }
+    }
 }
 
 /// What a sound is made and played with: all as it is by default. The game reads aligned vectors after
@@ -33,14 +78,24 @@ impl Options {
     }
 }
 
+/// How many sounds are left to ring out: one more ends the oldest.
+const MOST: usize = 4;
+
+/// How often in a row the sets are made without a sound being heard: then the game has none of them.
+const TRIES: u32 = 3;
+
 #[derive(Default)]
 pub struct Sounds {
-    /// Looked up, the first time the app was opened.
-    looked: bool,
-    /// The set, and the sound of an app closing in it.
-    close: Option<(u32, u32)>,
-    /// The sound made last.
-    last: Option<u32>,
+    /// The sets, by [`Set::ALL`], from the first time the app was opened.
+    sets: [Option<u32>; 2],
+    /// The sounds made last, the oldest first.
+    made: VecDeque<u32>,
+    /// Times the sets were made since a sound was last heard.
+    tries: u32,
+    /// Where the sounds come from, as last logged.
+    logged: String,
+    /// Which ones the game didn't make when asked, for the log.
+    refused: Vec<Sound>,
 }
 
 /// A handle from a command's answer: below zero is none.
@@ -48,58 +103,97 @@ fn handle(r: Option<[u64; 4]>) -> Option<u32> {
     r.map(|r| r[0] as u32).filter(|&h| h as i32 >= 0)
 }
 
+/// # Safety
+/// On a game script thread.
+unsafe fn has(n: &mut Natives, set: u32, sound: Sound) -> bool {
+    // SAFETY: as the caller vouches; (i32 set, u32 name) -> bool.
+    unsafe { n.ask(id::SOUND_SET_HAS_SOUND, &[u32_arg(set), u32_arg(joaat(sound.name()))]) }.is_some_and(|r| r[0] & 0xFF != 0)
+}
+
 impl Sounds {
-    /// Finds the sound, once.
+    /// The app opens: the sets are made ready, as the phone's scripts do it. Those from the last time
+    /// stay while the game still has them (a loaded save may have cleared them away).
     ///
     /// # Safety
     /// On a game script thread.
-    pub unsafe fn look(&mut self, n: &mut Natives) {
-        if std::mem::replace(&mut self.looked, true) {
-            return;
-        }
-        // SAFETY: as the caller vouches; (u32 name, i32 0) -> i32.
-        let sets = SETS.map(|set| handle(unsafe { n.ask(id::SOUND_SET_CREATE, &[u32_arg(set), 0]) }));
-        let mut there = Vec::new();
-        for name in names() {
-            let sound = joaat(&name);
-            for (i, set) in sets.iter().enumerate() {
-                let Some(set) = *set else { continue };
-                // SAFETY: as above; (i32 set, u32 name) -> bool.
-                let has = unsafe { n.ask(id::SOUND_SET_HAS_SOUND, &[u32_arg(set), u32_arg(sound)]) };
-                if has.is_some_and(|r| r[0] & 0xFF != 0) {
-                    self.close = self.close.or(Some((set, sound)));
-                    there.push(format!("{name} ({})", i + 1));
+    pub unsafe fn ready(&mut self, n: &mut Natives) {
+        let mut makes = false;
+        for (kept, set) in self.sets.iter_mut().zip(Set::ALL) {
+            // SAFETY: as the caller vouches; then (u32 name, i32 0) -> i32, and (i32 set).
+            unsafe {
+                if kept.is_some_and(|set| Sound::ALL.iter().any(|&s| has(n, set, s))) {
+                    continue;
+                }
+                if self.tries >= TRIES {
+                    return;
+                }
+                makes = true;
+                *kept = handle(n.ask(id::SOUND_SET_CREATE, &[u32_arg(joaat(set.name())), 0]));
+                if let Some(set) = *kept {
+                    n.ask(id::SOUND_SET_LOAD, &[u32_arg(set)]);
                 }
             }
         }
-        let sets: Vec<String> = sets.iter().map(|s| s.map_or("not there".into(), |s| s.to_string())).collect();
-        log!(
-            "the phone's sound of an app closing: {} (sets of sounds: {})",
-            if there.is_empty() { "none by the names tried".into() } else { format!("{}, the first of: {}", there[0], there.join(", ")) },
-            sets.join(", ")
-        );
+        self.tries += makes as u32;
     }
 
-    /// Plays it.
+    /// Logs where the sounds come from, when it isn't as last time. (Asked when one is played: the sets
+    /// may still be loading when the app opens.)
     ///
     /// # Safety
     /// On a game script thread.
-    pub unsafe fn close(&mut self, n: &mut Natives) {
-        let Some((set, name)) = self.close else { return };
+    unsafe fn log_found(&mut self, n: &mut Natives) {
+        // SAFETY: as the caller vouches.
+        let found = Sound::ALL.map(|s| match unsafe { self.set_of(n, s) } {
+            Some((of, _)) => format!("{s:?} {} of {}", s.name(), of.name()),
+            None => format!("{s:?} not there"),
+        });
+        let found = found.join(", ");
+        if found != self.logged {
+            log!("the phone's sounds for the app: {found}");
+            self.logged = found;
+        }
+    }
+
+    /// The set to take a sound from.
+    ///
+    /// # Safety
+    /// On a game script thread.
+    unsafe fn set_of(&self, n: &mut Natives, sound: Sound) -> Option<(Set, u32)> {
+        let handles = sound.sets().map(|set| (set, self.sets[set as usize]));
+        // SAFETY: as the caller vouches.
+        handles.into_iter().filter_map(|(set, h)| Some((set, h?))).find(|&(_, h)| unsafe { has(n, h, sound) })
+    }
+
+    /// Plays one.
+    ///
+    /// # Safety
+    /// On a game script thread.
+    pub unsafe fn play(&mut self, n: &mut Natives, sound: Sound) {
         // SAFETY: as the caller vouches: (i32 sound, i32 0) and (i32 sound), of a sound of ours; then
         // (i32 set, u32 name, options) -> i32, (i32 sound) and (i32 sound, options), the options being
         // longer than what the game reads of them.
         unsafe {
-            if let Some(last) = self.last.take() {
-                n.ask(id::SOUND_STOP, &[u32_arg(last), 0]);
-                n.ask(id::SOUND_CLEANUP, &[u32_arg(last)]);
+            self.log_found(n);
+            let Some((_, set)) = self.set_of(n, sound) else { return };
+            while self.made.len() >= MOST {
+                let oldest = self.made.pop_front().unwrap_or_default();
+                n.ask(id::SOUND_STOP, &[u32_arg(oldest), 0]);
+                n.ask(id::SOUND_CLEANUP, &[u32_arg(oldest)]);
             }
             let mut options = Options::new();
-            self.last = handle(n.ask(id::SOUND_CREATE, &[u32_arg(set), u32_arg(name), options.arg()]));
-            if let Some(sound) = self.last {
-                n.ask(id::SOUND_PREPARE, &[u32_arg(sound)]);
-                n.ask(id::SOUND_PLAY, &[u32_arg(sound), options.arg()]);
-            }
+            let name = joaat(sound.name());
+            let Some(made) = handle(n.ask(id::SOUND_CREATE, &[u32_arg(set), u32_arg(name), options.arg()])) else {
+                if !self.refused.contains(&sound) {
+                    self.refused.push(sound);
+                    log!("the game didn't make the phone's sound {}", sound.name());
+                }
+                return;
+            };
+            self.made.push_back(made);
+            self.tries = 0;
+            n.ask(id::SOUND_PREPARE, &[u32_arg(made)]);
+            n.ask(id::SOUND_PLAY, &[u32_arg(made), options.arg()]);
         }
     }
 }
@@ -109,13 +203,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_likeliest_name_comes_first() {
-        let all: Vec<String> = names().collect();
-        assert_eq!(all[..3], ["app_close", "close_app", "app_exit"]);
-        let at = |name: &str| all.iter().position(|n| n == name).unwrap();
-        assert!(at("app_back") < at("menu_back") && at("menu_back") < at("back"));
-        // The sets' names, and a sound known to be in the first (`docs` of VISE).
-        assert_eq!((SETS[0], joaat("notification")), (joaat("Phone_SoundSet_Default"), 0x175D_347A));
+    fn the_sets_and_sounds_are_the_ones_in_the_games_data() {
+        // As the game hashes `PHONE_APP_SOUNDSET`, `PHONE_APP_WEATHER_SOUNDSET`, `NAV_UP`, `NAV_DOWN`,
+        // `ACCEPT` and `BACK`.
+        assert_eq!(Set::ALL.map(|s| joaat(s.name())), [0xC396_9573, 0x0C58_C644]);
+        assert_eq!(Sound::ALL.map(|s| joaat(s.name())), [0xDCC5_58BB, 0xABA6_8430, 0x5DAF_DC72, 0x3741_8674]);
+        assert_eq!(Set::ALL.map(|s| s as usize), [0, 1]);
     }
 
     #[test]
