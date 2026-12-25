@@ -207,14 +207,21 @@ impl Schedule {
         for t in self.looks.iter_mut().flat_map(|l| &mut l.told).filter(|t| t.came.is_none()) {
             match jump {
                 Jump::Set => t.came = Some(Came::Jumped),
-                Jump::Skipped(_) if was < t.at && t.at < now => t.came = Some(Came::Skipped),
+                // (One a little late when the player lay down may have come in the night.)
+                Jump::Skipped(_) if was < t.at + NEAR_MIN && t.at < now => t.came = Some(Came::Skipped),
                 Jump::Skipped(_) => {}
             }
         }
     }
 
     fn sky(&mut self, now: i64, weather: u32, whose: Whose) {
-        let goes_on = |s: &Sky| s.weather == weather && (whose != Whose::Mission || s.whose == Whose::Mission);
+        // What a mission left behind is still its own, until the mod takes over.
+        let missions = |s: &Sky| match whose {
+            Whose::Mission => s.whose == Whose::Mission,
+            Whose::Mod(_) => s.whose != Whose::Mission,
+            Whose::Game => true,
+        };
+        let goes_on = |s: &Sky| s.weather == weather && missions(s);
         let jump = self.jump.take();
         if jump.is_none() {
             if let Some(s) = self.skies.last_mut() {
@@ -468,11 +475,50 @@ mod tests {
         for m in TWO + 6..=TWO + 30 {
             s.see(m, false, Some((Kind::Clouds.hash(), Whose::Mission)));
         }
-        play(&mut s, TWO + 31, TWO + 90, Kind::Clouds);
+        for m in TWO + 31..=TWO + 90 {
+            s.see(m, false, Some((Kind::Clouds.hash(), Whose::Game)));
+        }
         assert_eq!(came_of(&s), [Some(Came::Other { weather: Kind::Clouds.hash(), mission: true })]);
         // The mission's is told apart from the same weather before it, what it left behind isn't.
         assert_eq!(s.skies.len(), 2);
         assert!(s.text(None, false, true).contains("a mission changed it: Clouds came"));
+    }
+
+    #[test]
+    fn a_mission_is_over_once_the_mod_has_the_weather_again() {
+        let mut s = Schedule::default();
+        let sunny = Kind::Sunny.hash();
+        for m in TWO..=TWO + 200 {
+            let whose = match m - TWO {
+                0..=30 => Whose::Mission,
+                31..=40 => Whose::Game,
+                _ => Whose::Mod(Some(SpellKind::Fair)),
+            };
+            s.see(m, false, Some((sunny, whose)));
+            if m == TWO + 100 {
+                s.told(m, 1.0, Kind::Clouds.hash(), 20.0, [Kind::Clouds.hash(); 2]);
+            }
+        }
+        // The same weather all along, and first a mission's, then the mod's.
+        assert_eq!(s.skies.iter().map(|s| (s.from - TWO, s.whose)).collect::<Vec<_>>(), [
+            (0, Whose::Mission),
+            (41, Whose::Mod(Some(SpellKind::Fair)))
+        ]);
+        assert!(s.text(None, false, true).contains("Fair: Sunny"));
+        // Told after the mission: not its doing.
+        assert_eq!(came_of(&s), [Some(Came::Other { weather: sunny, mission: false })]);
+        assert_eq!((s.wrong, s.missions), (1, 0));
+    }
+
+    #[test]
+    fn a_weather_late_when_the_player_lies_down_is_not_wrong() {
+        let mut s = Schedule::default();
+        play(&mut s, TWO, TWO, Kind::Clouds);
+        s.told(TWO, 1.0, Kind::Rain.hash(), 20.0, [Kind::Rain.hash(); 2]);
+        play(&mut s, TWO + 1, TWO + 63, Kind::Clouds);
+        s.see(TWO + 63 + 480, true, None);
+        play(&mut s, TWO + 63 + 480, TWO + 63 + 520, Kind::Sunny);
+        assert_eq!((came_of(&s), s.wrong), (vec![Some(Came::Skipped)], 0));
     }
 
     #[test]

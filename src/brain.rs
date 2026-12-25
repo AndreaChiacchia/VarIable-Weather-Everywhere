@@ -1400,7 +1400,7 @@ impl Engine {
         // A version that doesn't come any more: the general one.
         self.current = s.current.map(|w| if self.has(w) { w } else { w.kind.into() });
         self.current_end_min = s.current_end_min.min(spell.end_min);
-        self.stormy_since = s.stormy_since.filter(|&t| t <= clock_min);
+        self.stormy_since = s.stormy_since.filter(|&t| t <= clock_min).map(|t| t.max(clock_min - MAX_STORMY_MIN));
         self.last_clock = Some(clock_min);
         self.planned = plan.into();
         true
@@ -3789,7 +3789,20 @@ mod tests {
             let plan = damaged(2, &move |p: &mut Planned| p.fade_ms = ms);
             assert!((30_000..=240_000).contains(&plan[2].fade_ms) && plan.len() == right.len());
         }
-        // The same for the weather now.
+        // The same for the weather now, and for when it began to rain.
+        for since in [i64::MIN, i64::MIN + 1, -far, 0] {
+            for (weather, kind) in [(Kind::Thunderstorm, SpellKind::StormSystem), (Kind::Rain, SpellKind::Mixed)] {
+                let mut s = e.saved();
+                (s.current, s.stormy_since, s.spell.as_mut().unwrap().kind) = (Some(weather.into()), Some(since), kind);
+                let mut new = versioned(e.tuning, 5);
+                assert!(new.restore(s, l.clock_min));
+                new.plan(&l, PLANNED, |m| {
+                    assert!(m < 100_000, "looked {m} minutes ahead");
+                    hour_at(l.clock_min + m)
+                });
+                assert!(new.planned.iter().all(|p| p.start_min < p.end_min && p.start_min >= l.clock_min), "{:?}", new.planned);
+            }
+        }
         let mut s = e.saved();
         (s.current_end_min, s.spell.as_mut().unwrap().end_min) = (i64::MAX, i64::MAX);
         let mut new = versioned(e.tuning, 5);
