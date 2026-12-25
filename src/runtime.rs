@@ -82,6 +82,10 @@ pub struct Runtime {
     mission_flag: MissionFlag,
     /// The mission flag as last logged.
     flag_logged: Option<bool>,
+    /// Something else held a weather at the last tick.
+    other_held: bool,
+    /// Something else broke off a fade at the last tick.
+    fade_broken: bool,
     /// Something else holds a weather outside a mission: said once until it lets go.
     other_hold_logged: bool,
     last_season_check: u64,
@@ -187,6 +191,8 @@ impl Runtime {
             mission_known: false,
             mission_flag: MissionFlag::default(),
             flag_logged: Some(false),
+            other_held: false,
+            fade_broken: false,
             other_hold_logged: false,
             last_season_check: 0,
             last_status: 0,
@@ -875,6 +881,9 @@ impl Runtime {
     fn hand_back(&mut self) {
         let (from, to, blend) = self.weather_state();
         let shown = if blend < 0.5 { from } else { to };
+        if self.eng.weather_index(shown).is_none() {
+            return; // it can't be read
+        }
         // SAFETY: (u32 weather, bool now, bool hold, bool blend, f32 seconds, bool flags, bool): now
         // and not held is the game's hand-back to its cycle.
         unsafe {
@@ -977,7 +986,8 @@ impl Runtime {
                 tour.started = l.now_ms.max(1);
                 tour.held = false;
                 tour.samples.clear();
-                tour.from = l.shown();
+                // (Where that can't be read, the type is there at once.)
+                tour.from = Some(l.shown()).filter(|&h| self.eng.weather_index(h).is_some()).unwrap_or(hash);
                 log!("TOUR {}/{}: blending to {name}", tour.step + 1, TOUR.len());
                 break;
             }
@@ -1230,7 +1240,14 @@ impl Runtime {
             self.released = None;
         }
         let holder = self.holder();
-        let ours = self.weather.as_ref().is_some_and(|w| w.holding());
+        // Something else has just taken the weather: a mission, maybe, that began since the last check.
+        let broken = std::mem::take(&mut self.fade_broken);
+        if broken || holder == Holder::Other && !self.other_held {
+            self.last_mission_check = 0;
+            self.check_mission(now);
+        }
+        self.other_held = holder == Holder::Other;
+        let ours = broken || self.weather.as_ref().is_some_and(|w| w.holding());
         let was_busy = self.mission_busy;
         self.mission_busy = self.mission_weather.update(self.in_mission, holder, ours);
         if self.mission_busy && !was_busy {
@@ -1303,9 +1320,11 @@ impl Runtime {
             );
         }
         self.other_hold_logged = other || (self.other_hold_logged && look.holder == Holder::Other);
+        w.others_change = self.eng.timed_change();
         let act = w.tick(&look);
         if w.blends_broken != self.blends_broken_logged {
             self.blends_broken_logged = w.blends_broken;
+            self.fade_broken = true;
             log!("weather: something else changed the weather while ours blended in (a mission, a menu or a script?)");
         }
         let idle = w.idle;
