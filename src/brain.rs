@@ -1270,23 +1270,43 @@ impl Engine {
     }
 
     /// The weathers of the next `minutes` of the weather clock, in order, the first one from now
-    /// on; `minute_ms` is how long such a minute lasts (real ms) and `hour_after` gives the hour
-    /// of day so many minutes from now. A copy of the engine plays on by itself: every draw comes
-    /// from its own rng, so the weather goes that way unless something else changes it (a mission,
-    /// a load, a development key). Nothing here changes.
+    /// on. A copy of the engine plays on by itself ([`Engine::play_on`]), so the weather goes that
+    /// way unless something else changes it (a mission, a load, a development key). Nothing here
+    /// changes.
     pub fn ahead(&self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Vec<Coming> {
-        let mut e = self.clone();
-        let mut sky = (l.from, l.to, l.blend);
         let mut out: Vec<Coming> = Vec::new();
+        self.clone().play_on(l, minutes, minute_ms, hour_after, |from_min, weather| {
+            if out.last().is_none_or(|c| c.weather != weather) {
+                out.push(Coming { from_min, weather });
+            }
+        });
+        out
+    }
+
+    /// Plays on by itself from `l` for `minutes` of the weather clock, a tick each, with nothing in
+    /// the way; `minute_ms` is how long such a minute lasts (real ms) and `hour_after` gives the
+    /// hour of day so many minutes from now. `each` gets every minute and the weather of ours it
+    /// shows ([`Engine::showing`]). Every draw comes from the engine's own rng, so real play from
+    /// `l` on brings the same weathers. The game isn't told: what it shows and its timer are where
+    /// they were, and a change left running is timed on a timer that went along.
+    pub fn play_on(
+        &mut self,
+        l: &Look,
+        minutes: i64,
+        minute_ms: u64,
+        hour_after: impl Fn(i64) -> u32,
+        mut each: impl FnMut(i64, Option<u32>),
+    ) {
+        let mut sky = (l.from, l.to, l.blend);
         for m in 0..=minutes {
             let now_ms = l.now_ms + m as u64 * minute_ms;
-            if let Some(b) = e.blend {
+            if let Some(b) = self.blend {
                 let t = now_ms.saturating_sub(b.start_ms) as f32 / b.len_ms as f32;
                 sky = (b.from, b.to.hash(), t.clamp(0.0, 1.0));
-            } else if let Some(k) = e.held {
+            } else if let Some(k) = self.held {
                 sky = (k.hash(), k.hash(), 0.0);
             }
-            e.tick(&Look {
+            self.tick(&Look {
                 now_ms,
                 clock_min: l.clock_min + m,
                 busy: false,
@@ -1294,15 +1314,11 @@ impl Engine {
                 from: sky.0,
                 to: sky.1,
                 blend: sky.2,
-                holder: if e.held.is_some() { Holder::Us } else { Holder::Nobody },
+                holder: if self.held.is_some() { Holder::Us } else { Holder::Nobody },
                 hour: hour_after(m),
             });
-            let weather = e.showing(now_ms);
-            if out.last().is_none_or(|c| c.weather != weather) {
-                out.push(Coming { from_min: l.clock_min + m, weather });
-            }
+            each(l.clock_min + m, self.showing(now_ms));
         }
-        out
     }
 
     /// Whether the engine holds a weather (one blending in from the cycle is not held yet: then
@@ -2927,7 +2943,7 @@ mod tests {
     }
 
     /// The weathers `e` shows from `l` on, minute by minute, played with a tick every `step` ms.
-    fn play_on(e: &mut Engine, l: &Look, minutes: i64, step: u64) -> Vec<Option<u32>> {
+    fn play_finely(e: &mut Engine, l: &Look, minutes: i64, step: u64) -> Vec<Option<u32>> {
         const MINUTE_MS: u64 = 2_000;
         let mut out = Vec::new();
         let (mut from, mut to) = (l.from, l.to);
@@ -2958,7 +2974,7 @@ mod tests {
     /// change within a minute of when it was told.
     fn told_right(e: &Engine, l: &Look, minutes: i64, what: &str) -> usize {
         let told = e.ahead(l, minutes, 2_000, |m| hour_at(l.clock_min + m));
-        let played = play_on(&mut e.clone(), l, minutes, 400);
+        let played = play_finely(&mut e.clone(), l, minutes, 400);
         let mut changes: Vec<Coming> = Vec::new();
         for (m, &weather) in played.iter().enumerate() {
             if changes.last().is_none_or(|c| c.weather != weather) {
@@ -2988,7 +3004,7 @@ mod tests {
             e.tick(&l);
             // From somewhere in the play: now and then in the middle of a change.
             let into = (seed as i64 * 131) % 900;
-            play_on(&mut e, &l, into, 400);
+            play_finely(&mut e, &l, into, 400);
             l = Look { now_ms: l.now_ms + (into as u64 * 2_000 + 400) / 400 * 400, clock_min: start + into, ..l };
             (l.from, l.to) = match (e.blend, e.held) {
                 (Some(b), _) => (b.from, b.to.hash()),
@@ -2999,6 +3015,21 @@ mod tests {
             changes += told_right(&e, &l, 3_600, &format!("seed {seed}"));
         }
         assert!(changes > 200, "only {changes} weathers");
+    }
+
+    #[test]
+    fn an_engine_that_plays_on_ends_up_where_it_was_told() {
+        for seed in 1..=10 {
+            let mut e = Engine::new(shipped(), seed, Kind::ALL.to_vec());
+            e.snap_next();
+            let l = look(0, 1_000, false, Holder::Nobody);
+            e.tick(&l);
+            let told = e.ahead(&l, 1_200, 2_000, |_| 12);
+            let mut last = None;
+            e.play_on(&l, 1_200, 2_000, |_| 12, |_, weather| last = weather);
+            assert_eq!(last, told.last().unwrap().weather);
+            assert!(e.spell_left(&Look { clock_min: 2_200, ..l }).unwrap() > 0);
+        }
     }
 
     #[test]
