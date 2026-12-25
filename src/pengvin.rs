@@ -158,6 +158,7 @@ pub fn host() -> Option<&'static HostApi> {
 /// One line in the mod's log (`.pengvin/logs/` in the mods folder).
 pub fn write_log(line: &str) {
     const INFO: u8 = 2;
+    let line = &format!("{} {line}", crate::os::time_of_day());
     match host() {
         // SAFETY: the host copies the line during the call.
         Some(h) => unsafe { (h.log)(h.ctx, INFO, Utf8::new(line)) },

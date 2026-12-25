@@ -80,9 +80,9 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   the plan down and keeps to it: new ones are only ever added at its end. The phone's forecast, the
   schedule and a night's sleep all go by it. A weather planned for 15:00 comes at 15:00, however fast
   the game's clock runs until then. If that clock is set (a mission, a loaded save), the plan stays at its
-  hours as well: up to a day on, the weather goes on to the one planned for then, and up to three hours
-  back, the weather there is lasts until the plan goes on. After a longer jump (another save, mostly) the
-  weathers planned are the same, at other times of day.
+  hours as well: the weather goes on to the one planned for then. Back at a time that the mod has been at
+  before (a save from then, a mission tried again), the plan is the one from then. Only a jump of over two
+  days leaves out the dates: then the weathers planned come at their times of day from there on.
 * **The plan outlasts updates and new settings.** They count for the weathers planned after it. Only what
   you turn off is gone at once: hurricanes, sunny breaks, a share of 0 or long spells. The plan stays up
   to the first weather that can't come any more, and is new from there on (if that is the weather there
@@ -94,9 +94,10 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   doesn't start it over: it picks up where it was. When you load in, the weather is there straight
   away. The very first time, it starts partway through a spell, so you may load straight into a storm.
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather back so
-  the mission plays with it, and takes over again about 20 seconds after the mission ends. It goes on
-  from the sky the mission left: over a clear or cloudy one the clouds build first. Then it is back to
-  the plan, mostly within an hour of the game's. Side jobs that leave the weather alone keep the mod's
+  the mission plays with it, and takes over again once the mission has really ended ([how it
+  tells](how-it-works.md#missions)). The change from the sky the mission left is a slow one, 6 to 8 minutes
+  of play, and over a clear or cloudy sky the clouds build first. The hours of the plan stay, so a weather
+  planned for just then can be missing. Side jobs that leave the weather alone keep the mod's
   weather. Loading screens, fades and character switches pause it without undoing anything.
 * **A weather left behind is taken back.** If a mission or a script leaves a weather held when it is
   over, the mod fades back to its own. That includes a weather you hold with a menu. Where it could

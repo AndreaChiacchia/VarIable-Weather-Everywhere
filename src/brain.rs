@@ -1305,6 +1305,16 @@ impl Tuning {
         (hi.min(left_ms / 2).max(lo).min(two_thirds), self.slowest_ms().min(two_thirds))
     }
 
+    /// Real ms the first change after a mission that had the weather blends over (min, max): 6 to 8 minutes,
+    /// or the longest even one.
+    pub const fn after_mission_ms(&self) -> (u64, u64) {
+        let (_, hi) = self.blend_ms();
+        match self.fades {
+            Fades::Varied => (hi / 5 * 3, hi / 5 * 4),
+            Fades::Even => (hi, hi),
+        }
+    }
+
     /// Real ms the slowest change blends over.
     const fn slowest_ms(&self) -> u64 {
         match self.fades {
@@ -1449,31 +1459,44 @@ pub enum Mission {
 /// Whether a running mission has the weather. A mission that leaves the weather alone (a side
 /// job) doesn't stop the spells; one that sets its own weather, or clears the engine's, keeps the
 /// weather until it ends. Where it may be no mission at all, it has the weather for as long as
-/// something holds one, and a little after. Our hold being gone is no sign of one then: a loaded save
-/// clears it too.
+/// something holds one, and a little after: until the game's clock runs as it does in free roam. Missions
+/// hold it or slow it down, also in the part after their flag has gone off, and set the weather again and
+/// again. Our hold being gone is no sign of one by itself (a loaded save clears it too), but it is where the
+/// clock stands still.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MissionWeather {
     took: bool,
     /// The flag was on in a mission before: where it is off, there likely is none.
     flagged: bool,
-    /// Since when (ms) it is only maybe one with this weather held (the game's index, -1 none).
-    since: Option<(i32, u64)>,
+    /// Since when (ms, and [`GameClock::ran`]) it is only maybe one with this weather held (the game's index,
+    /// -1 none).
+    since: Option<(i32, u64, i64)>,
     /// The weather held now was left behind (its index): it is no mission's.
     left: Option<i32>,
 }
 
+/// What the game's clock does, as far as it tells a mission.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GameClock {
+    /// In-game minutes it has run by itself so far: not those that it was set on by.
+    pub ran: i64,
+    /// It stands still.
+    pub stands: bool,
+}
+
 impl MissionWeather {
     /// Maybe a mission, and nothing holds a weather, or the flag has told a mission before: after this
-    /// long it hasn't the weather (any more).
+    /// long it hasn't the weather (any more), if the game's clock has run for `FREE_MIN` in-game minutes.
     pub const FREE_MS: u64 = 60_000;
+    pub const FREE_MIN: i64 = 5;
     /// Maybe a mission, a weather is held, and the flag hasn't told one yet: taken as left behind after
-    /// this long.
+    /// this long. After as long a clock that still doesn't run says nothing either.
     pub const LEFT_MS: u64 = 20 * 60_000;
 
     /// `holder`: who holds the weather now, and `held`, which one (the game's index, -1 none); `ours`:
     /// whether the engine holds one ([`Engine::holding`]).
     /// `true`: the mission has the weather (the engine steps aside).
-    pub fn update(&mut self, mission: Mission, (holder, held): (Holder, i32), ours: bool, now_ms: u64) -> bool {
+    pub fn update(&mut self, mission: Mission, (holder, held): (Holder, i32), ours: bool, clock: GameClock, now_ms: u64) -> bool {
         self.flagged |= mission == Mission::Yes;
         let over = |left| MissionWeather { flagged: self.flagged, left, ..MissionWeather::default() };
         if mission == Mission::No {
@@ -1484,7 +1507,7 @@ impl MissionWeather {
         self.left = self.left.filter(|_| self.left == held);
         self.took |= match holder {
             Holder::Us => false,
-            Holder::Nobody => ours && mission == Mission::Yes,
+            Holder::Nobody => ours && (mission == Mission::Yes || clock.stands),
             Holder::Other | Holder::Unknown => self.left.is_none() || mission == Mission::Yes,
         };
         if !self.took || mission == Mission::Yes {
@@ -1492,9 +1515,9 @@ impl MissionWeather {
             return self.took;
         }
         let which = held.unwrap_or(-1);
-        let since = self.since.filter(|&(h, at)| h == which && at <= now_ms).map_or(now_ms, |(_, at)| at);
-        self.since = Some((which, since));
-        if now_ms - since >= if held.is_some() && !self.flagged { Self::LEFT_MS } else { Self::FREE_MS } {
+        let (_, since, ran) = *self.since.insert(self.since.filter(|s| s.0 == which && s.1 <= now_ms).unwrap_or((which, now_ms, clock.ran)));
+        let free = (held.is_none() || self.flagged) && now_ms - since >= Self::FREE_MS && clock.ran - ran >= Self::FREE_MIN;
+        if free || now_ms - since >= Self::LEFT_MS {
             *self = over(held);
         }
         self.took
@@ -1588,6 +1611,8 @@ pub struct Blend {
     /// What the game showed when it began (from, to), and the way there from that sky.
     pub over: (u32, u32),
     pub route: Route,
+    /// The slow one out of a mission's weather ([`Engine::after_mission`]).
+    pub after_mission: bool,
     /// The game has been seen on its way to `to` (see [`Engine::watch_blend`]).
     pub seen: bool,
     /// The step given to the game last and when, and how long the game hasn't shown them as given.
@@ -1617,12 +1642,6 @@ impl Due {
         (self.len_ms as i64 - (min - self.from_min) * self.minute_ms as i64).max(0) as u64
     }
 
-    /// So many times as long, with `now` where it is.
-    fn times(&mut self, by: f64, now: i64) {
-        self.from_min = now - ((now - self.from_min) as f64 * by) as i64;
-        self.len_ms = (self.len_ms as f64 * by) as u64;
-    }
-
     /// The minute of the weather clock by which it is `t` (0 to 1) of the way.
     fn min_at(&self, t: f32) -> i64 {
         self.from_min + ((self.len_ms as f64 * t as f64) as u64).div_ceil(self.minute_ms) as i64
@@ -1635,7 +1654,7 @@ impl Blend {
         let route = way(l.sky(), from, to, with);
         let (over, given) = ((l.from, l.to), route.at(0.0));
         let (start_ms, timed) = (l.now_ms, (0.0, l.now_ms, len_ms));
-        Blend { from, to, with, start_ms, len_ms, timed, due: None, over, route, seen: false, given, at_ms: start_ms, astray_ms: 0 }
+        Blend { from, to, with, start_ms, len_ms, timed, due: None, over, route, after_mission: false, seen: false, given, at_ms: start_ms, astray_ms: 0 }
     }
 
     /// How far it is (0 to 1).
@@ -1839,10 +1858,10 @@ const MIX_CATCHES_UP_MS: u64 = 4_000;
 /// The game shows a mix, or a step of a change, as given when its share is this close.
 const MIX_FOLLOWED: f32 = 0.05;
 /// A game that strays from a mix or a slow change for this long (real ms) doesn't hold it. Nor does one
-/// in which mixes are broken off so many times in a row, none of them up for as long as the last.
+/// in which mixes are broken off so many times in a row, none of them up for that long: what breaks off
+/// one that was is something else, a script mostly, and would break off any weather.
 const MIX_ASTRAY_MS: u64 = 10_000;
 const MIX_BREAKS: u32 = 3;
-const MIX_HOLDS_MS: u64 = 300_000;
 
 /// A forced weather blends in over this long (real ms).
 pub const FORCED_BLEND_MS: u64 = 15_000;
@@ -1908,12 +1927,16 @@ pub struct Engine {
     pub mixes_broken: u32,
     /// The game doesn't hold mixes (or something keeps breaking them off): none come any more.
     pub mixes_given_up: bool,
-    /// Mixes broken off in a row, and whether one was just now, outside a mission as far as is known.
+    /// Mixes broken off in a row as soon as they were up, and whether one was just now, outside a mission
+    /// as far as is known.
     mix_breaks: u32,
     mix_broken: bool,
     /// Something else has a timed change of the weather running (a mission's script): holding ours
-    /// would end it, so a blend that is done waits for it (see [`Engine::is_done`]).
+    /// would end it, so a blend that is done waits for it (see [`Engine::is_done`]). It lies over all that
+    /// the engine shows, so none begins under it either: at its end the sky would drop to ours at once.
     pub others_change: bool,
+    /// Since when (real ms) the engine waits for that one to take the weather.
+    waits_since: Option<u64>,
     /// One weather held all the time instead of spells (the `force` setting), or a mix.
     pub forced: Option<Weather>,
     pub forced_partner: Option<Partner>,
@@ -1971,6 +1994,7 @@ impl Engine {
             mix_breaks: 0,
             mix_broken: false,
             others_change: false,
+            waits_since: None,
             forced: None,
             forced_partner: None,
             snap: false,
@@ -2108,20 +2132,14 @@ impl Engine {
         true
     }
 
-    /// The plan was made with the game's hours lasting as in `before`, and they last as in
-    /// [`Engine::hours`] after all: everything after `now` comes after as many minutes of play, so at
-    /// another hour.
-    pub fn keep_minutes_of_play(&mut self, now: i64, before: &Hours) {
-        let (was, hours) = (before, self.hours);
-        let then = |min: i64| if min > now { now + hours.lasting(now, was.play_min(now, min)) } else { min };
-        if let Some(due) = self.blend.as_mut().and_then(|b| b.due.as_mut()) {
-            let left_ms = due.left_ms(now);
-            if left_ms > 0 {
-                due.times(hours.clock_ms(now, was.play_ms(now, left_ms)) as f64 / left_ms as f64, now);
-            }
-        }
+    /// Takes over a plan restored from a version up to 1.0.0. The weather clock went by the time each
+    /// in-game minute took then: with that in `hours`, everything after `now` comes at the time of day
+    /// that version had for it.
+    pub fn from_minutes_of_play(&mut self, now: i64) {
+        let hours = self.hours;
+        let then = |min: i64| if min > now { now + hours.lasting(now, (min - now) as u64) } else { min };
         let mut before = Parts::at(self.current.unwrap_or(Kind::Clouds.into()), self.partner, self.current_end_min);
-        self.fade_ms = hours.clock_ms(now, was.play_ms(now, self.fade_ms));
+        self.fade_ms = hours.clock_ms(now, self.fade_ms);
         self.current_end_min = then(self.current_end_min);
         for s in self.spell.iter_mut().chain(self.planned.iter_mut().map(|p| &mut p.spell)) {
             (s.start_min, s.end_min) = (then(s.start_min), then(s.end_min));
@@ -2129,8 +2147,7 @@ impl Engine {
         let mut plan = std::mem::take(&mut self.planned);
         for p in &mut plan {
             let way = before.way_to(p);
-            let play_ms = was.play_ms(p.start_min, p.fade_ms);
-            let play_ms = play_ms.max(self.tuning.least_ms(was.play_min(p.start_min, p.end_min), &way));
+            let play_ms = p.fade_ms.max(self.tuning.least_ms((p.end_min - p.start_min).max(0) as u64, &way));
             before = Parts::at(p.weather, p.partner, p.end_min);
             (p.start_min, p.end_min) = (then(p.start_min), then(p.end_min));
             // (It is told to come for when the sky turns to it, so that is what has to stay.)
@@ -2146,6 +2163,32 @@ impl Engine {
         self.last_clock = self.last_clock.map(|last| last.min(min));
         self.stormy_since = self.stormy_since.map(|since| since.min(min));
         self.spell = self.spell.map(|spell| starting_by(spell, min, &mut self.planned));
+    }
+
+    /// The game is back at about where it was before its clock jumped (a save from then was loaded, or a
+    /// mission is tried again), and the plan with it: `s`, with the weather clock at `min`, and at
+    /// `l.clock_min` now. `false`: it can't go back and stays as it is.
+    pub fn go_back(&mut self, s: Saved, min: i64, l: &Look) -> bool {
+        let mut then = self.clone();
+        if self.forced.is_some() || !then.restore(s, min) {
+            return false;
+        }
+        then.wait_from(l.clock_min);
+        then.catch_up(l.clock_min);
+        // (How long the change to it was to take isn't known.)
+        (then.start_min, then.fade_ms) = (0, 0);
+        *self = then;
+        if self.is_shown() {
+            return true;
+        }
+        if let Some(k) = self.current.filter(|_| self.held.is_some() && !self.snap) {
+            let with = self.partner.map(|p| (p.weather, p.share_at(l.clock_min)));
+            let len_ms = self.tuning.blend_ms().0;
+            self.blend_from(l, l.shown(), k, with, len_ms);
+        } else {
+            self.drop_hold();
+        }
+        true
     }
 
     /// The spell the weather is from. None with one weather held all the time.
@@ -2175,6 +2218,8 @@ impl Engine {
         let broken = !ours && (b.seen || (l.from, l.to) != b.over);
         b.seen |= ours;
         if broken {
+            // (Whatever broke it off: as slow again.)
+            self.after_mission |= b.after_mission;
             self.drop_hold();
             self.blends_broken += 1;
         } else if !self.mixes_given_up {
@@ -2221,9 +2266,10 @@ impl Engine {
         let ours = l.from != l.to && two.contains(&l.from) && two.contains(&l.to);
         let broken = m.seen && !ours;
         m.seen |= ours;
+        let held = l.now_ms.saturating_sub(m.since_ms) >= MIX_ASTRAY_MS;
         if ours && (share_of(l.sky(), m.with.hash) - m.share).abs() <= MIX_FOLLOWED {
             m.astray_ms = 0;
-            if l.now_ms.saturating_sub(m.since_ms) >= MIX_HOLDS_MS {
+            if held {
                 self.mix_breaks = 0;
             }
         } else if !broken {
@@ -2233,7 +2279,7 @@ impl Engine {
         if broken || astray {
             self.drop_hold();
             self.mixes_broken += broken as u32;
-            self.mix_broken = broken;
+            self.mix_broken = broken && !held;
         }
         if astray {
             self.give_up_mixes();
@@ -2373,10 +2419,12 @@ impl Engine {
         dry: bool,
         rest: &mut VecDeque<Planned>,
     ) -> Option<Planned> {
-        let (least, most) = self.tuning.variance.usual_minutes();
-        // Gone by meanwhile, or mostly, with little left: then the next one comes a little sooner.
+        let (_, most) = self.tuning.variance.usual_minutes();
+        let quickest = self.tuning.blend_ms().0 / self.tuning.minute_ms();
+        // Gone by meanwhile, or as good as, with no time left for a change to it: then the next one comes a
+        // little sooner.
         while let Some(&p) = rest.front() {
-            let nearly = p.end_min - at.min < at.min - p.start_min && self.hours.play_min(at.min, p.end_min) < least / 2 && rest.len() > 1;
+            let nearly = p.end_min - at.min < at.min - p.start_min && self.hours.play_min(at.min, p.end_min) < quickest && rest.len() > 1;
             if p.end_min > at.min && !nearly {
                 break;
             }
@@ -2478,6 +2526,7 @@ impl Engine {
         let unknown = |from_min| Coming { from_min, weather: None, mix: None, spell: None };
         let mut at = Look { busy: false, quiet: false, ..*l };
         if !e.is_up() {
+            e.others_change = false;
             e.tick(&at);
             if let Some(until) = e.settle_until {
                 tell(unknown(at.clock_min));
@@ -2821,8 +2870,48 @@ impl Engine {
         self.blend_in(l)
     }
 
+    /// Out of the sky a mission left (`sky`), to the plan slowly, whatever time the weather has: to the weather that it has by the time
+    /// the change is done, so that all after that comes when it was told. A weather that can't come straight
+    /// out of that sky (a storm over a clear one; with `dry`, any rain) doesn't: another leads to it.
+    fn after_mission(&mut self, l: &Look, sky: Kind, dry: bool) -> Act {
+        let now = l.clock_min;
+        let (least_ms, most_ms) = self.tuning.after_mission_ms();
+        let play_ms = self.rng.between(least_ms, most_ms);
+        let fade_ms = self.hours.clock_ms(now, play_ms);
+        let there = now + (fade_ms / self.tuning.minute_ms()) as i64;
+        self.catch_up(there);
+        self.spell = self.spell.map(|spell| starting_by(spell, now, &mut self.planned));
+        let there_is = self.spell.zip(self.current).filter(|_| now < self.current_end_min);
+        let comes = there_is.is_some_and(|(_, w)| sky == w.kind || develops(sky, w.kind) && !(dry && w.kind.is_wet()));
+        if comes {
+            self.partner = self.partner.filter(|p| !(dry && p.weather.kind.is_wet()));
+        } else {
+            if let Some((spell, weather)) = there_is {
+                let (start_min, end_min, partner) = (now - 1, self.current_end_min, self.partner);
+                self.planned.push_front(Planned { spell, weather, partner, start_min, end_min, fade_ms: self.fade_ms.max(1) });
+            }
+            if !self.move_on(sky, At { min: now, hour: l.hour }, dry) {
+                return Act::Nothing;
+            }
+            // As with any slow change, the weather itself is there for half as long again.
+            self.current_end_min = self.current_end_min.max(now + (there - now) / 2 * 3);
+            self.spell = self.spell.map(|s| Spell { end_min: s.end_min.max(self.current_end_min), ..s });
+        }
+        (self.start_min, self.fade_ms) = (now, fade_ms);
+        let act = self.blend_in_over(l, Some((least_ms, most_ms)));
+        if let Some(b) = &mut self.blend {
+            b.after_mission = true;
+        }
+        act
+    }
+
     /// Starts the blend to the weather now, unless it is up already.
     fn blend_in(&mut self, l: &Look) -> Act {
+        self.blend_in_over(l, None)
+    }
+
+    /// The same over so many real ms at least and at most, however fast the game's clock runs.
+    fn blend_in_over(&mut self, l: &Look, takes_ms: Option<(u64, u64)>) -> Act {
         let (Some(spell), Some(k)) = (self.spell, self.current) else { return Act::Nothing };
         if self.is_shown() {
             return Act::Nothing;
@@ -2835,7 +2924,10 @@ impl Engine {
         };
         let (start_min, end_min) = (on_time(self.start_min, l.clock_min), self.current_end_min);
         let now = Planned { spell, weather: k, partner: self.partner, start_min, end_min, fade_ms: self.fade_ms };
-        let (with, _, due) = self.change(l.sky(), from, &now);
+        let (with, _, mut due) = self.change(l.sky(), from, &now);
+        if let Some((least_ms, most_ms)) = takes_ms {
+            (due.least_ms, due.most_ms) = (least_ms, most_ms);
+        }
         // As fast as has it done when the plan does, at the speed the clock has.
         let fade_ms = self.minute_ms.map_or_else(|| self.hours.play_ms(start_min, due.len_ms), |ms| due.len_ms * ms / due.minute_ms);
         self.blend_from(l, from, k, with, fade_ms.clamp(due.least_ms, due.most_ms));
@@ -2961,6 +3053,16 @@ impl Engine {
             // runs (`crate::runtime`), so a mission's weather is not written over.
             return Act::Nothing;
         }
+        let up = self.blend.is_some() || self.held.is_some() && !matches!(l.holder, Holder::Nobody | Holder::Other);
+        if self.others_change && !up && !self.snap && self.forced.is_none() {
+            let since = *self.waits_since.get_or_insert(l.now_ms);
+            if l.now_ms.saturating_sub(since) < MOST_WAIT_MS {
+                self.idle = Idle::Settling;
+                return Act::Nothing;
+            }
+        } else {
+            self.waits_since = None;
+        }
         let after_mission = std::mem::take(&mut self.after_mission);
         self.idle = Idle::Running;
         let snap = std::mem::take(&mut self.snap);
@@ -3008,6 +3110,9 @@ impl Engine {
                     return self.snap_in(l);
                 }
             }
+            if after_mission {
+                return self.after_mission(l, sky, dry);
+            }
             let from = self.held.map_or(sky, |w| w.kind);
             return if self.move_on(from, at, dry && self.held.is_none()) { self.blend_in(l) } else { Act::Nothing };
         };
@@ -3047,7 +3152,10 @@ impl Engine {
             }
             return self.snap_in(l);
         }
-        // The sky is someone else's now (a mission's, mostly). A weather that can't come straight out
+        if after_mission {
+            return self.after_mission(l, sky, dry);
+        }
+        // The sky is someone else's now (a menu's or a script's). A weather that can't come straight out
         // of it (a storm over a clear sky) doesn't: another leads back to it.
         if !over {
             self.fade_ms = match self.fade_ms {
@@ -3880,15 +3988,55 @@ mod tests {
     }
 
     #[test]
-    fn the_storm_back_after_a_mission_fades_in_the_time_it_has_left() {
-        for seed in 0..200 {
-            // 80 weather minutes of it left: 160 seconds.
-            let (mut e, l) = after_a_mission(SpellKind::StormSystem, seed, 900, joaat("am_rain"));
-            e.current_end_min = l.clock_min + 80;
-            assert!(matches!(e.tick(&l), Act::Step { to: Weather { kind: Kind::Thunderstorm, .. }, .. }));
-            assert_eq!(e.current_end_min, l.clock_min + 80);
-            assert!((60_000..=160_000 * 2 / 3).contains(&e.blend.unwrap().len_ms), "{:?}", e.blend);
+    fn the_change_after_a_mission_that_had_the_weather_is_a_slow_one() {
+        let slow = 360_000..=480_000;
+        let (mut on, mut skipped) = (0, 0);
+        for seed in 1..=300u64 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let plan = whole_plan(&e, &l);
+            let sky = Kind::ALL[seed as usize % Kind::ALL.len()];
+            let l = Look { busy: true, holder: Holder::Other, from: sky.hash(), to: sky.hash(), ..l };
+            e.tick(&l);
+            let l = Look { busy: false, holder: Holder::Nobody, ..l };
+            assert_eq!(e.tick(&l), Act::Nothing);
+            let mut l = Look { now_ms: l.now_ms + SETTLE_MS, clock_min: l.clock_min + 10, ..l };
+            l.hour = hour_at(l.clock_min);
+            assert!(matches!(e.tick(&l), Act::Step { t: 0.0, .. }), "{e:?}");
+            let b = e.blend.unwrap();
+            assert!(slow.contains(&b.len_ms), "{b:?}");
+            // To what the plan has once it is done, and on from there at the hours told; or to a weather
+            // that leads there from that sky.
+            let there = l.clock_min + b.len_ms as i64 / 2_000;
+            let then = plan.iter().find(|p| p.end_min > there).unwrap();
+            if (e.current, e.partner) == (Some(then.weather), then.partner) {
+                on += 1;
+                skipped += (then.start_min > l.clock_min) as u32;
+                assert_eq!(e.current_end_min, then.end_min);
+                assert!(e.planned.iter().zip(plan.iter().skip_while(|p| p.start_min < then.end_min)).all(|(a, b)| a.start_min == b.start_min && a.weather == b.weather));
+            } else {
+                assert!(e.current_end_min >= there + (there - l.clock_min) / 2 - 1, "{e:?}");
+            }
+            // A script breaks it off halfway: as slow again.
+            shown_by(&e, &mut l);
+            l.now_ms += 2_000;
+            e.tick(&l);
+            shown_by(&e, &mut l);
+            let other = Kind::ALL.into_iter().find(|k| *k != sky && k.hash() != b.to.hash && !b.route.has(k.hash(), k.hash())).unwrap();
+            let mut l = Look { now_ms: l.now_ms + b.len_ms / 2, from: other.hash(), to: other.hash(), blend: 0.0, ..l };
+            let before = e.clone();
+            assert_eq!(e.tick(&l), Act::Nothing);
+            assert!(matches!(e.tick(&l), Act::Step { t: 0.0, .. }), "{e:?}");
+            assert!(slow.contains(&e.blend.unwrap().len_ms) && e.blend.unwrap().after_mission, "{:?}", e.blend);
+            // But a save loaded meanwhile has its weather at once.
+            e = before;
+            l.quiet = true;
+            assert_eq!(e.tick(&l), Act::Nothing);
+            l.quiet = false;
+            assert_eq!(e.tick(&l), Act::Nothing);
+            assert!(matches!(e.tick(&l), Act::Hold(_) | Act::Mix { .. }), "{e:?}");
         }
+        assert!(on > 120 && skipped > 40, "{on} to the plan at once, {skipped} of them past a weather");
     }
 
     #[test]
@@ -4241,6 +4389,25 @@ mod tests {
     }
 
     #[test]
+    fn the_weather_isnt_taken_back_under_a_missions_timed_change() {
+        // It still runs once the mission is over: it lies over whatever ours would show meanwhile.
+        let (mut e, mut l) = after_a_mission(SpellKind::Mixed, 1, 900, hash::SUNNY);
+        e.others_change = true;
+        let start_ms = l.now_ms;
+        while l.now_ms < start_ms + MOST_WAIT_MS {
+            assert_eq!(e.tick(&l), Act::Nothing);
+            l.now_ms += 1_000;
+        }
+        // One that never ends is waited for only so long.
+        assert!(matches!(e.clone().tick(&l), Act::Step { .. }));
+        // Then ours comes, slowly, out of what it left.
+        e.others_change = false;
+        l = Look { from: hash::CLOUDS, to: hash::CLOUDS, ..l };
+        assert!(matches!(e.tick(&l), Act::Step { from: hash::CLOUDS, t: 0.0, .. }));
+        assert!(e.blend.unwrap().after_mission);
+    }
+
+    #[test]
     fn a_missions_weather_set_during_a_fade_is_not_written_over() {
         let mut e = Engine::new(Tuning::new(Variance::High, true, 0, (2880, 2880), false), 3, Kind::ALL.to_vec());
         let Act::Step { to: k, .. } = e.tick(&look(0, 0, false, Holder::Nobody)) else { panic!() };
@@ -4577,28 +4744,55 @@ mod tests {
     fn a_mission_that_leaves_the_weather_alone_does_not_stop_the_spells() {
         for mission in [Mission::Maybe, Mission::Yes] {
             let mut m = MissionWeather::default();
-            assert!(!m.update(Mission::No, OTHER, true, 0));
+            assert!(!seen(&mut m, Mission::No, OTHER, true, 0));
             // A side job: the engine's hold stays.
-            assert!(!m.update(mission, US, true, 0));
+            assert!(!seen(&mut m, mission, US, true, 0));
             // Ours is still blending in, so nothing is held yet: the cycle running is no mission's doing.
-            assert!(!m.update(mission, NOBODY, false, 0));
+            assert!(!seen(&mut m, mission, NOBODY, false, 0));
         }
+    }
+
+    /// As it goes on with the game's clock running as usual.
+    fn seen(m: &mut MissionWeather, mission: Mission, who: (Holder, i32), ours: bool, now_ms: u64) -> bool {
+        m.update(mission, who, ours, GameClock { ran: now_ms as i64 / 5_000, stands: false }, now_ms)
+    }
+
+    #[test]
+    fn a_mission_goes_on_for_as_long_as_the_games_clock_doesnt_run() {
+        const S: u64 = 1_000;
+        let clock = |ran, stands| GameClock { ran, stands };
+        // As in the game: the flag goes off, nothing holds a weather any more, and a last part follows with
+        // the clock slowed down (24 s a minute), then standing still for a quarter of an hour.
+        let mut m = MissionWeather::default();
+        assert!(m.update(Mission::Yes, OTHER, true, clock(0, false), 0));
+        assert!((1..96).all(|s| m.update(Mission::Maybe, NOBODY, false, clock(s as i64 / 24, false), s * S)));
+        assert!((96..1_000).all(|s| m.update(Mission::Maybe, NOBODY, false, clock(4, true), s * S)));
+        // It runs again: free roam.
+        assert!((1_000..1_005).all(|s| m.update(Mission::Maybe, NOBODY, false, clock(4 + (s as i64 - 1_000) / 5, false), s * S)));
+        assert!(!m.update(Mission::Maybe, NOBODY, false, clock(9, false), 1_025 * S));
+        // Ours is taken off again and again, by nothing that holds: only where the clock stands still is that
+        // a mission. One that is held all the time doesn't keep the weather away for ever.
+        assert!(!m.update(Mission::Maybe, NOBODY, true, clock(20, false), 2_000 * S));
+        assert!(m.update(Mission::Maybe, NOBODY, true, clock(20, true), 2_001 * S));
+        assert!((2_002..3_201).all(|s| m.update(Mission::Maybe, NOBODY, false, clock(20, true), s * S)));
+        assert!(!m.update(Mission::Maybe, NOBODY, false, clock(20, true), 3_201 * S));
+        assert!(!m.update(Mission::No, NOBODY, true, clock(20, true), 3_202 * S));
     }
 
     #[test]
     fn a_mission_that_sets_or_clears_the_weather_keeps_it_until_it_ends() {
         let mut m = MissionWeather::default();
-        assert!(m.update(Mission::Yes, OTHER, true, 0));
+        assert!(seen(&mut m, Mission::Yes, OTHER, true, 0));
         // The engine let go meanwhile: still the mission's, however long it lasts.
-        assert!(m.update(Mission::Yes, NOBODY, false, 0));
-        assert!(m.update(Mission::Yes, NOBODY, false, 3 * 60 * 60_000));
-        assert!(m.update(Mission::Yes, US, false, 3 * 60 * 60_000));
-        assert!(!m.update(Mission::No, OTHER, false, 3 * 60 * 60_000));
-        assert!(!m.update(Mission::Yes, US, true, 3 * 60 * 60_000));
+        assert!(seen(&mut m, Mission::Yes, NOBODY, false, 0));
+        assert!(seen(&mut m, Mission::Yes, NOBODY, false, 3 * 60 * 60_000));
+        assert!(seen(&mut m, Mission::Yes, US, false, 3 * 60 * 60_000));
+        assert!(!seen(&mut m, Mission::No, OTHER, false, 3 * 60 * 60_000));
+        assert!(!seen(&mut m, Mission::Yes, US, true, 3 * 60 * 60_000));
         // Clearing the engine's hold counts too.
-        assert!(m.update(Mission::Yes, NOBODY, true, 3 * 60 * 60_000));
+        assert!(seen(&mut m, Mission::Yes, NOBODY, true, 3 * 60 * 60_000));
         let mut u = MissionWeather::default();
-        assert!(u.update(Mission::Yes, UNKNOWN, true, 0));
+        assert!(seen(&mut u, Mission::Yes, UNKNOWN, true, 0));
     }
 
     #[test]
@@ -4606,38 +4800,38 @@ mod tests {
         const S: u64 = 1_000;
         let mut m = MissionWeather::default();
         // Ours is cleared (a load does that), and a little later something holds its own for ten minutes.
-        assert!((0..50).all(|s| !m.update(Mission::Maybe, NOBODY, s < 5, s * S)));
-        assert!((50..650).all(|s| m.update(Mission::Maybe, OTHER, false, s * S)));
+        assert!((0..50).all(|s| !seen(&mut m, Mission::Maybe, NOBODY, s < 5, s * S)));
+        assert!((50..650).all(|s| seen(&mut m, Mission::Maybe, OTHER, false, s * S)));
         // It lets go: the weather is free a minute later, and stays so.
-        assert!((650..710).all(|s| m.update(Mission::Maybe, NOBODY, false, s * S)));
-        assert!((710..9_000).all(|s| !m.update(Mission::Maybe, NOBODY, false, s * S)));
+        assert!((650..710).all(|s| seen(&mut m, Mission::Maybe, NOBODY, false, s * S)));
+        assert!((710..9_000).all(|s| !seen(&mut m, Mission::Maybe, NOBODY, false, s * S)));
         // The game's timer goes back (a load): counted anew.
-        assert!(m.update(Mission::Maybe, OTHER, true, 9_000 * S));
-        assert!((0..60).all(|s| m.update(Mission::Maybe, NOBODY, false, s * S)));
-        assert!(!m.update(Mission::Maybe, NOBODY, false, 60 * S));
+        assert!(seen(&mut m, Mission::Maybe, OTHER, true, 9_000 * S));
+        assert!((0..60).all(|s| seen(&mut m, Mission::Maybe, NOBODY, false, s * S)));
+        assert!(!seen(&mut m, Mission::Maybe, NOBODY, false, 60 * S));
     }
 
     #[test]
     fn a_weather_left_behind_is_not_a_missions_for_ever() {
         const MIN: u64 = 60_000;
         let mut m = MissionWeather::default();
-        assert!((0..20).all(|t| m.update(Mission::Maybe, OTHER, false, t * MIN)));
-        assert!((20..25).all(|t| !m.update(Mission::Maybe, OTHER, false, t * MIN)));
+        assert!((0..20).all(|t| seen(&mut m, Mission::Maybe, OTHER, false, t * MIN)));
+        assert!((20..25).all(|t| !seen(&mut m, Mission::Maybe, OTHER, false, t * MIN)));
         // Another one held meanwhile is news, and so is any once ours is up again.
         let mut b = m;
-        assert!(b.update(Mission::Maybe, (Holder::Other, 8), false, 25 * MIN));
-        assert!(!m.update(Mission::Maybe, US, true, 25 * MIN));
-        assert!(m.update(Mission::Maybe, OTHER, true, 26 * MIN));
+        assert!(seen(&mut b, Mission::Maybe, (Holder::Other, 8), false, 25 * MIN));
+        assert!(!seen(&mut m, Mission::Maybe, US, true, 25 * MIN));
+        assert!(seen(&mut m, Mission::Maybe, OTHER, true, 26 * MIN));
         // Once the flag has told a mission, a minute is enough.
         let mut m = MissionWeather::default();
-        assert!(m.update(Mission::Yes, OTHER, true, 0));
-        assert!(m.update(Mission::Maybe, OTHER, false, 30 * MIN));
-        assert!(!m.update(Mission::Maybe, OTHER, false, 31 * MIN));
+        assert!(seen(&mut m, Mission::Yes, OTHER, true, 0));
+        assert!(seen(&mut m, Mission::Maybe, OTHER, false, 30 * MIN));
+        assert!(!seen(&mut m, Mission::Maybe, OTHER, false, 31 * MIN));
         // And if a mission starts then, what is held is its own.
-        assert!(m.update(Mission::Yes, OTHER, false, 32 * MIN));
-        assert!(!m.update(Mission::No, OTHER, false, 60 * MIN));
-        assert!(m.update(Mission::Maybe, OTHER, false, 70 * MIN));
-        assert!(!m.update(Mission::Maybe, OTHER, false, 71 * MIN));
+        assert!(seen(&mut m, Mission::Yes, OTHER, false, 32 * MIN));
+        assert!(!seen(&mut m, Mission::No, OTHER, false, 60 * MIN));
+        assert!(seen(&mut m, Mission::Maybe, OTHER, false, 70 * MIN));
+        assert!(!seen(&mut m, Mission::Maybe, OTHER, false, 71 * MIN));
     }
 
     #[test]
@@ -4647,12 +4841,12 @@ mod tests {
         assert!(matches!(e.tick(&look(0, 0, false, Holder::Nobody)), Act::Step { .. }));
         assert!(!e.holding());
         let mut m = MissionWeather::default();
-        assert!(!m.update(Mission::Yes, NOBODY, e.holding(), 0));
+        assert!(!seen(&mut m, Mission::Yes, NOBODY, e.holding(), 0));
         // Once held, a mission clearing the hold does count.
         let len = e.blend.unwrap().len_ms;
         assert!(matches!(e.tick(&look(len, 1, false, Holder::Nobody)), Act::Hold(_)));
         assert!(e.holding());
-        assert!(m.update(Mission::Yes, NOBODY, e.holding(), len));
+        assert!(seen(&mut m, Mission::Yes, NOBODY, e.holding(), len));
     }
 
     #[test]
@@ -4954,7 +5148,7 @@ mod tests {
             let left = e.planned.len();
             // A state file is read with nothing under way.
             (e.blend, e.hours) = (None, hours);
-            e.keep_minutes_of_play(l.clock_min, &e.hours.with_pace([crate::clock::MINUTE_MS as u32; 24]));
+            e.from_minutes_of_play(l.clock_min);
             assert_eq!(e.planned.len(), left);
             let mut before = e.current_end_min;
             for p in &e.planned {
@@ -4993,37 +5187,6 @@ mod tests {
     }
 
     #[test]
-    fn with_another_mods_clock_the_plan_keeps_its_minutes_of_play() {
-        for (seed, minute_ms) in (1..=20).flat_map(|seed| [(seed, 60_000), (seed, 1_000)]) {
-            let (mut e, mut l) = midway(seed);
-            e.plan(&l, 3_600, |m| hour_at(l.clock_min + m));
-            // Into a change.
-            while e.blend.is_none() {
-                l = Look { now_ms: l.now_ms + 400, ..l };
-                l.clock_min += (l.now_ms % 2_000 == 0) as i64;
-                e.tick(&l);
-                shown_by(&e, &mut l);
-            }
-            let (was, plan, end) = (e.hours, e.planned.clone(), e.current_end_min);
-            let due = |e: &Engine| e.blend.unwrap().due.map_or(0, |d| e.hours.play_ms(l.clock_min, d.left_ms(l.clock_min)));
-            let due_before = due(&e);
-            e.hours = Hours::new(was.game_min(l.clock_min), l.clock_min as u64 * 60_000, 30, [minute_ms; 24]);
-            e.keep_minutes_of_play(l.clock_min, &was);
-            // (In whole minutes of the weather clock, of which there are few to one of play by a slow clock.)
-            let near = |a: u64, b: u64| a.abs_diff(b) <= 60 + b / 50;
-            assert!(near(e.hours.play_min(l.clock_min, e.current_end_min), was.play_min(l.clock_min, end)), "seed {seed}");
-            assert!(due(&e).abs_diff(due_before) <= 30_000, "seed {seed}: {} {due_before}", due(&e));
-            let mut from = e.current_end_min;
-            for (new, old) in e.planned.iter().zip(&plan) {
-                assert_eq!((new.weather, new.start_min), (old.weather, from));
-                assert!(near(e.hours.play_min(from, new.end_min), was.play_min(old.start_min, old.end_min)), "{old:?} {new:?}");
-                assert!(new.spell.start_min <= new.start_min && new.spell.end_min >= new.end_min - MIN_TAIL_MIN, "{new:?}");
-                from = new.end_min;
-            }
-        }
-    }
-
-    #[test]
     fn a_save_from_a_little_earlier_lets_the_plan_wait() {
         let (mut e, mut l) = midway(6);
         let (plan, end, current) = (e.planned.clone(), e.current_end_min, e.current);
@@ -5039,6 +5202,58 @@ mod tests {
         let mut new = versioned(e.tuning, 1);
         assert!(new.restore(s, l.clock_min));
         assert_eq!((times(&new.planned), new.current_end_min), (times(&plan), end));
+    }
+
+    #[test]
+    fn back_before_a_jump_the_plan_is_what_it_was_then() {
+        let words = |e: &Engine| (e.current, e.partner, e.current_end_min, e.planned.iter().map(|p| (p.weather, p.start_min, p.end_min, p.fade_ms)).collect::<Vec<_>>());
+        for seed in 1..=20 {
+            let (mut e, mut l) = midway(seed);
+            e.plan(&l, 3_600, |m| hour_at(l.clock_min + m));
+            let (min, then, saved) = (l.clock_min, words(&e), e.saved());
+            // On by ten hours, and played there for a while.
+            l.clock_min += 1_500;
+            for i in 0..4_000 {
+                (l.now_ms, l.clock_min) = (l.now_ms + 100, l.clock_min + (i % 20 == 0) as i64);
+                e.plan(&l, 3_600, |m| hour_at(l.clock_min + m));
+                if !matches!(e.tick(&l), Act::Nothing) {
+                    l.holder = if e.holding() { Holder::Us } else { Holder::Nobody };
+                }
+                if let Some(sky) = e.sky(l.now_ms) {
+                    (l.from, l.to, l.blend) = sky;
+                }
+            }
+            assert_ne!(words(&e), then);
+            // In plain sight, the weather of then blends in.
+            let back = Look { clock_min: min, ..l };
+            let mut sight = e.clone();
+            let shown = sight.held;
+            assert!(sight.go_back(saved.clone(), min, &back));
+            assert_eq!(words(&sight), then, "seed {seed}");
+            match sight.tick(&back) {
+                Act::Step { t, .. } => assert_eq!((t, sight.blend.unwrap().to), (0.0, then.0.unwrap()), "seed {seed}"),
+                act => assert!(shown == then.0 && matches!(act, Act::Nothing | Act::Mix { .. }), "seed {seed}: {act:?}"),
+            }
+            // Behind a dark screen, it is there at once.
+            let mut dark = e.clone();
+            dark.tick(&Look { quiet: true, ..l });
+            assert!(dark.go_back(saved.clone(), min, &back));
+            dark.tick(&back);
+            assert_eq!((dark.held, dark.blend.is_none(), words(&dark)), (then.0, true, then.clone()), "seed {seed}");
+            // An hour before it the plan waits, some hours after it, it is on by as much.
+            for (on, same) in [(-150, true), (450, false)] {
+                let mut e = e.clone();
+                assert!(e.go_back(saved.clone(), min, &Look { clock_min: min + on, ..l }));
+                assert_eq!(words(&e).3.last(), then.3.last());
+                assert!(e.current_end_min > min + on && (!same || words(&e) == then), "seed {seed}");
+                e.tick(&Look { clock_min: min + on, ..l });
+                assert_eq!(words(&e).3.last(), then.3.last());
+            }
+        }
+        // Not with one weather all the time.
+        let (mut e, l) = midway(6);
+        e.forced = Some(Kind::Rain.into());
+        assert!(!e.go_back(e.saved(), l.clock_min, &l));
     }
 
     #[test]
@@ -5213,8 +5428,9 @@ mod tests {
     #[test]
     fn a_menu_that_breaks_mixes_off_doesnt_turn_them_off_but_the_game_does() {
         for (by_menu, given_up) in [(true, false), (false, true)] {
+            // (The first one was up for a while: the next three are broken off within a second or so.)
             let mut s = Sim::in_a_mix();
-            for _ in 0..3 {
+            for _ in 0..4 {
                 assert!(s.e.mixing.is_some());
                 let sunny = Kind::Sunny.hash();
                 (s.l.from, s.l.to, s.l.blend) = (sunny, sunny, 0.0);
@@ -5230,7 +5446,7 @@ mod tests {
                 }
                 s.play(1);
             }
-            assert_eq!((s.e.mixes_given_up, s.e.mixes_broken, s.e.blends_broken), (given_up, 3, 0), "by a menu: {by_menu}");
+            assert_eq!((s.e.mixes_given_up, s.e.mixes_broken, s.e.blends_broken), (given_up, 4, 0), "by a menu: {by_menu}");
         }
     }
 
@@ -5386,26 +5602,22 @@ mod tests {
         assert_eq!((s.e.held, s.e.mixing), (Some(Kind::Clouds.into()), None));
         s.e.plan(&s.l, 3 * PLANNED, hour_at);
         assert!(s.e.planned.iter().all(|p| p.partner.is_none()));
-        // Broken off again and again, outside missions.
-        let mut s = Sim::in_a_mix();
-        let faded = s.e.tuning.blend_ms().1 / 1_000 + 10; // seconds
-        for i in 1..=MIX_BREAKS {
-            assert!(!s.e.mixes_given_up);
-            (s.l.from, s.l.to) = (hash::SUNNY, hash::SUNNY);
-            s.tick();
-            s.play(if i < MIX_BREAKS { faded } else { 1 });
+        // Broken off as soon as they are up, again and again, outside missions. Not so where they were up
+        // for a while: the game does hold them, and a script or a menu sets the weather.
+        for (up_s, given_up) in [(1, true), (12, false), (300, false)] {
+            let mut s = Sim::in_a_mix();
+            for _ in 0..=MIX_BREAKS {
+                (s.l.from, s.l.to) = (hash::SUNNY, hash::SUNNY);
+                s.tick();
+                while s.e.mixing.is_none() && !s.e.mixes_given_up {
+                    s.tick();
+                }
+                s.play(up_s);
+                s.e.current_end_min = s.l.clock_min + 1_000;
+                s.e.spell.as_mut().unwrap().end_min = s.l.clock_min + 2_000;
+            }
+            assert_eq!(s.e.mixes_given_up, given_up, "{up_s}");
         }
-        assert!(s.e.mixes_given_up);
-        // Now and then is no harm.
-        let mut s = Sim::in_a_mix();
-        for _ in 0..4 {
-            (s.l.from, s.l.to) = (hash::SUNNY, hash::SUNNY);
-            s.tick();
-            s.play(MIX_HOLDS_MS / 1_000 + faded);
-            s.e.current_end_min = s.l.clock_min + 1_000;
-            s.e.spell.as_mut().unwrap().end_min = s.l.clock_min + 2_000;
-        }
-        assert!(!s.e.mixes_given_up);
     }
 
     #[test]
@@ -5693,7 +5905,7 @@ mod tests {
         let within = |min: i64| hours.iter().filter(|&&h| h <= min).count() * 100 / missions;
         // In-game hours: 150 weather minutes each.
         println!("back on the plan: {}% within an hour, {}% within 4, {}% within 8", within(150), within(600), within(1_200));
-        assert!(within(600) > 90 && within(1_200) > 97, "{hours:?}");
+        assert!(within(600) > 85 && within(1_200) > 97, "{hours:?}");
     }
 
     #[test]

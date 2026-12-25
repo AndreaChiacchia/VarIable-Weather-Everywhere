@@ -83,8 +83,7 @@ pub fn to_text(s: &State) -> String {
         Time::Even(min) => format!("time = {min}\n"),
         Time::ByPlay(_) => String::new(), // (told by its absence)
     };
-    let (base, hours) = s.pace.figures();
-    let hours: Vec<String> = hours.iter().map(|ms| ms.to_string()).collect();
+    let hours: Vec<String> = s.pace.figures().iter().map(|ms| ms.to_string()).collect();
     let mix = v.partner.map_or(String::new(), |p| format!("mix = {}\n", partner_words(p)));
     let plan = v.planned.iter().map(|p| {
         let mix = p.partner.map_or(String::new(), |x| format!(" {}", partner_words(x)));
@@ -95,8 +94,8 @@ pub fn to_text(s: &State) -> String {
          ; Written by the mod; delete this file to start the weather afresh.\n\
          ; The weather's own clock, and the game's then (in-game minutes).\n\
          clock = {}\n{time}spell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
-         ; How long an in-game minute lasts (ms): on the whole, then as timed by hour of day (0 where not).\n\
-         minute_lasts = {base} {}\n\
+         ; How long an in-game minute lasts (ms), as timed by hour of day (0 where it wasn't yet).\n\
+         timed = {}\n\
          ; The settings last played with, and the weather planned after that (other settings leave it as it is).\n\
          settings = {}\n{}",
         s.weather_ms,
@@ -107,12 +106,23 @@ pub fn to_text(s: &State) -> String {
     )
 }
 
-/// The speed of the game's clock in a state file: on the whole, and by the hour (0 where not timed).
-/// One that doesn't read is timed afresh.
-fn speeds(words: &[&str]) -> Option<(u32, [u32; 24])> {
+/// The speed of the game's clock by the hour in a state file (0 where not timed). One that doesn't read is
+/// timed afresh.
+fn speeds(words: &[&str]) -> Option<[u32; 24]> {
     let ms: Vec<u32> = words.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
-    let (&rest, hours) = ms.split_first()?;
-    Some((rest, hours.try_into().ok()?))
+    ms.try_into().ok()
+}
+
+/// As versions before had it: with one for the hours not timed first.
+fn speeds_and_rest(words: &[&str]) -> Option<(u32, [u32; 24])> {
+    let (rest, hours) = words.split_first()?;
+    Some((rest.parse().ok()?, speeds(hours)?))
+}
+
+/// Two builds between 1.0.0 and the next version took a mission's slow clock for another mod's: they made
+/// `rest`, which was `usual` else, many times as long, and squeezed the plan together as much.
+fn squeezed(rest: u32, usual: u32) -> bool {
+    rest > usual * 4 || rest * 4 < usual
 }
 
 /// A weather of the plan, coming at `start_min`.
@@ -169,10 +179,10 @@ pub fn parse(text: &str) -> Option<State> {
             "stormy_since" => stormy = Some(if v.trim() == "none" { None } else { Some(v.trim().parse::<i64>().ok()?) }),
             "rng" => rng = Some(v.trim().parse::<u64>().ok()?),
             "time" => time = Some(v.trim().parse::<i64>().ok()?),
-            "minute_lasts" => timed = speeds(&words),
-            // (Before that line there was this one. Its first figure is what those versions took for hours
-            // not timed: any speed the clock once had, and last what the game told, half of the real one.)
-            "game_minute" => timed_before = speeds(&words),
+            "timed" => timed = speeds(&words),
+            // (As it was up to 1.0.0, and in the two builds after it that had `time` already.)
+            "game_minute" => timed_before = speeds_and_rest(&words).map(|s| (s, 2_500)),
+            "minute_lasts" => timed_before = speeds_and_rest(&words).map(|s| (s, 5_000)),
             "settings" => settings = v.trim().into(),
             // One that doesn't read ends the plan: the rest is planned afresh.
             "next" if plan_reads => {
@@ -187,13 +197,22 @@ pub fn parse(text: &str) -> Option<State> {
     }
     let (current, current_end_min) = weather?;
     let (time, pace) = match (time, timed) {
-        (Some(min), Some((base, hours))) => (Time::Even(min), Pace::known(base, hours)),
-        (Some(min), None) => (Time::Even(min), timed_before.map_or(Pace::default(), |(_, hours)| Pace::timed(hours))),
+        (Some(min), Some(hours)) => (Time::Even(min), Pace::known(hours)),
+        (Some(min), None) => {
+            let mut hours = [0; 24];
+            if let Some(((rest, timed), usual)) = timed_before {
+                if rest == usual {
+                    hours = timed;
+                } else if squeezed(rest, usual) {
+                    plan.clear();
+                }
+            }
+            (Time::Even(min), Pace::known(hours))
+        }
         (None, _) => {
-            let (rest, hours) = timed_before.unwrap_or((crate::clock::MINUTE_MS as u32, [0; 24]));
-            let pace = Pace::known(rest, hours);
-            let (rest, hours) = pace.figures();
-            (Time::ByPlay(hours.map(|ms| if ms == 0 { rest } else { ms })), Pace::timed(hours))
+            let ((rest, hours), _) = timed_before.unwrap_or(((crate::clock::MINUTE_MS as u32, [0; 24]), 0));
+            let took = hours.map(|ms| if ms == 0 { rest } else { ms });
+            (Time::ByPlay(Pace::known(took).figures()), Pace::known(hours))
         }
     };
     Some(State {
@@ -267,7 +286,7 @@ mod tests {
                     settings: "high 1 normal 25 20 300 2700 varied 0".into(),
                     ..saved(current)
                 },
-                pace: Pace::known(5_000, std::array::from_fn(|h| h as u32 * 300)),
+                pace: Pace::known(std::array::from_fn(|h| h as u32 * 300)),
             };
             let mut back = parse(&to_text(&s)).unwrap();
             if current.is_none() {
@@ -291,7 +310,7 @@ mod tests {
             weather_ms: 5,
             time: Time::Even(600),
             saved: Saved { partner: mix(), planned: plan(), ..saved(Some(Kind::Rain.into())) },
-            pace: Pace::known(5_000, [0; 24]),
+            pace: Pace::default(),
         };
         let text = to_text(&state);
         assert_eq!(parse(&text), Some(state));
@@ -358,17 +377,68 @@ next = long_rainy 1606 6555 Drizzle 2277 126309
         }
     }
 
+    /// As a build between 1.0.0 and the next version wrote it in the game, before a mission and after it.
+    /// (The first weathers of about ten and fifty.)
+    const BEFORE_A_MISSION: &str = "\
+clock = 122751540
+time = 1062146704
+spell = unsettled -2101 2243
+weather = Light_overcast 608
+stormy_since = none
+rng = 943909218577972619
+game_minute = 2500 0 0 0 0 0 0 0 0 6309 3594 5853 0 0 0 0 0 0 0 0 0 8999 0 0 0
+settings = medium 300 840 1 normal 30 25 600 5400 rare varied 150000 600000 33 0 1
+next = unsettled -2101 2243 Sunny_(summer) 1135 349806 Heat_haze_(autumn) 38 14 1671054907
+next = unsettled -2101 2243 Clouds_(spring) 2243 403145 Overcast_(summer) 21 24 1318209794
+next = fair 2243 7636 Clear_(spring) 4801 340325 Scattered_clouds_(spring) 12 6 2473706021
+next = fair 2243 7636 Clouds 5335 397228 Sunny 36 42 1993702708
+";
+    const AFTER_IT: &str = "\
+clock = 123201540
+time = 1062146707
+spell = fair 2048 2470
+weather = Clear_(spring) 2165
+mix = Scattered_clouds_(spring) 12 6 2473706021
+stormy_since = none
+rng = 8788785976488448014
+game_minute = 50527 0 0 0 0 0 0 0 0 120000 72638 118295 0 0 0 0 0 0 0 0 0 120000 0 0 0
+settings = medium 300 840 1 normal 30 25 600 5400 rare varied 150000 600000 33 0 1
+next = fair 2048 2470 Clouds 2206 19864 Sunny 36 42 1993702708
+next = fair 2048 2470 Clear_(summer) 2470 91538
+next = unsettled 2470 2862 Overcast_(autumn) 2583 85766
+next = unsettled 2470 2862 Shower_(spring) 2669 52062 Dark_overcast 46 7 1284039613
+";
+
     #[test]
-    fn what_the_game_told_for_its_clock_doesnt_count() {
-        // As the build before this wrote it in the game: a base of 2500, and two hours timed at twice that.
-        let old = "clock = 5\nspell = none\nweather = none\nstormy_since = none\nrng = 1\ntime = 600\n\
-                   game_minute = 2500 0 0 0 0 0 0 0 0 0 4150 5853 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
-        let s = parse(old).unwrap();
+    fn a_plan_squeezed_by_a_mission_is_drawn_anew_and_any_other_kept() {
+        // (The base is what the game told for its clock, which was never right. The hours are timed.)
+        let s = parse(BEFORE_A_MISSION).unwrap();
         let usual = Pace::default().by_hour();
-        assert_eq!(s.pace.by_hour(), std::array::from_fn(|h| [4_150, 5_853].get(h.wrapping_sub(9)).copied().unwrap_or(usual[h])));
-        // And as written now, what another mod made of the clock does.
-        let slow = State { pace: Pace::known(60_000, s.pace.figures().1), ..s };
-        assert_eq!(parse(&to_text(&slow)), Some(slow));
+        let timed = |h| [(8, 6_309), (9, 3_594), (10, 5_853), (20, 8_999)].into_iter().find(|t| t.0 == h).map_or(usual[h], |t| t.1);
+        assert_eq!((s.pace.by_hour(), s.saved.planned.len(), s.time), (std::array::from_fn(timed), 4, Time::Even(1_062_146_704)));
+        assert_eq!(parse(&to_text(&s)), Some(s));
+
+        let s = parse(AFTER_IT).unwrap();
+        assert_eq!((s.pace, s.saved.planned.len(), s.time), (Pace::default(), 0, Time::Even(1_062_146_707)));
+        // The weather there is stays until its time is up.
+        assert_eq!(s.saved.current.map(Weather::name).as_deref(), Some("Clear (spring)"));
+        assert_eq!((s.saved.current_end_min, s.weather_ms / 60_000), (2_165, 2_053));
+        let mut e = crate::brain::Engine::new(crate::brain::Tuning::new(crate::brain::Variance::Medium, true, 30, (1_200, 10_800), false), 1, Kind::ALL.to_vec());
+        e.seasonal = Weather::seasonal().collect();
+        assert!(e.restore(s.saved.clone(), 2_053));
+        // Written by this one, it is the same again, and its plan stays from then on.
+        assert_eq!(parse(&to_text(&s)), Some(s));
+
+        // The build after that had another line for it, with the same mistake.
+        // (Afterwards it can take the clock for back to normal, give or take: the plan is as long again as it
+        // was then, so it stays, but the hours timed are wrong.)
+        let s = parse(&AFTER_IT.replace("50527 0 0 0 0 0 0 0 0 120000 72638 118295", "3332 0 0 0 0 0 0 0 0 7913 4790 7800")).unwrap();
+        assert_eq!((s.saved.planned.len(), s.pace), (4, Pace::default()));
+        for (rest, planned) in [(5_000, 4), (4_400, 4), (50_527, 0), (900, 0)] {
+            let old = AFTER_IT.replace("game_minute = 50527", &format!("minute_lasts = {rest}"));
+            let s = parse(&old).unwrap();
+            assert_eq!((s.saved.planned.len(), s.pace == Pace::default()), (planned, rest != 5_000), "{rest}");
+        }
     }
 
     #[test]

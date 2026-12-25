@@ -43,14 +43,17 @@ Weather changes go through the game's own commands, each of which takes the game
   first of its two is held under it (`SET_WEATHER_TYPE`, hold but not now), which leaves the sky as it
   is: by that hold the mod tells whether a mission takes the weather or clears it.
 * A game that doesn't keep a mix or a change where the mod puts it for ten seconds, or that breaks off
-  three mixes in a row (a weather held by a mission or a menu doesn't count), gets no more mixes and
+  three mixes in a row within ten seconds of their coming up (later, it is a script that sets or resets the
+  weather, and a weather held by a mission or a menu doesn't count either), gets no more mixes and
   no slow fades until it is started again: the mod fades to single weathers and the log says so. The
   log also has the shares each mix went through.
 * A change left alone would be finished by the game in a minute, and then the game goes its own way.
   So it waits, re-sent as it is, while the screen is dark, and is ended at once if a mission takes the
   weather or the mod is switched off.
 * Holding a weather ends a timed change of something else's (a mission's script). So a change that is
-  done while one runs is held only after it, or after five minutes.
+  done while one runs is held only after it, or after five minutes. Nor does a change begin while one
+  runs: it lies over all that the mod shows, and at its end the sky would drop to that at once. The log
+  tells of each, since `GET_CURR_WEATHER_STATE` doesn't show them.
 * Each fade is logged when it is done: how many of its steps the game took, what the game showed a
   quarter, half and three quarters of the way, and the largest step it showed. A real fade has nearly
   all its steps taken, about 25%, 50% and 75% (more where the sky was partway there already), and
@@ -92,22 +95,28 @@ less than the shortest change there is (two and a half minutes, as far as the we
 then it is a few in-game minutes late.
 
 When the game's clock jumps and it wasn't sleep ([Sleep](#sleep)), the mod waits until that clock has stood
-by it for two seconds and the screen is light. Up to a day on, the mod's clock goes along. Between five
-minutes and three hours back (the last save, mostly), it goes back too, and the weather there is lasts so much
-longer. Otherwise the plan goes on from where it was, at other hours, unless the clock jumps back to
-where the plan was. When the game's clock stands still for over five minutes of play, the weather goes on
-by play time.
+by it for two seconds and the screen is light. Then the plan stays at its hours:
 
-When another mod runs the game's clock (in real time, say), its hours would make weathers of hours of play,
-or of seconds. A clock whose minutes leave the range of the game's own (0.8 to 15 seconds), four times as
-fast or slow as before, for a minute of play, is taken for that: every hour of day is then taken to be as
-much faster or slower, and the weathers planned keep their minutes of play and move to other hours. So they do
-when that mod is gone.
+* At every in-game hour, and before every jump, the mod keeps what the plan was (the last 72 of these, until
+  the game is closed). After a jump back, or on by over two days, it goes back to the one nearest to that
+  time, if there is one within three hours and nearer than where it was: a save loaded, or a mission tried
+  again, has the weathers it had.
+* Else, up to two days on, the mod's clock goes along. Up to three hours back it goes back too, and the
+  weather there is lasts so much longer.
+* After any other jump the plan goes on at the next such time of day, whatever the date.
 
-The plan, the mod's clock and the game's at that moment are saved to `VarIableWeather.state`, which every
-later version has to read. (Up to 1.0.0 the plan was in minutes of play, by the figures timed until then. Such
-a file has no `time`, and its plan is taken over at the hours it had.) It also has the settings last played
-with, but only for the log to say that they changed.
+Missions also stop that clock, slow it down or run it fast. None of that moves a planned weather, and it isn't
+timed while one runs. While the clock stands still, so does the plan. After 15 minutes of play the weather
+goes on by itself (somebody holds the clock for good), and when the clock runs again, the plan is back at its
+hours. Another mod's clock, in real time say, has the weathers planned at the hours they had, for as long as
+those last there. What is drawn later goes by the speed it has been timed at.
+
+The plan, the mod's clock, the game's at that moment and the figures timed are saved to
+`VarIableWeather.state`, which every later version has to read. (Up to 1.0.0 the plan was in minutes of play, by
+the figures timed until then. Such a file has no `time`, and its plan is taken over at the hours it had. Two
+builds in between could time a mission's clock as the game's own: their files have no `timed`, and where that
+shows, their figures are left out. If it was over four times as slow or fast, the plan is drawn anew after
+the weather there is.) It also has the settings last played with, but only for the log to say that they changed.
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
 timed it (taken as 4 hours of play at most, so a clock slowed down to real time doesn't make it rain
@@ -147,9 +156,14 @@ once it has been seen off in the session and for no more than an hour on end, si
 it. The mod steps aside only once the mission sets its own weather (or clears the mod's), until the
 mission ends. The mission controller module being loaded (one of the modules a script thread links,
 found as VIper finds it) only says that there may be one: the game has it loaded in free roam too.
-Then the mod steps aside only for a weather that something else holds, and takes the weather again
-once nothing has held one for a minute, or the same one has been held for 20 (a minute, once the flag
-has told a mission in this session). A loaded save clears the mod's hold. That is no mission's doing:
+Then the mod steps aside for a weather that something else holds, or for its own being cleared while the
+game's clock stands still. The flag can go off before a mission is over, and the last part mostly has the
+clock stopped or slowed down. So the mod takes the weather again only once nothing has held one for a minute
+in which that clock went on by itself for five in-game minutes, or after 20 minutes. (A weather still held
+counts too, once the flag has told a mission in this session.) After 20 more seconds it begins a change from
+the sky there is to what the plan has by the end of it. That takes 6 to 8 minutes of play, with `fades =
+even` 90 seconds, and as long again if something breaks it off. If that weather can't come out of
+that sky, a calmer one comes first. A loaded save clears the mod's hold. That is no mission's doing:
 the mod's weather is there again as the screen clears. Where the flag can't be read, the module counts
 as a mission.
 

@@ -27,11 +27,14 @@ const MOST_MS: u64 = 1 << 40;
 
 /// With the game's clock stopped for this long (play time in ms), the weather goes on by play time:
 /// something else holds the clock, and the weather mustn't wait for it.
-const STOPPED_MS: u64 = 300_000;
+const STOPPED_MS: u64 = 15 * 60_000;
+/// One that has stood for this long stands still: its slowest minutes take a sixth of that for five.
+const STANDS_MS: u64 = 120_000;
+pub const DAY: i64 = 24 * 60;
 /// The plan goes along when the game's clock jumps on by this much at most, and waits when it jumps back
 /// by this much (in-game minutes). The weather there is lasts so much longer then.
-const MOST_ON: i64 = 24 * 60;
-const MOST_BACK: i64 = 3 * 60;
+pub const MOST_ON: i64 = 2 * DAY;
+pub const MOST_BACK: i64 = 3 * 60;
 /// The clock has to stand by a jump for this long (real ms).
 pub const SETTLED_MS: u64 = 2_000;
 
@@ -39,8 +42,11 @@ pub const SETTLED_MS: u64 = 2_000;
 pub struct WeatherClock {
     /// Weather ms so far (carried over restarts in the state file).
     pub ms: u64,
-    /// The game's clock at the last look (in-game minutes), and for how much play it has stood there.
+    /// The game's clock at the last look (in-game minutes), and for how much play it has stood about there.
     last: Option<i64>,
+    /// In-game minutes it has run by itself so far.
+    pub ran: i64,
+    stands: i64,
     stood: u64,
 }
 
@@ -60,20 +66,28 @@ impl WeatherClock {
     /// a clock that stands still. `true`: it went on without the game's.
     pub fn tick(&mut self, game_min: i64, play_ms: u64, pace: &Pace, speed: u64, waits: bool) -> bool {
         let was = self.last.replace(game_min).unwrap_or(game_min);
-        if game_min == was {
-            self.stood += if waits { 0 } else { play_ms };
-            let minute_ms = pace.minute_ms(hour_of(was));
-            let held = self.stood > STOPPED_MS.max(minute_ms * 4);
-            if held {
-                self.ms += play_ms * speed * MINUTE_MS / minute_ms;
-            }
-            return held;
+        // (About there: something may hold it by setting it back time and again.)
+        if waits || !self.is_about(game_min) {
+            (self.stands, self.stood) = (game_min, 0);
         }
-        self.stood = 0;
-        if (1..LEAST_MIN).contains(&(game_min - was)) {
-            self.skip(game_min - was, speed);
+        let on = Some(game_min - was).filter(|on| (1..LEAST_MIN).contains(on)).unwrap_or(0);
+        self.ran += on;
+        self.stood += play_ms;
+        if self.stood > STOPPED_MS {
+            self.ms += play_ms * speed * MINUTE_MS / pace.now_ms(hour_of(game_min));
+            return true;
         }
+        self.skip(on, speed);
         false
+    }
+
+    fn is_about(&self, game_min: i64) -> bool {
+        (game_min - self.stands).abs() < LEAST_MIN
+    }
+
+    /// Whether the game's clock stands still.
+    pub fn stands(&self) -> bool {
+        self.stood >= STANDS_MS
     }
 
     /// So many in-game minutes went by, or were slept through.
@@ -90,25 +104,25 @@ impl WeatherClock {
     }
 }
 
-/// What the plan does about a jump of the game's clock that was no sleep.
+/// What the plan does about a jump of the game's clock that was no sleep. What is told for an hour of day
+/// comes at that hour, whatever happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Follow {
     /// So many in-game minutes on: to the weather planned for then.
     On(i64),
     /// So many back: the plan waits.
     Wait(i64),
-    /// Too far, or too little to wait for: it goes on from where it was.
-    Stay,
 }
 
 impl Follow {
-    /// With the game's clock so many in-game minutes ahead of the plan's.
+    /// With the game's clock so many in-game minutes ahead of the plan's. After a jump further back than
+    /// the plan can wait, or on by days, it goes on to the next time that it is that hour of the day.
     pub fn of(ahead: i64) -> Follow {
-        match ahead {
-            1..=MOST_ON => Follow::On(ahead),
-            // (A script that keeps the clock where it is sets it back time and again.)
-            _ if (-MOST_BACK..=-LEAST_MIN).contains(&ahead) => Follow::Wait(-ahead),
-            _ => Follow::Stay,
+        let on = if (-MOST_BACK..=MOST_ON).contains(&ahead) { ahead } else { ahead.rem_euclid(DAY) };
+        match on {
+            ..0 => Follow::Wait(-on),
+            _ if on != ahead && on >= DAY - MOST_BACK => Follow::Wait(DAY - on),
+            _ => Follow::On(on),
         }
     }
 }
@@ -143,6 +157,11 @@ impl Hours {
     /// The same with in-game minutes that last this long. Every hour stays where it is.
     pub fn with_pace(self, minute_ms: [u32; 24]) -> Hours {
         Hours { zero_ms: self.zero_ms, ..Hours::new(0, 0, 60_000 / self.step_ms, minute_ms) }
+    }
+
+    /// The same with the game's clock so many in-game minutes on.
+    pub fn moved(self, minutes: i64) -> Hours {
+        Hours { zero_ms: self.zero_ms + minutes * MINUTE_MS as i64, ..self }
     }
 
     /// The game's clock when the weather clock is at `weather_ms` (`speed` as in [`Hours::new`]).
@@ -231,7 +250,7 @@ mod tests {
     #[test]
     fn it_goes_with_the_games_clock_whatever_the_play_time() {
         for (pace, play_ms) in [(5_000, 0), (5_000, 30), (1_200, 900), (9_000, 30)] {
-            let pace = Pace::known(5_000, [pace; 24]);
+            let pace = Pace::known([pace; 24]);
             let mut c = WeatherClock { ms: 7_000, ..WeatherClock::default() };
             for m in 0..=180 {
                 for _ in 0..5 {
@@ -262,9 +281,9 @@ mod tests {
 
     #[test]
     fn it_goes_on_by_play_time_when_the_games_clock_is_held() {
-        let pace = Pace::known(5_000, [5_000; 24]);
+        let pace = Pace::known([5_000; 24]);
         let mut c = WeatherClock::default();
-        for _ in 0..10_000 {
+        for _ in 0..30_000 {
             c.tick(NOON, 30, &pace, 30, false);
         }
         assert_eq!(c.ms, 0);
@@ -272,25 +291,31 @@ mod tests {
             c.tick(NOON, 30, &pace, 30, false);
         }
         assert_eq!(c.ms, 1_000 * 30 * 30);
-        // On again: with the clock.
-        c.tick(NOON + 1, 30, &pace, 30, false);
-        c.tick(NOON + 1, 30, &pace, 30, false);
-        assert_eq!(c.ms, 1_000 * 30 * 30 + 5_000 * 30);
+        // On again: with the clock, soon.
+        assert!((1..5).all(|m| c.tick(NOON + m, 30, &pace, 30, false)));
+        assert!(!c.tick(NOON + 5, 30, &pace, 30, false));
+        let ms = c.ms;
+        c.tick(NOON + 5, 30, &pace, 30, false);
+        c.tick(NOON + 6, 30, &pace, 30, false);
+        assert_eq!(c.ms, ms + 5_000 * 30);
+        // Held by setting it back a minute time and again.
+        let mut c = WeatherClock::default();
+        assert_eq!((0..40_000).filter(|i| c.tick(NOON + i / 170 % 2, 30, &pace, 30, false)).count(), 10_000);
         // Not while a mission has the weather anyway.
         let mut c = WeatherClock::default();
-        for _ in 0..20_000 {
+        for _ in 0..40_000 {
             c.tick(NOON, 30, &pace, 30, true);
         }
         assert_eq!(c.ms, 0);
         // A clock slowed down to real time isn't stopped.
-        let slow = Pace::known(5_000, [60_000; 24]);
-        for i in 0..20_000 {
-            c.tick(NOON + i / 2_000, 30, &slow, 30, false);
+        let slow = Pace::known([60_000; 24]);
+        for i in 0..100_000 {
+            assert!(!c.tick(NOON + i / 2_000, 30, &slow, 30, false));
         }
-        assert_eq!(c.ms, 9 * 5_000 * 30);
+        assert_eq!(c.ms, 49 * 5_000 * 30);
         // One held where its minutes usually last twice as long has half as much weather to the minute.
-        let (slow, mut c) = (Pace::known(5_000, [10_000; 24]), WeatherClock::default());
-        (0..11_000).for_each(|_| _ = c.tick(NOON, 30, &slow, 30, false));
+        let (slow, mut c) = (Pace::known([10_000; 24]), WeatherClock::default());
+        (0..31_000).for_each(|_| _ = c.tick(NOON, 30, &slow, 30, false));
         assert_eq!(c.ms, 1_000 * 30 * 15);
     }
 
@@ -299,7 +324,7 @@ mod tests {
         for (speed, weather_ms) in [(30, 12_345_678), (60, 987_654_321)] {
             let minute_ms = std::array::from_fn(|h| 1_500 + h as u32 * 300);
             let mut c = WeatherClock { ms: weather_ms, ..WeatherClock::default() };
-            let pace = Pace::known(5_000, [0; 24]);
+            let pace = Pace::known([0; 24]);
             c.tick(NOON, 30, &pace, speed, false);
             let first = Hours::new(NOON, c.ms, speed, minute_ms);
             let coming = c.min() + first.minutes(7.25);
@@ -316,19 +341,26 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_goes_along_with_a_jump_or_waits_unless_it_is_far() {
+    fn the_plan_goes_along_with_a_jump_or_waits_and_keeps_the_time_of_day() {
         for (ahead, follow) in [
+            (0, Follow::On(0)),
             (1, Follow::On(1)),
-            (1_440, Follow::On(1_440)),
-            (1_441, Follow::Stay),
-            (-4, Follow::Stay),
-            (-5, Follow::Wait(5)),
+            (2_880, Follow::On(2_880)),
+            (2_881, Follow::On(1)),
+            (30 * DAY + 600, Follow::On(600)),
+            (30 * DAY - 180, Follow::Wait(180)),
+            (30 * DAY - 181, Follow::On(DAY - 181)),
+            (-4, Follow::Wait(4)),
             (-180, Follow::Wait(180)),
-            (-181, Follow::Stay),
-            (0, Follow::Stay),
+            (-181, Follow::On(DAY - 181)),
+            (-DAY, Follow::On(0)),
+            (-DAY - 30, Follow::Wait(30)),
+            (-DAY + 30, Follow::On(30)),
         ] {
-            assert_eq!(Follow::of(ahead), follow);
+            assert_eq!(Follow::of(ahead), follow, "{ahead}");
         }
+        let day = Hours::new(NOON, 5_000_000, 30, [5_000; 24]);
+        assert_eq!(day.moved(-3 * DAY), Hours::new(NOON - 3 * DAY, 5_000_000, 30, [5_000; 24]));
         let mut c = WeatherClock { ms: 100 * 150_000, ..WeatherClock::default() };
         assert!(c.back(40, 30));
         assert_eq!(c.min(), 150);

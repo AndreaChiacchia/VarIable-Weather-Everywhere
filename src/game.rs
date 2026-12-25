@@ -587,8 +587,8 @@ pub const RAIN_WRITE: Site = Site {
 };
 
 /// The start of a timed change (what `SET_WEATHER_TYPE` with blend and seconds calls): `mov [rip+X],
-/// ecx` stores the type's index, X = the `i32` index of the type changing in, -1 while none is.
-/// Only read.
+/// ecx` stores the type's index, X = the `i32` index of the type changing in, -1 while none is. The
+/// `mov [rip+Y], 0` before it starts its weight, an `f32`. Only read.
 pub const WEATHER_START_TIMED: Site = Site {
     name: "Weather_StartTimed",
     rva: 0x0237_0EB0,
@@ -636,8 +636,8 @@ pub struct Engine {
     pub seasons: Option<(usize, usize)>,
     /// `f32` rain at the camera.
     pub rain: Option<usize>,
-    /// `i32` index of the type a timed change is bringing in, -1 = none.
-    pub timed: Option<usize>,
+    /// `i32` index of the type a timed change is bringing in, -1 = none, and its `f32` weight.
+    pub timed: Option<(usize, usize)>,
 }
 
 pub const WEATHER_TYPE_SIZE: usize = 56;
@@ -672,7 +672,7 @@ impl Engine {
         });
         let timed = verify(img, &WEATHER_START_TIMED).then(|| {
             let s = &WEATHER_START_TIMED;
-            b + rip_target(s.rva, s.bytes, 33, 37) as usize
+            (b + rip_target(s.rva, s.bytes, 33, 37) as usize, b + rip_target(s.rva, s.bytes, 23, 31) as usize)
         });
         Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed }
     }
@@ -694,10 +694,13 @@ impl Engine {
         Some((if plausible(t) { t } else { 0 }, read::<u32>(count_at)?))
     }
 
-    /// Whether a timed change of the weather runs. The mod starts none, so it is something else's.
-    pub fn timed_change(&self) -> bool {
-        let index = self.timed.and_then(read::<i32>);
-        index.is_some_and(|i| i >= 0 && self.type_table().is_some_and(|(_, n)| (i as u32) < n))
+    /// The type a timed change of the weather is bringing in, and how far it is (0 to 1). It lies over the state
+    /// that `GET_CURR_WEATHER_STATE` tells, which doesn't show it. The mod starts none, so it is something else's.
+    pub fn timed_change(&self) -> Option<(u32, f32)> {
+        let (index, weight) = self.timed?;
+        let i = read::<i32>(index).filter(|&i| i >= 0)? as usize;
+        let (table, _) = self.type_table().filter(|&(table, n)| table != 0 && i < n as usize)?;
+        Some((read::<u32>(table + WEATHER_TYPE_SIZE * i)?, read::<f32>(weight).filter(|w| w.is_finite()).unwrap_or(0.0)))
     }
 
     /// Rain at the camera now (0 dry), if readable.
@@ -859,6 +862,12 @@ mod tests {
         let (b2, _bt2) = program(0xB63F_E7D7, &[a.as_ptr() as usize]);
         b.copy_from_slice(&b2);
         assert_eq!(linked_modules(&[a.as_ptr() as usize]), vec![0xAAAA, 0xB63F_E7D7, 0xCCCC]);
+    }
+
+    #[test]
+    fn a_timed_change_is_read_where_the_games_code_keeps_it() {
+        let s = &WEATHER_START_TIMED;
+        assert_eq!([rip_target(s.rva, s.bytes, 33, 37), rip_target(s.rva, s.bytes, 23, 31)], [0x0AB4_61B0, 0x0AB4_61BC]);
     }
 
     #[test]

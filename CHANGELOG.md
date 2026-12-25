@@ -7,12 +7,20 @@
   play, so everything still to come moved to other hours when that speed changed. Now the hours stay, and
   the minutes of play give way. A weather is drawn to last minutes of play by how fast its hours usually go,
   also those not timed yet, and no change gets quicker than before (#17).
-- A loaded save or a mission that sets the game's clock leaves the plan at its hours too: up to a day on, the
-  weather is the one planned for then, and up to three hours back, the plan waits. And a
-  restart of the game no longer moves some of the hours by a few minutes (#17).
-- When another mod starts or stops running the game's clock (in real time, say), the weathers planned keep
-  their minutes of play instead, so they come at other hours once (#17).
-- A change of the mod's no longer begins over one that a mission has just begun (#17).
+- A loaded save or a mission that sets the game's clock leaves the plan at its hours too. With a save loaded or
+  a mission tried again, the plan is the one from that moment. And a restart of the game no longer moves some
+  of the hours by a few minutes (#17).
+- A game's clock that a mission stops, slows down or runs fast moves no planned weather. While it stands
+  still, the weather waits, and only goes on by itself after 15 minutes of play (#17).
+- After a mission the mod waits until the game's clock runs by itself again. It took over in the last part of
+  one, where the mission's flag is off already (#17).
+- The first change after a mission that had its own weather is a slow one: 6 to 8 minutes of play (#17).
+- A change of the mod's no longer begins over one that a mission has just begun, or under one that it still has
+  running as it ends (#17).
+- The log has the time of day on each line, and tells of weather changes that something else lays over the
+  sky (#17).
+- Scripts that reset the weather again and again no longer turn mixes and slow changes off until the next
+  start of the game (#17).
 - The phone always has an icon and a temperature for the mod's weather. The light overcast that the mod
   used is one the phone knows nothing about: its home screen, the game's Weather app and Weather+ showed 0
   degrees and no icon in it. It is the game's other light overcast now, and at the start the mod leaves out

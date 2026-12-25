@@ -117,8 +117,8 @@ All of these are in the mods folder:
   mod's next change goes over it.
 * A mission that only holds a weather, in the middle of one of the mod's fades, makes the sky cut to
   it.
-* A mission or a loaded save that sets the game's clock on by over a day, or back by over three hours, moves
-  the planned weathers to other times of day. Forecasts from before that are off by as much.
+* An older save loaded, from another day than any the mod has been in since the game was started, has the
+  planned weathers at their times of day, but not on their dates.
 
 ## What is different from the original
 
