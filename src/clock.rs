@@ -1,8 +1,8 @@
 //! The weather clock: how far the mod's weather has come.
 //!
 //! It goes with the game's own clock, minute by minute, so a weather planned for 15:00 comes at
-//! 15:00: a dark screen, a cutscene that stops the clock or an hour that runs faster than another
-//! change nothing about that. How much weather an in-game minute holds is [`Pace`]'s to say, so the
+//! 15:00: a dark screen, a cutscene that stops the clock for a while or an hour that runs faster than
+//! another change nothing about that. How much weather an in-game minute holds is [`Pace`]'s to say, so the
 //! weathers still last the minutes of play they were drawn for.
 //!
 //! The game's clock also jumps (a loaded save, a mission). The weather clock doesn't: it goes on from
@@ -13,7 +13,7 @@ use crate::skip::LEAST_MIN;
 
 /// With the game's clock stopped for this long (play time in ms), the weather goes on by play time:
 /// something else holds the clock, and the weather mustn't wait for it.
-const STOPPED_MS: u64 = 60_000;
+const STOPPED_MS: u64 = 300_000;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WeatherClock {
@@ -95,7 +95,7 @@ mod tests {
     fn it_goes_on_by_play_time_when_the_games_clock_is_held() {
         let pace = Pace::default();
         let mut c = WeatherClock::default();
-        for _ in 0..2_000 {
+        for _ in 0..10_000 {
             c.tick(NOON, 30, &pace, 30, false);
         }
         assert_eq!(c.ms, 0);
@@ -109,7 +109,7 @@ mod tests {
         assert_eq!(c.ms, 1_000 * 30 * 30 + 5_000 * 30);
         // Not while a mission has the weather anyway.
         let mut c = WeatherClock::default();
-        for _ in 0..10_000 {
+        for _ in 0..20_000 {
             c.tick(NOON, 30, &pace, 30, true);
         }
         assert_eq!(c.ms, 0);

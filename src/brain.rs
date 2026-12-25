@@ -1283,7 +1283,8 @@ impl Engine {
     /// Carries on from `s` (saved on the same weather clock, now at `clock_min`). A spell that
     /// doesn't fit the settings now (a fair or light one with no share, one longer than allowed, a
     /// weather this game lacks) is dropped: a new one starts. So is a plan drawn with other settings,
-    /// but for the weather now. `true` if the spell carries on.
+    /// but for the weather now. A spell that has run out (a long mission held it up) carries on with
+    /// what the plan has next. `true` if the weather carries on.
     pub fn restore(&mut self, s: Saved, clock_min: i64) -> bool {
         self.rng = Rng::resume(s.rng);
         let Some(mut spell) = s.spell else { return false };
@@ -1297,20 +1298,32 @@ impl Engine {
         let weather_ok = s
             .current
             .is_some_and(|k| self.available.contains(&k) && (!k.is_fair() || base_weight(spell.kind, k, self.tuning.mix) > 0));
-        if !share_ok || !weather_ok || spell.end_min <= clock_min || spell.start_min > clock_min {
+        let longest = self.tuning.spell_min.1.max(60) as i64 + MIN_TAIL_MIN;
+        let mut plan = Vec::new();
+        if s.settings == self.tuning.words() {
+            let (shortest, slowest) = self.tuning.blend_ms();
+            let mut from = s.current_end_min.min(spell.end_min);
+            for p in s.planned.into_iter().take(MOST_PLANNED) {
+                // Nothing the mod plans is longer than a spell: a number that is can't be right.
+                let latest = from.saturating_add(longest);
+                if p.end_min <= from || p.end_min.max(p.spell.end_min) > latest || !self.available.contains(&p.weather) {
+                    break;
+                }
+                plan.push(Planned { start_min: from, fade_ms: p.fade_ms.clamp(shortest, slowest), ..p });
+                from = p.end_min;
+            }
+        }
+        let over = spell.end_min <= clock_min && plan.last().is_none_or(|p| p.end_min <= clock_min);
+        if !share_ok || !weather_ok || over || spell.start_min > clock_min {
             return false;
         }
-        let longest = self.tuning.spell_min.1.max(60) as i64 + MIN_TAIL_MIN;
         spell.end_min = spell.end_min.min(clock_min + longest);
         self.spell = Some(spell);
         self.current = s.current;
-        self.current_end_min = s.current_end_min.clamp(clock_min + 1, spell.end_min);
+        self.current_end_min = s.current_end_min.min(spell.end_min);
         self.stormy_since = s.stormy_since.filter(|&t| t <= clock_min);
         self.last_clock = Some(clock_min);
-        if s.settings == self.tuning.words() {
-            let there = |p: &Planned| self.available.contains(&p.weather) && p.start_min < p.end_min;
-            self.planned = s.planned.into_iter().take(MOST_PLANNED).take_while(there).collect();
-        }
+        self.planned = plan.into();
         true
     }
 
@@ -1416,9 +1429,10 @@ impl Engine {
         rest: &mut VecDeque<Planned>,
     ) -> Option<Planned> {
         let (least, most) = self.tuning.variance.usual_minutes();
-        // Gone by meanwhile, or nearly: then the next one comes a little sooner.
+        // Gone by meanwhile, or mostly, with little left: then the next one comes a little sooner.
         while let Some(&p) = rest.front() {
-            let nearly = p.start_min < at.min && p.end_min - at.min < least as i64 / 2 && rest.len() > 1;
+            let left = p.end_min - at.min;
+            let nearly = left < at.min - p.start_min && left < least as i64 / 2 && rest.len() > 1;
             if p.end_min > at.min && !nearly {
                 break;
             }
@@ -1467,6 +1481,15 @@ impl Engine {
             self.turn_to(p);
         }
         next.is_some()
+    }
+
+    /// Goes on to the plan's weather for `min`, past the ones before it.
+    fn catch_up(&mut self, min: i64) {
+        while min >= self.current_end_min
+            && let Some(p) = self.planned.pop_front()
+        {
+            self.turn_to(p);
+        }
     }
 
     /// Makes `p` the weather now. Showing it is for the caller.
@@ -1536,9 +1559,7 @@ impl Engine {
             if self.planned.is_empty() {
                 break;
             }
-            while let Some(p) = self.planned.pop_front_if(|p| p.start_min <= to) {
-                self.turn_to(p);
-            }
+            self.catch_up(to);
         }
         let Some(k) = self.current else { return Act::Nothing };
         if self.blend.is_none() && self.held == Some(k) || self.blend.is_some_and(|b| b.to == k) && !l.quiet {
@@ -1881,7 +1902,10 @@ impl Engine {
         }
         if snap {
             // Coming in on the weather already running (a save loaded): it is there at once.
-            if over {
+            // Nobody saw the weather before it, so it needn't come out of that one.
+            self.catch_up(l.clock_min);
+            let (spell, k) = (self.spell.unwrap_or(spell), self.current.unwrap_or(k));
+            if l.clock_min >= self.current_end_min || burns_off(k, spell.kind) && fog_burns(l.hour) {
                 self.move_on(k, at, false);
             }
             return self.snap_in();
@@ -3428,6 +3452,40 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_that_goes_in_steps_leaves_nothing_of_the_plan_out() {
+        // An in-game minute holds two and a half weather minutes to four and more.
+        for step in [3, 4, 7] {
+            let mut short = 0;
+            for seed in 1..=60 {
+                let (mut e, mut l) = midway(seed);
+                e.plan(&l, 3 * PLANNED, |m| hour_at(l.clock_min + m));
+                let plan = whole_plan(&e, &l);
+                short += plan[1..].iter().filter(|p| p.end_min - p.start_min < 65).count();
+                let mut came = vec![e.current.unwrap()];
+                while l.clock_min + step < plan.last().unwrap().start_min {
+                    l.now_ms += 60_000;
+                    l.clock_min += step;
+                    l.hour = hour_at(l.clock_min);
+                    for _ in 0..2 {
+                        e.tick(&l);
+                        e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+                        shown_by(&e, &mut l);
+                        l.now_ms += 240_000;
+                    }
+                    if e.current != came.last().copied() {
+                        came.push(e.current.unwrap());
+                    }
+                }
+                let mut told: Vec<Kind> = plan.iter().map(|p| p.weather).collect();
+                told.dedup();
+                assert_eq!(came[..], told[..came.len()], "seed {seed}, {step} minutes a step");
+                assert!(told.len() - came.len() <= 1);
+            }
+            assert!(short > 0, "no short weather was planned");
+        }
+    }
+
+    #[test]
     fn the_plan_grows_at_its_end_only() {
         for seed in 1..=30 {
             let (mut e, l) = midway(seed);
@@ -3566,6 +3624,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn quitting_in_a_mission_that_outlasted_the_spell_keeps_the_plan() {
+        for seed in 1..=40 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let plan = whole_plan(&e, &l);
+            let min = e.spell.unwrap().end_min + 200;
+            e.tick(&Look { busy: true, holder: Holder::Other, clock_min: min, ..l });
+            let mut new = Engine::new(e.tuning, 5, Kind::ALL.to_vec());
+            assert!(new.restore(e.saved(), min), "seed {seed}");
+            new.snap_next();
+            let l = Look { now_ms: 0, clock_min: min, hour: hour_at(min), holder: Holder::Nobody, ..l };
+            let told = new.ahead(&l, 600, 2_000, |m| hour_at(min + m));
+            assert_eq!(told[0].weather, Some(planned_at(&plan, min).unwrap().hash()), "seed {seed}");
+            assert_eq!(new.tick(&l), Act::Hold(planned_at(&plan, min).unwrap()), "seed {seed}");
+            // With other settings there is no plan, and nothing to carry on.
+            let mut other = Engine::new(Tuning { fair_share: 30, ..e.tuning }, 5, Kind::ALL.to_vec());
+            assert!(!other.restore(e.saved(), min));
+        }
+    }
+
+    #[test]
+    fn numbers_that_cant_be_right_end_the_saved_plan_there() {
+        let (mut e, l) = midway(4);
+        e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+        let far = 90_000_000_000_000;
+        let damaged = |i: usize, harm: &dyn Fn(&mut Planned)| {
+            let mut s = e.saved();
+            harm(&mut s.planned[i]);
+            let mut new = Engine::new(e.tuning, 5, Kind::ALL.to_vec());
+            assert!(new.restore(s, l.clock_min));
+            new.plan(&l, PLANNED, |m| {
+                assert!(m < 100_000, "looked {m} minutes ahead");
+                hour_at(l.clock_min + m)
+            });
+            sound(&new, &l, |min| hour_at(min), "a damaged plan");
+            new.saved().planned
+        };
+        let right = e.saved().planned;
+        for harm in [&|p: &mut Planned| p.end_min = far, &|p: &mut Planned| p.end_min = i64::MIN, &|p: &mut Planned| p.spell.end_min = i64::MAX]
+            as [&dyn Fn(&mut Planned); 3]
+        {
+            assert_eq!(damaged(3, harm)[..3], right[..3]);
+            damaged(0, harm);
+        }
+        for ms in [0, u64::MAX] {
+            let plan = damaged(2, &move |p: &mut Planned| p.fade_ms = ms);
+            assert!((30_000..=240_000).contains(&plan[2].fade_ms) && plan.len() == right.len());
+        }
+        // The same for the weather now.
+        let mut s = e.saved();
+        (s.current_end_min, s.spell.as_mut().unwrap().end_min) = (i64::MAX, i64::MAX);
+        let mut new = Engine::new(e.tuning, 5, Kind::ALL.to_vec());
+        assert!(new.restore(s, l.clock_min) && new.current_end_min - l.clock_min < 5_000);
     }
 
     #[test]

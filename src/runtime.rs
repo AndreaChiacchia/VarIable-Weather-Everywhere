@@ -557,10 +557,12 @@ impl Runtime {
     /// at once if the screen was dark until now. Whether they did.
     fn clock_moved(&mut self, moved: Moved, look: &mut Look, game_min: i64) -> bool {
         // (Not before the mod's weather is up: starting the game sets the clock too.)
-        let running = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Running && w.is_up());
+        let up = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Running && w.is_up());
+        // Just after a mission it isn't up either, but it will be: then it is the weather of the new time.
+        let soon = self.weather.as_ref().is_some_and(|w| w.idle == brain::Idle::Settling);
         let stays = match moved {
             Moved::Skipped(_) if self.tour.is_some() => return false,
-            Moved::Skipped(_) if !running => "the mod doesn't have the weather",
+            Moved::Skipped(_) if !up && !soon => "the mod doesn't have the weather",
             Moved::Skipped(_) => "",
             Moved::Mission(_) => "a mission did it",
             Moved::Loading(_) => "behind a loading screen",
@@ -579,7 +581,7 @@ impl Runtime {
         let minutes = pace.minutes_ahead(m as f32 / 60.0, was, minute_ms);
         let before = w.current;
         let dark = self.last_look.is_some_and(|(l, _)| l.quiet);
-        let act = w.skip(&Look { quiet: dark, ..*look }, minutes, |m| pace.hour_after(was, m, minute_ms));
+        let act = if up { w.skip(&Look { quiet: dark, ..*look }, minutes, |m| pace.hour_after(was, m, minute_ms)) } else { Act::Nothing };
         let after = w.current;
         self.clock.skip(minutes);
         look.clock_min += minutes;
@@ -1028,7 +1030,7 @@ impl Runtime {
             Some(k) => format!(", starting with {} for {}", k.name(), self.real(w.current_end_min - l.clock_min)),
             None => String::new(),
         };
-        let partway = if s.start_min < l.clock_min - 1 { format!(" ({} of it already gone: coming in partway)", self.real(l.clock_min - s.start_min)) } else { String::new() };
+        let partway = if l.clock_min - s.start_min >= brain::WEATHER_MINUTES_PER_REAL_MINUTE as i64 { format!(" ({} of it already gone: coming in partway)", self.real(l.clock_min - s.start_min)) } else { String::new() };
         log!("spell: {} for {}{partway}{first}", s.kind.name(), self.real(s.end_min - s.start_min));
     }
 

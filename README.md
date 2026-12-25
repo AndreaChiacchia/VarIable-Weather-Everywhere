@@ -283,7 +283,7 @@ Spells last minutes of play, but they are timed on the game's clock, so that a w
 each hour of the day (the game tells only a base speed, and the clock has been seen running slower than
 that). An hour's new figure counts once that hour is over, so it doesn't shift what is coming next. When
 the game's clock jumps (a loaded save, a checkpoint, a mission), the mod's own doesn't, and when it
-stands still for over a minute of play, the weather goes on by play time. The plan and the mod's clock
+stands still for over five minutes of play, the weather goes on by play time. The plan and the mod's clock
 are saved to `VarIableWeather.state`. Time slept is added to the mod's clock (below).
 
 The season still counts wherever the mod has let go of the weather, so with
