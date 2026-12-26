@@ -215,8 +215,8 @@ it, and Accept goes to its next value, or turns it on and off.
 
 With Weather+ on the phone, the mod tells you of the weather to come: a picture, the kind of weather and its
 hours, for seven seconds, with the phone's sound. With all of them on, there are about seven on an in-game day,
-one in 16 minutes of play. If that is too many for you, turn some of them off: those of the temperature, the end
-of the rain and clearing skies are two of the seven.
+one in 17 minutes of play. If that is too many for you, turn some of them off: those of the temperature, the end
+of the rain and clearing skies are one or two of the seven.
 
 | Setting | On | What it tells | When |
 |---|---|---|---|
@@ -242,6 +242,7 @@ of the rain and clearing skies are two of the seven.
   stretch for a drive is on the page alone: it comes on most days. The end of the rain, a sky that clears and a
   best moment that begins with it are one alert. A storm that you were told is on the way isn't told as a changed
   forecast as well, and there is one alert a day at most of the days ahead.
+  A restart of the game doesn't tell again what it told of a day.
 * **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
 * **They go by today and tomorrow**, which are sure, so they come true unless a mission takes the sky or

@@ -217,6 +217,14 @@ impl Language {
         }
     }
 
+    /// "From 20:30".
+    pub fn from(self, t: &Time) -> String {
+        match self {
+            English => format!("From {t}"),
+            Italian => capital(&How::From.with(t)),
+        }
+    }
+
     /// "Today, 24° to 31°".
     pub fn today(self, degrees: Option<(i32, i32)>) -> String {
         self.day_of(self.say("Today", "Oggi"), degrees)

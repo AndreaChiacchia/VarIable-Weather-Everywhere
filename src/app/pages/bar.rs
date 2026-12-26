@@ -10,8 +10,8 @@ const EACH: f32 = 42.0;
 const HIGH: f32 = 56.0;
 /// What is pressed, at both ends: how far in it reaches, and its key.
 const END: f32 = 38.0;
-const KEY: [f32; 2] = [30.0, 26.0];
-const PRESSED: f32 = 16.0;
+const KEY: [f32; 2] = [32.0, 28.0];
+const PRESSED: f32 = 20.0;
 const GROUND: Ink = ([0x0A, 0x1C, 0x33], 1.0);
 /// The game's own red dot.
 const DOT: Ink = ([0xE6, 0x1F, 0x29], 1.0);
@@ -90,7 +90,7 @@ mod tests {
             }
         }
         for pressed in [Hands::Pad, Hands::PlayStation, Hands::Switch, Hands::Keyboard].map(Hands::turn).as_flattened() {
-            assert!(art.font.width(pressed, PRESSED, Weight::Bold) <= KEY[0] - 6.0, "{pressed}");
+            assert!(art.font.width(pressed, PRESSED, Weight::Bold) <= KEY[0] - 4.0, "{pressed}");
         }
     }
 

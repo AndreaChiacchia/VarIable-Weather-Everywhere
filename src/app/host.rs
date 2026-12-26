@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread::JoinHandle;
 
-use super::alerts::{Alert, Alerts, Past};
+use super::alerts::{Alert, Alerts, Kept, Past};
 use super::draw::{Font, Icon, badge, tile};
 use super::notice::{Notice, Notices};
 use super::pages::Art;
@@ -17,8 +17,7 @@ use super::words::Language;
 use super::{App, Hands, NAME, Page, press};
 use crate::pengvin::{self, HostApi, Utf8};
 use crate::config::Config;
-use crate::settings::{self, Setting};
-use crate::{dlog, log, os, runtime};
+use crate::{dlog, log, os, runtime, settings};
 
 /// The app's own name for its place on the phone, the same from run to run.
 const KEY: &str = "weather";
@@ -59,7 +58,10 @@ const MARK: u32 = 2;
 struct PhoneState {
     size: u32,
     flags: u32,
-    _selected_slot_open: [u32; 4],
+    _selected_slot: [u32; 2],
+    /// The app of a mod's that is open, or 0.
+    open: u32,
+    _reserved: u32,
 }
 
 /// [`PhoneState::flags`]: the phone's home is up, maybe under an app.
@@ -110,6 +112,7 @@ const _: () = {
     assert!(offset_of!(PhoneApp, user) == 112);
     assert!(size_of::<PhoneTile>() == 120);
     assert!(size_of::<PhoneState>() == 24);
+    assert!(offset_of!(PhoneState, open) == 16);
 };
 
 static APP: LazyLock<App> = LazyLock::new(App::default);
@@ -137,9 +140,9 @@ const BY_BACK: u32 = 0;
 /// The thread that draws it, from the first time it is opened.
 static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-/// Puts the app on the phone, with the alerts and the settings, which are in `file`. Only while the mod
-/// loads. Whether it is there.
-pub fn add(h: &HostApi, cfg: &Config, file: PathBuf) -> bool {
+/// Puts the app on the phone, with the alerts, which keep in `told` what is to last over a restart, and the
+/// settings, which are in `file`. Only while the mod loads. Whether it is there.
+pub fn add(h: &HostApi, cfg: &Config, file: PathBuf, told: PathBuf) -> bool {
     let Some(api) = pengvin::table::<PhoneApi>(h, PHONE) else { return false };
     // (The game isn't up yet to tell its language.)
     INSTEAD.store(true, Ordering::Relaxed);
@@ -157,7 +160,7 @@ pub fn add(h: &HostApi, cfg: &Config, file: PathBuf) -> bool {
     if id != 0 {
         APP.have(cfg);
         *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some((file, *cfg));
-        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(cfg));
+        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(cfg, told));
     }
     id != 0
 }
@@ -285,7 +288,10 @@ pub fn key(h: &HostApi, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool
         let hands = hands(vk, || (h.input.pad_vendor)(0));
         APP.held(hands);
         let press = turns(vk).filter(|_| hands != Hands::Keyboard || modifiers & CTRL_OR_ALT == 0);
-        let Some(press) = press.filter(|_| APP.is_open()) else { return false };
+        // (The phone knows it at once when a menu closes the app. The app is only told on the script's next tick,
+        // and there is none while the game is paused.)
+        let has_it = || APP.is_open() && phone().is_some_and(|phone| phone.open == ID.load(Ordering::Relaxed));
+        let Some(press) = press.filter(|_| has_it()) else { return false };
         hear(APP.press(press).1);
         true
     })
@@ -398,12 +404,6 @@ fn grant(now: u64) {
     if let Some(watch) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         watch.alerts.set(cfg.alerts);
         watch.notices.look(cfg.alerts.cards);
-        let weather = Setting::WEATHER.map(|s| s.value(&cfg));
-        if watch.weather != weather {
-            // (The days that aren't sure go by them from now on: that is no news.)
-            watch.weather = weather;
-            watch.alerts.forget_draft();
-        }
         if redraw {
             // (Those on the page are of weather that doesn't come any more.)
             watch.alerts.forget();
@@ -472,17 +472,33 @@ struct Watch {
     notices: Notices,
     looked: Option<u64>,
     past: Past,
-    /// The settings of the weather, as the file has them.
-    weather: [String; Setting::WEATHER.len()],
+    /// What it has told that is to last over a restart, as the file has it.
+    kept: Kept,
+    file: PathBuf,
     /// How many of the kinds the player has had a look at.
     samples: usize,
 }
 
 impl Watch {
-    fn new(cfg: &Config) -> Watch {
-        let (alerts, notices) = (Alerts::new(cfg.alerts), Notices::new(cfg.alerts.cards));
-        let weather = Setting::WEATHER.map(|s| s.value(cfg));
-        Watch { alerts, notices, looked: None, past: Past::default(), weather, samples: 0 }
+    fn new(cfg: &Config, file: PathBuf) -> Watch {
+        let (mut alerts, notices) = (Alerts::new(cfg.alerts), Notices::new(cfg.alerts.cards));
+        // (Without its state the weather starts afresh, and what was told doesn't count.)
+        let text = std::fs::read_to_string(&file).ok().filter(|_| file.with_extension("state").exists());
+        let kept = text.and_then(|text| Kept::parse(&text)).unwrap_or_default();
+        if kept != Kept::default() {
+            alerts.recall(kept.clone());
+        }
+        Watch { alerts, notices, looked: None, past: Past::default(), kept, file, samples: 0 }
+    }
+
+    /// Writes down what was told, if there is anything new.
+    fn keep(&mut self) {
+        if let Some(kept) = self.alerts.kept().filter(|kept| kept.is_news(&self.kept)) {
+            if !runtime::write_whole(&self.file, &kept.to_text()) {
+                log!("{} can't be written: some alerts may come again after a restart", self.file.display());
+            }
+            self.kept = kept;
+        }
     }
 
     /// Each tick.
@@ -514,7 +530,9 @@ impl Watch {
         } else {
             // (Not in a mission: what is still to come once it is over is told then.)
             let free = !self.notices.busy() && !phone_is_out() && !runtime::in_mission();
-            self.alerts.look(&report, now, free)
+            let alert = self.alerts.look(&report, now, free);
+            self.keep();
+            alert
         };
         let Some(alert) = alert else { return };
         OPENS.store(true, Ordering::Relaxed);
@@ -535,9 +553,15 @@ fn came_up() {
 
 /// The player looks at the phone: the alerts wait.
 fn phone_is_out() -> bool {
-    let mut state = PhoneState { size: size_of::<PhoneState>() as u32, flags: 0, _selected_slot_open: [0; 4] };
+    phone().is_some_and(|phone| phone.flags & HOME != 0)
+}
+
+/// What the phone is doing now. (Any thread, but not with the app's lock.)
+fn phone() -> Option<PhoneState> {
+    let mut state = PhoneState { size: size_of::<PhoneState>() as u32, flags: 0, _selected_slot: [0; 2], open: 0, _reserved: 0 };
+    let api = api()?;
     // SAFETY: room for as much as its size says.
-    api().is_some_and(|api| unsafe { (api.state)(api.ctx, &mut state) }) && state.flags & HOME != 0
+    unsafe { (api.state)(api.ctx, &mut state) }.then_some(state)
 }
 
 /// The picture of an alert, drawn the first time.

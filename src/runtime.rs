@@ -288,7 +288,7 @@ impl rain::Mem for GameMem {
 static RT: Mutex<Option<Runtime>> = Mutex::new(None);
 
 /// Writes a file in one go: a reader sees the old one or the new one, never half of one.
-fn write_whole(path: &std::path::Path, text: &str) -> bool {
+pub(crate) fn write_whole(path: &std::path::Path, text: &str) -> bool {
     let tmp = path.with_added_extension("tmp");
     std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_ok()
 }
@@ -1306,6 +1306,7 @@ impl Runtime {
             end,
             later: Vec::new(),
             before: Vec::new(),
+            retuned: self.weather.as_ref().map_or(0, |w| w.retuned),
             alerts: None,
         };
         report.name_nights();

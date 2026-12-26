@@ -258,8 +258,9 @@ place, so there is never half of one. The log has a line for each change.
 **LB and RB** aren't among the presses the phone gives an app, and left and right are for what is on a page. So
 the mod asks PengVIn for the keys and a pad's buttons as well (`set_pad_keys`, `on_key`), which come before the
 phone and the game get them. While the app is open it takes those two, and Q and E. PengVIn keeps a press that a
-mod has taken from the game until the button is up again. All others, and these while the app is closed, go on to
-the game as ever.
+mod has taken from the game until the button is up again. Whether the app is open it asks the phone, for each
+press: a menu that comes up closes the app there at once, while the app is only told on the script's next tick,
+and there is none in a pause. All others, and these while the app is closed, go on to the game as ever.
 
 The pages are drawn on a thread of the mod's own, only when something on them changes, which takes about
 10 ms, and handed to PengVIn as a picture. A panic in the app takes it off the phone and leaves the
@@ -277,6 +278,11 @@ Of the days ahead it keeps what each was like when the player last knew of it: f
 (rain or worse). Overcast and misty days are neither, and no change. After a midnight, once the chances are worked
 out again, it looks for a storm that has become likely, and then for a day that went from one to the other. The
 days that the player's own settings have changed are taken in without a word.
+
+What it has told of whole days (the morning, the evening, the heat, storms ahead, and what the days ahead were
+like) is in `VarIableWeather.alerts`, beside the state file, so that a restart doesn't tell it again. A save from less than a
+day before, as with a mission tried again, keeps it too. With one from longer ago, or from over two days later,
+whose days have other weathers, all of it is forgotten.
 
 How one is shown is in `src/app/notice.rs`. There are three ways, each where the one before can't be had:
 

@@ -402,6 +402,8 @@ impl Moment {
             What::Sunset => l.around(&r.time(self.to - 10)),
             What::Moonrise => l.around(&r.time(self.from)),
             _ if self.is_on(r) => l.until(&r.time(self.to)),
+            // (What is known ends there, not the weather.)
+            _ if self.to >= r.end => l.from(&r.time(self.from)),
             _ => l.from_until(&r.time(self.from), &r.time(self.to)),
         }
     }
@@ -625,6 +627,16 @@ mod tests {
         let rising: Vec<i64> = (0..30).filter(|&n| night(n, Clear)[2]).collect();
         assert!(!rising.is_empty() && rising.iter().all(|&n| (14..22).contains(&n) && night(n, Clear)[0]), "{rising:?}");
         assert!((0..30).all(|n| night(n, Overcast) == [false; 3]));
+    }
+
+    #[test]
+    fn a_night_that_goes_on_after_what_is_known_has_no_end() {
+        let mut r = at(12, &[(0, Clear)]);
+        r.end = r.tomorrow() + DAY;
+        let stars = |r: &Report| r.moments().iter().filter(|m| m.what == What::Stars).map(|m| m.when(r)).collect::<Vec<_>>();
+        assert_eq!(stars(&r), ["From 20:30 to 05:50", "From 20:30"]);
+        r.language = Language::Italian;
+        assert_eq!(stars(&r)[1], "Dalle 20:30");
     }
 
     #[test]

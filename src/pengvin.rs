@@ -311,7 +311,7 @@ fn load(h: &HostApi) -> bool {
             log!("the weather waits while you sleep: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
         if cfg.phone_app {
-            if !app::host::add(h, &cfg, crate::settings_file(&dir)) {
+            if !app::host::add(h, &cfg, crate::settings_file(&dir), data_file(h, "alerts")) {
                 log!("{} is not on the phone: this PengVIn takes no apps from mods (0.3.2 or newer does)", app::NAME);
             }
         }
@@ -330,12 +330,16 @@ fn start(h: &HostApi, cfg: Config) {
         text: (0, 0), // only for the DLL's own search for the commands
     };
     let found = game::id::ALL.iter().filter(|(id, _)| (h.natives.exists)(*id)).map(|&(id, _)| (id, 0)).collect();
-    // Not in the mod's folder: replacing that for an update would start the weather over.
-    // SAFETY: the host's own strings.
-    let dir = unsafe { h.data_dir.text().or_else(|| h.mod_dir.text()) }.map(PathBuf::from).unwrap_or_default();
-    if crate::bring_up(cfg, &img, found, dir.join(format!("{NAME}.state"))) {
+    if crate::bring_up(cfg, &img, found, data_file(h, "state")) {
         log!("running on the game's script thread");
     }
+}
+
+/// A file of the mod's own. Not in the mod's folder: replacing that for an update would start the weather over.
+fn data_file(h: &HostApi, kind: &str) -> PathBuf {
+    // SAFETY: the host's own strings.
+    let dir = unsafe { h.data_dir.text().or_else(|| h.mod_dir.text()) }.map(PathBuf::from).unwrap_or_default();
+    dir.join(format!("{NAME}.{kind}"))
 }
 
 unsafe extern "C" fn tick(_user: usize, _frame: u32, _dt: f64, _player_ready: bool) {

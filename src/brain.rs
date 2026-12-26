@@ -1932,6 +1932,8 @@ pub struct Engine {
     pub redrawn: Option<i64>,
     /// How often the draft behind that was drawn, or some of it: it goes up by one each time.
     pub drafts: u32,
+    /// How often that was for other settings, and not at a midnight.
+    pub retuned: u32,
     /// The weather it holds now (after a blend finished).
     pub held: Option<Weather>,
     /// The mix of that weather that is up instead of it alone.
@@ -2011,6 +2013,7 @@ impl Engine {
             sure_min: None,
             redrawn: None,
             drafts: 0,
+            retuned: 0,
             held: None,
             mixing: None,
             blend: None,
@@ -2170,6 +2173,7 @@ impl Engine {
         let sure = self.sure_min.unwrap_or(i64::MAX);
         self.planned.retain(|p| p.start_min < sure);
         self.drafts += 1;
+        self.retuned += 1;
     }
 
     /// Other settings, while the game runs: as after a restart with them ([`Engine::restore`]). The weather now

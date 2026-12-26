@@ -102,6 +102,8 @@ pub struct Report {
     pub end: i64,
     /// The days behind that.
     pub later: Vec<Later>,
+    /// How often other settings had those drawn anew ([`crate::brain::Engine::retuned`]).
+    pub retuned: u32,
     /// The mod's weathers of the last day, as far as they are known ([`Report::remember`]): from when, to when
     /// and what.
     pub before: Vec<(i64, i64, Sky)>,
@@ -282,6 +284,8 @@ pub enum Sort {
 }
 
 impl Sort {
+    pub const ALL: [Sort; 8] = [Sort::Sun, Sort::Clouds, Sort::Overcast, Sort::Mist, Sort::Drizzle, Sort::Rain, Sort::Storms, Sort::Hurricane];
+
     pub fn of(k: Kind) -> Sort {
         match k {
             Kind::Sunny | Kind::Clear | Kind::HighPressure | Kind::Haze => Sort::Sun,
@@ -690,6 +694,7 @@ pub mod tests {
             end: NOW + 2 * DAY,
             later: Vec::new(),
             before: Vec::new(),
+            retuned: 0,
             alerts: None,
         }
     }
