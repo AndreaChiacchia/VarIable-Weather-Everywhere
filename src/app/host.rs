@@ -389,7 +389,8 @@ impl Watch {
             self.samples += 1;
             Some(all.swap_remove(at))
         } else {
-            let free = !self.notices.busy() && !phone_is_out();
+            // (Not in a mission: what is still to come once it is over is told then.)
+            let free = !self.notices.busy() && !phone_is_out() && !runtime::in_mission();
             self.alerts.look(&report, now, free)
         };
         let Some(alert) = alert else { return };

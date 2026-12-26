@@ -2103,6 +2103,13 @@ pub fn report() -> Option<Option<Report>> {
     look_at(&RT, |rt| rt.as_mut().and_then(Runtime::report))
 }
 
+/// The game says a mission runs, whether or not it has a weather of its own. (`false` while a tick has
+/// the mod.)
+#[cfg(target_os = "linux")]
+pub fn in_mission() -> bool {
+    look_at(&RT, |rt| rt.as_ref().is_some_and(|rt| rt.mission == Mission::Yes)).unwrap_or(false)
+}
+
 /// The mod's own app has opened: the phone's sounds are made ready, on a script's thread. `None` as
 /// for [`report`].
 #[cfg(target_os = "linux")]
