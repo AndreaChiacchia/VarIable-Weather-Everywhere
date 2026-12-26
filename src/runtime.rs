@@ -1423,8 +1423,9 @@ impl Runtime {
                     look.now_ms.saturating_sub(since) as f32 / 1000.0,
                     if up { "and the mod goes on from it" } else { "then something else has the weather" }
                 );
-                // Left alone, the game would finish it as a change, over what holds the weather now too.
-                if !up && (from, to) == (sky.0, sky.1) {
+                // Left alone, the game would finish it as a change, over what holds the weather now too. (A script
+                // that has set another has ended it. Ended once more, that one would go.)
+                if !up && seen.stepped && (from, to) == (sky.0, sky.1) {
                     self.end_step();
                 }
             }

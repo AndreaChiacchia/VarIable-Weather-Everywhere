@@ -97,10 +97,10 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather back so
   the mission plays with it, and takes over again once the mission has really ended ([how it
   tells](how-it-works.md#missions)). Until then the sky stays as the mission had it, also where the game would
-  drop it at once. The change from there is one like any other, and over a clear or cloudy sky the clouds
-  build first. The hours of the plan stay, so a weather
-  planned for just then can be missing. Side jobs that leave the weather alone keep the mod's
-  weather. Loading screens, fades and character switches pause it without undoing anything.
+  drop it in one go in front of you. The change from there is one like any other. Where that sky is gone all the
+  same, it takes 6 to 8 minutes of play. Over a clear or cloudy sky the clouds build first. The hours of the
+  plan stay, so a weather planned for just then can be missing. Side jobs that leave the weather alone keep the
+  mod's weather. Loading screens, fades and character switches pause it without undoing anything.
 * **A weather left behind is taken back.** If a mission or a script leaves a weather held when it is
   over, the mod fades back to its own. That includes a weather you hold with a menu. Where it could
   still be a mission's, it waits first ([how long](how-it-works.md#missions)).

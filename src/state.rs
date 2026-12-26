@@ -119,7 +119,7 @@ fn speeds_and_rest(words: &[&str]) -> Option<(u32, [u32; 24])> {
     Some((rest.parse().ok()?, speeds(hours)?))
 }
 
-/// Two builds between 1.0.0 and the next version took a mission's slow clock for another mod's: they made
+/// Two builds between 1.0.0 and 1.1.0 took a mission's slow clock for another mod's: they made
 /// `rest`, which was `usual` else, many times as long, and squeezed the plan together as much.
 fn squeezed(rest: u32, usual: u32) -> bool {
     rest > usual * 4 || rest * 4 < usual
@@ -380,7 +380,7 @@ next = long_rainy 1606 6555 Drizzle 2277 126309
         }
     }
 
-    /// As a build between 1.0.0 and the next version wrote it in the game, before a mission and after it.
+    /// As a build between 1.0.0 and 1.1.0 wrote it in the game, before a mission and after it.
     /// (The first weathers of about ten and fifty.)
     const BEFORE_A_MISSION: &str = "\
 clock = 122751540

@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 1.1.0 (26 December 2026)
 
 - The plan keeps its hours of the game's day. The game's clock runs at another speed from one hour to the
   next (1.2 to 8 seconds a minute), and the same hour from one day to the next. The plan went by minutes of

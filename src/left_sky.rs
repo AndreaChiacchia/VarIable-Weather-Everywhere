@@ -11,14 +11,15 @@
 //! be meant: with the mission flag off, in plain sight, after a weather of the mission's own, and with
 //! nothing that holds, lays over or sets a weather instead. As soon as something does, that one has it.
 
-use crate::fade::{Sky, share_of, shown};
+use crate::fade::{NOT_DONE, Sky, share_of, shown};
 
 /// The sky jumped when so much of it is another weather from one look to the next.
 const JUMP: f32 = 0.25;
 /// Two looks further apart than this (real ms) don't tell a jump.
 const ONE_LOOK_MS: u64 = 1_000;
 /// A script lets go of a weather step by step, over some frames: what it leaves is known by then (real ms).
-const LETS_GO_MS: u64 = 1_000;
+/// (Put back any later, the other sky in between is seen as a flash.)
+const LETS_GO_MS: u64 = 250;
 /// So often is a sky put back after one mission. Something that takes it off again and again wants it so.
 const MOST_PICKED: u32 = 5;
 
@@ -45,8 +46,8 @@ impl Seen {
     /// What the sky shows, as far as the state alone can: the weather it is mostly on, and the one laid over it.
     fn shows(&self) -> Sky {
         match self.over.filter(|o| o.1 > 0.0) {
-            None => self.sky,
-            Some((over, weight)) => (shown(self.sky), over, weight.min(1.0)),
+            None => (self.sky.0, self.sky.1, self.sky.2.min(NOT_DONE)),
+            Some((over, weight)) => (shown(self.sky), over, weight.min(NOT_DONE)),
         }
     }
 
@@ -61,13 +62,6 @@ impl Seen {
         weathers.sort_unstable();
         let kept: f32 = (0..3).filter(|&i| i == 0 || weathers[i] != weathers[i - 1]).map(|i| before.share(weathers[i]).min(self.share(weathers[i]))).sum();
         1.0 - kept
-    }
-
-    /// Whether a script has set the state since `before` without holding it: the schedule is moved to where it
-    /// has that weather. (To where it has the one there was: only what lay over that is gone.)
-    fn was_set_after(&self, before: &Seen) -> bool {
-        let moved = self.moved != before.moved && self.moved != Some((0, 0.0));
-        self.moved.is_none() || moved && shown(self.sky) != shown(before.sky)
     }
 }
 
@@ -90,7 +84,7 @@ pub enum Do {
     PickUp(Sky),
     /// Give the one that is kept again.
     Keep(Sky),
-    /// It is given up: something else has the weather. If the game is still on it, it has to be ended.
+    /// It is given up: something else has the weather. If the game still steps it, it has to be ended.
     LetGo,
 }
 
@@ -104,8 +98,15 @@ pub struct LeftSky {
     lost: bool,
     /// The sky before it jumped, for as long as it may still be put back.
     before: Option<Seen>,
+    /// The type that came to lie over it as it jumped: one that the game itself lays there for a while.
+    filler: Option<u32>,
+    /// How far the schedule was moved at the last look, dark or not, and when a script last moved it.
+    moved: Option<Option<(i32, f32)>>,
+    set_ms: Option<u64>,
     /// The one that is kept, and since when.
     kept: Option<(Sky, u64)>,
+    /// The game has shown it as given since it was last put back.
+    taken: bool,
     picked: u32,
 }
 
@@ -125,10 +126,24 @@ impl LeftSky {
         self.before.is_some()
     }
 
+    /// Whether the weather there is now was set by a script without holding it, about when the sky was last as
+    /// at `before`: the schedule is moved to where it has that weather. (To where it has the one there was: only
+    /// what lay over that is gone.)
+    fn was_set_after(&self, before: &Seen, now: &Seen) -> bool {
+        let moved = self.set_ms.is_some_and(|ms| ms + ONE_LOOK_MS >= before.now_ms);
+        now.moved.is_none() || moved && shown(now.sky) != shown(before.sky)
+    }
+
     /// A look at the game. `settable`: whether the state can be set to this weather.
     pub fn look(&mut self, now: Seen, phase: Phase, settable: impl Fn(u32) -> bool) -> Do {
         if phase == Phase::Ours {
             return if std::mem::take(self).kept.is_some() { Do::LetGo } else { Do::Nothing };
+        }
+        // The script may have run just before this look: the schedule is moved then, but the state goes there only
+        // as the game next works on the weather.
+        let just_set = self.moved.replace(now.moved).is_some_and(|was| was != now.moved) && now.moved != Some((0, 0.0));
+        if just_set {
+            self.set_ms = Some(now.now_ms);
         }
         let on_kept = self.kept.is_some_and(|(k, _)| (k.0, k.1) == (now.sky.0, now.sky.1));
         let nobodys = !now.held && now.over.is_none() && (!now.stepped || on_kept);
@@ -139,27 +154,35 @@ impl LeftSky {
                     self.before.get_or_insert(last);
                 }
                 self.lost = true;
+                self.filler = now.over.filter(|o| last.over.is_none_or(|l| l.0 != o.0)).map(|o| o.0);
             }
         } else {
             (self.dark, self.before) = (true, None);
         }
-        if now.theirs || now.over.is_some() {
+        let over = now.over.map(|o| o.0);
+        self.filler = self.filler.filter(|&f| over == Some(f));
+        if now.theirs || over.is_some() && self.filler.is_none() {
             (self.theirs, self.lost) = (true, false);
         }
         self.before = self.before.filter(|before| now.now_ms.saturating_sub(before.now_ms) <= LETS_GO_MS);
-        if let Some(before) = self.before.filter(|before| nobodys && !now.was_set_after(before)) {
+        if let Some(before) = self.before.filter(|before| nobodys && !just_set && !self.was_set_after(before, &now)) {
             let sky = before.shows();
             if phase == Phase::Maybe && self.picked < MOST_PICKED && settable(sky.0) && settable(sky.1) {
                 (self.before, self.lost) = (None, false);
                 self.picked += 1;
-                (self.last, self.kept) = (Some(Seen { sky, ..now }), Some((sky, now.now_ms)));
+                (self.last, self.kept, self.taken) = (Some(Seen { sky, ..now }), Some((sky, now.now_ms)), false);
                 return Do::PickUp(sky);
             }
         }
+        // A script has ended it, before the game went anywhere else.
+        if on_kept && self.taken && !now.stepped {
+            (self.picked, self.taken) = (self.picked + 1, false);
+        }
+        self.taken |= now.stepped;
         match self.kept {
             None => Do::Nothing,
             // (One laid over it comes and goes by itself.)
-            Some((sky, _)) if on_kept && !now.held => Do::Keep(sky),
+            Some((sky, _)) if on_kept && !now.held && !just_set && self.picked <= MOST_PICKED => Do::Keep(sky),
             Some(_) => {
                 self.kept = None;
                 Do::LetGo
@@ -220,7 +243,9 @@ mod tests {
             assert_eq!(s.look(laid(i * 30, i as f32 / 10.0), Phase::Maybe, |_| true), Do::Nothing);
         }
         let dropped = Seen { moved: Some((3, 7.5)), ..nobodys(330, HAZE) };
-        assert_eq!(s.look(dropped, Phase::Maybe, |_| true), Do::PickUp((HAZE, CLEAR, 1.0)));
+        // (It could be moved to a weather that is only about to come: the next look tells.)
+        assert_eq!(s.look(dropped, Phase::Maybe, |_| true), Do::Nothing);
+        assert_eq!(s.look(Seen { now_ms: 360, ..dropped }, Phase::Maybe, |_| true), Do::PickUp((HAZE, CLEAR, NOT_DONE)));
         // One that was only half there comes back as that much.
         let mut s = LeftSky::default();
         s.look(laid(0, 0.6), Phase::Maybe, |_| true);
@@ -230,11 +255,47 @@ mod tests {
         s.look(laid(0, 0.9), Phase::Maybe, |_| true);
         assert_eq!(s.look(held(30, HAZE), Phase::Maybe, |_| true), Do::Nothing);
         assert!(s.has_jumped());
-        assert_eq!(s.look(nobodys(500, HAZE), Phase::Maybe, |_| true), Do::PickUp((HAZE, CLEAR, 0.9)));
+        assert_eq!(s.look(nobodys(200, HAZE), Phase::Maybe, |_| true), Do::PickUp((HAZE, CLEAR, 0.9)));
         let mut s = LeftSky::default();
         s.look(laid(0, 0.9), Phase::Maybe, |_| true);
         s.look(held(30, HAZE), Phase::Maybe, |_| true);
-        assert_eq!(s.look(nobodys(1_500, HAZE), Phase::Maybe, |_| true), Do::Nothing);
+        assert_eq!(s.look(nobodys(500, HAZE), Phase::Maybe, |_| true), Do::Nothing);
+    }
+
+    #[test]
+    fn a_weather_set_without_a_hold_has_the_sky_also_before_it_shows() {
+        // The script runs before the look: the hold is gone and the schedule moved, and the rain comes a frame later.
+        let set = |ms, w| Seen { moved: Some((2, 5.0)), ..nobodys(ms, w) };
+        let mut held_one = in_a_mission();
+        let mut laid_over = LeftSky::default();
+        for i in 0..=10 {
+            laid_over.look(Seen { over: Some((CLEAR, 0.9)), ..held(i * 100, HAZE) }, Phase::Maybe, |_| true);
+        }
+        let mut kept = in_a_mission();
+        assert!(matches!(kept.look(nobodys(1_010, HAZE), Phase::Maybe, |_| true), Do::PickUp(_)));
+        assert!(matches!(kept.look(Seen { stepped: true, ..nobodys(1_020, CLEAR) }, Phase::Maybe, |_| true), Do::Keep(_)));
+        for (s, was, first) in [(&mut held_one, CLEAR, Do::Nothing), (&mut laid_over, HAZE, Do::Nothing), (&mut kept, CLEAR, Do::LetGo)] {
+            assert_eq!(s.look(set(1_030, was), Phase::Maybe, |_| true), first);
+            for i in 0..50 {
+                assert_eq!(s.look(set(1_060 + i * 30, RAIN), Phase::Maybe, |_| true), Do::Nothing);
+            }
+        }
+    }
+
+    #[test]
+    fn a_type_the_game_lays_over_as_the_sky_jumps_is_not_the_missions() {
+        // The haze that clear lay over isn't in the game's cycle: it lays any other type over it for 20 s.
+        let mut s = LeftSky::default();
+        s.look(Seen { over: Some((CLEAR, 0.9)), ..held(0, HAZE) }, Phase::Maybe, |_| true);
+        assert!(s.is_theirs());
+        for i in 0..100 {
+            let filler = Seen { over: Some((RAIN, i as f32 / 100.0)), ..nobodys(30 + i * 200, HAZE) };
+            assert_eq!(s.look(filler, Phase::Maybe, |_| true), Do::Nothing);
+            assert!(!s.is_theirs());
+        }
+        // The next one that the mission holds is.
+        s.look(held(30_000, RAIN), Phase::Maybe, |_| true);
+        assert!(s.is_theirs());
     }
 
     #[test]
@@ -258,7 +319,7 @@ mod tests {
                 let light = now.light || ms > 0;
                 assert_eq!(s.look(Seen { now_ms: now.now_ms + ms, light, ..now }, phase, |_| true), Do::Nothing, "{now:?}");
             }
-            assert_eq!(s.is_theirs(), now.held || now.over.is_some(), "{now:?}");
+            assert_eq!(s.is_theirs(), now.held, "{now:?}");
         }
         // Nor does one come back that the state can't be set to, or one that was never the mission's.
         assert_eq!(in_a_mission().look(nobodys(1_030, HAZE), Phase::Maybe, |w| w != CLEAR), Do::Nothing);
@@ -305,5 +366,12 @@ mod tests {
         }
         assert_eq!(again, MOST_PICKED - 1);
         assert!(!s.is_theirs());
+        // Also where the script does it just before the look, and the game is still on it.
+        let (mut s, mut again) = (pick(), 0);
+        for i in 0..20 {
+            again += matches!(s.look(nobodys(2_000 + i * 60, CLEAR), Phase::Maybe, |_| true), Do::Keep(_)) as u32;
+            s.look(kept(2_030 + i * 60), Phase::Maybe, |_| true);
+        }
+        assert_eq!((again, s.kept()), (MOST_PICKED - 1, None));
     }
 }

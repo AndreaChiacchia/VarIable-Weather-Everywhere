@@ -170,12 +170,13 @@ As a mission ends, the game can drop its sky from one frame to the next: a type 
 one that scripts reset. What comes then is the game's own schedule. So the mod watches the sky in a mission
 (`src/left_sky.rs`). If a quarter of it or more is another weather from one look to the next, and nothing holds,
 lays over, steps or sets a weather, it gives the game the state of the look before, and again every tick until
-its own change begins. It does so only in plain sight, with the mission flag off and after a weather of the
-mission's own, at most five times a mission, and lets go as soon as something else has the weather. A script that
-sets a weather without holding it is told by the schedule, which the game moves to that weather (0xAB46140). If
-the mission isn't over after all, its next scene has the sky of the last one until it sets another. Where the
-mission's sky is gone all the same (it went behind a dark screen, say), the change to the plan takes 6 to 8
-minutes of play, with `fades = even` 90 seconds.
+its own change begins. It does so only in plain sight, with the mission flag off, after a weather of the
+mission's own and within a quarter of a second. It lets go as soon as something else has the weather, or when
+something has taken that sky off five times. A script that sets a weather without holding it is told by the
+schedule, which the game moves to that weather (0xAB46140) a frame before the sky can show it: so where the
+schedule has just moved, the mod waits for the next look. If the mission isn't over after all, its next scene has
+the sky of the last one until it sets another. Where the mission's sky is gone all the same (it went behind a
+dark screen, say), the change to the plan takes 6 to 8 minutes of play, with `fades = even` 90 seconds.
 
 ## The phone
 
