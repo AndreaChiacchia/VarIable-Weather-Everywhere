@@ -12,6 +12,7 @@ use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Sunn
 use VarIableWeather::clock::Hours;
 use VarIableWeather::config;
 use VarIableWeather::heat::{ByHour, Heat};
+use VarIableWeather::moon::Moon;
 
 /// Real ms from one tick to the next, how long an in-game minute is, and how often the alerts look.
 const TICK_MS: u64 = 1_000;
@@ -33,13 +34,16 @@ fn main() {
     e.seasonal = Weather::seasonal().collect();
     let step_ms = 60_000 / speed;
     e.minute_ms = Some(step_ms);
-    let settings = config::Alerts { rain_ending: every, clearing: every, long_spells: every, heat_from: number(6, 32) as i32, ..Default::default() };
+    let settings = config::Alerts { temperature: every, rain_ending: every, clearing: every, long_spells: every, heat_from: number(6, 32) as i32, ..Default::default() };
     let mut alerts = Alerts::new(settings);
     let start = 1_000 * 1_440 + 8 * 60;
     let by_hour = [MINUTE_MS as u32; 24];
     let hours = Hours::new(start, 0, speed, by_hour);
     e.hours = hours;
+    // (As in the game, or near it.)
+    let moon = Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 };
     let mut counts: HashMap<Topic, u64> = HashMap::new();
+    let mut moments: HashMap<String, u64> = HashMap::new();
     let mut a_day: HashMap<i64, u64> = HashMap::new();
     let mut shown = 0;
     e.snap_next();
@@ -79,11 +83,14 @@ fn main() {
             spans,
             end: game_min + 2 * 1_440,
             alerts: None,
-            moon: None,
+            moon: Some(moon),
         };
         r.name_nights();
         let Some(a) = alerts.look(&r, now, true) else { continue };
         *counts.entry(a.topic).or_default() += 1;
+        if a.topic == Topic::Moment {
+            *moments.entry(a.title.clone()).or_default() += 1;
+        }
         *a_day.entry(game_min.div_euclid(1_440)).or_default() += 1;
         if shown < show {
             let l = r.language;
@@ -95,6 +102,9 @@ fn main() {
     println!("\n{variance:?}, {days} in-game days: {:.1} alerts a day, one each {:.0} minutes of play", shown as f64 / days as f64, days as f64 * 120.0 / shown.max(1) as f64);
     for topic in Topic::ALL {
         println!("  {topic:?}: {:.2} a day", *counts.get(&topic).unwrap_or(&0) as f64 / days as f64);
+    }
+    for (title, times) in moments {
+        println!("    {title}: {:.2} a day", times as f64 / days as f64);
     }
     let mut most: Vec<u64> = a_day.into_values().collect();
     most.sort_unstable();

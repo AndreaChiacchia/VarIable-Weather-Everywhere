@@ -5,8 +5,9 @@
 ### Features
 
 - Alerts of the weather to come, as notifications of the phone at the bottom right: hurricanes, thunderstorms,
-  heavy rain, rain, light rain, extreme heat, fog, and the day's weather in the morning. Rain that stops,
-  clearing skies and long spells can be turned on. In English and Italian, with a switch for each (`[alerts]`
+  heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning, the best moments and a
+  full moon. Sudden changes of temperature, rain that stops, clearing skies and long spells can be turned on.
+  In English and Italian, with a switch for each (`[alerts]`
   in the settings file). The notifications need PengVIn-fixes 0.3.3-f2; without it they are cards on the
   right (#18).
 - Weather+ has a red dot after an alert until you open it, and a page with the alerts of today and

@@ -18,6 +18,11 @@ pub struct Alerts {
     pub fog: bool,
     /// The day in a line.
     pub morning: bool,
+    /// The best moments of the day: a sunset, stars, the beach.
+    pub moments: bool,
+    pub full_moon: bool,
+    /// Sudden changes of temperature.
+    pub temperature: bool,
     pub rain_ending: bool,
     pub clearing: bool,
     pub long_spells: bool,
@@ -38,6 +43,9 @@ impl Default for Alerts {
             heat_from: 32,
             fog: true,
             morning: true,
+            moments: true,
+            full_moon: true,
+            temperature: false,
             rain_ending: false,
             clearing: false,
             long_spells: false,
@@ -275,7 +283,12 @@ alert_heat_from = 32
 alert_fog = 1
 ; The day's weather in a line, when you wake up or in the morning:
 alert_morning = 1
-; Rain that stops, the sun after half a day without, and long spells:
+; The best moments, as on their page of Weather+: a clear sunset, stars, beach weather. At most two a day:
+alert_moments = 1
+; A full moon in a clear sky:
+alert_full_moon = 1
+; Sudden changes of temperature, rain that stops, the sun after half a day without, and long spells:
+alert_temperature = 0
 alert_rain_ending = 0
 alert_clearing = 0
 alert_long_spells = 0
@@ -430,6 +443,9 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "alert_heat_from" => v.parse::<i32>().ok().filter(|t| (15..=50).contains(t)).map(|t| c.alerts.heat_from = t).is_some(),
             "alert_fog" => flag(v).map(|b| c.alerts.fog = b).is_some(),
             "alert_morning" => flag(v).map(|b| c.alerts.morning = b).is_some(),
+            "alert_moments" => flag(v).map(|b| c.alerts.moments = b).is_some(),
+            "alert_full_moon" => flag(v).map(|b| c.alerts.full_moon = b).is_some(),
+            "alert_temperature" => flag(v).map(|b| c.alerts.temperature = b).is_some(),
             "alert_rain_ending" => flag(v).map(|b| c.alerts.rain_ending = b).is_some(),
             "alert_clearing" => flag(v).map(|b| c.alerts.clearing = b).is_some(),
             "alert_long_spells" => flag(v).map(|b| c.alerts.long_spells = b).is_some(),
@@ -570,8 +586,8 @@ mod tests {
 
     #[test]
     fn each_alert_has_its_switch() {
-        let off = "alert_hurricanes = 0\nalert_storms = 0\nalert_heavy_rain = 0\nalert_rain = 0\nalert_light_rain = 0\nalert_heat = 0\nalert_fog = 0\nalert_morning = 0\n";
-        let on = "alert_rain_ending = 1\nalert_clearing = 1\nalert_long_spells = 1\nalert_look = Card\nalert_heat_from = 29\n";
+        let off = "alert_hurricanes = 0\nalert_storms = 0\nalert_heavy_rain = 0\nalert_rain = 0\nalert_light_rain = 0\nalert_heat = 0\nalert_fog = 0\nalert_morning = 0\nalert_moments = 0\nalert_full_moon = 0\n";
+        let on = "alert_temperature = 1\nalert_rain_ending = 1\nalert_clearing = 1\nalert_long_spells = 1\nalert_look = Card\nalert_heat_from = 29\n";
         let mut p = Vec::new();
         let c = parse(&format!("[alerts]\nalerts = 0\n{off}{on}"), &mut p).alerts;
         let want = Alerts {
@@ -585,6 +601,9 @@ mod tests {
             heat_from: 29,
             fog: false,
             morning: false,
+            moments: false,
+            full_moon: false,
+            temperature: true,
             rain_ending: true,
             clearing: true,
             long_spells: true,

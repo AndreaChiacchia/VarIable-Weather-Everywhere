@@ -24,6 +24,10 @@ pub enum What {
     Dawn,
 }
 
+impl What {
+    pub const ALL: [What; 7] = [What::Beach, What::Drive, What::Sunset, What::Stars, What::Lightning, What::Neon, What::Dawn];
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Moment {
     pub what: What,

@@ -235,7 +235,8 @@ weather running.
 
 Every ten seconds the mod looks at the plan as Weather+ has it, and works out if something in it is to be
 told (`src/app/alerts.rs`). It keeps from when to when it has told of weather that is at least so rough, so
-that a weather moved by a few minutes, or one that goes on from another, isn't told again. In a mission, by
+that a weather moved by a few minutes, or one that goes on from another, isn't told again. The best moments
+and their words are the page's own (`src/app/moments.rs`), so both say the same. In a mission, by
 the game's flag for it, and while the phone is out, it only takes note of what the weather is.
 
 How one is shown is in `src/app/notice.rs`. There are three ways, each where the one before can't be had:

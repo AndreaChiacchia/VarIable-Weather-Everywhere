@@ -191,6 +191,8 @@ impl Language {
 
     /// "From 17:00 to 19:30".
     pub fn from_until(self, from: &Time, to: &Time) -> String {
+        // ("From 10:30 to 11:30 AM": shorter, and it says as much.)
+        let from = &Time { half: from.half.filter(|_| from.half != to.half), ..from.clone() };
         match self {
             English => format!("From {}", self.from_to(from, to)),
             Italian => capital(&self.from_to(from, to)),

@@ -173,6 +173,7 @@ pub enum Icon {
     Sunset,
     Stars,
     Dawn,
+    FullMoon,
 }
 
 /// The small signs beside a heading, with their width and height.
@@ -560,7 +561,7 @@ impl<'a> Canvas<'a> {
         b.close();
         let Some(light) = b.finish() else { return };
         self.map.fill_path(&light, &solid((hex(0xF1F2F0), 1.0)), FillRule::Winding, at, None);
-        if size > 60.0
+        if size > 46.0
             && let Some(mut only) = Mask::new(self.map.width(), self.map.height())
         {
             only.fill_path(&light, FillRule::Winding, true, at);
@@ -581,6 +582,7 @@ impl<'a> Canvas<'a> {
         match icon {
             Icon::Sun => self.sun(32.0, 32.0, 13.0, at),
             Icon::Moon => self.moon(on(4.47, 7.65, 1.059)),
+            Icon::FullMoon => self.moon_face(x + size * 0.1, y + size * 0.1, size * 0.8, 1.0, true),
             Icon::SunCloud => {
                 self.sun(23.0, 22.0, 10.0, at);
                 self.cloud(true, on(6.0, 4.0, 1.0));

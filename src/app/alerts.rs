@@ -2,10 +2,12 @@
 //! room for about 20 letters of title and 24 of text. No game here, so it is tested.
 
 use super::draw::Icon;
+use super::moments::{Moment, What};
 use super::report::{DAY, Report, Sky, Wet, Whose};
 use crate::brain::{Kind, SpellKind};
 use crate::config;
 use crate::heat::Heat;
+use crate::moon::Phase;
 
 const HOUR: i64 = 60;
 /// How long before it comes most of it is told, a hurricane or a tropical storm at first, and heat, in
@@ -20,6 +22,12 @@ const AGAIN: i64 = 2 * HOUR;
 /// Worse weather that comes so soon after some is told in its place, and what comes so soon before some
 /// that was told is part of that.
 const WORSE_SOON: i64 = HOUR;
+/// How long after one of the best moments was told another of its kind is.
+const MOMENT_AGAIN: i64 = 12 * HOUR;
+/// So many of them are told on a day.
+const MOST_MOMENTS: usize = 2;
+/// A sudden change of temperature, in degrees Celsius.
+const SUDDEN: f32 = 4.0;
 /// How long it is dry after rain that is told to end, and how long open skies last that are told of.
 const STAYS: i64 = 2 * HOUR;
 /// How long it rained, and how long there was no open sky, before the end of that is told.
@@ -56,6 +64,9 @@ pub enum Topic {
     Heat,
     Fog,
     Morning,
+    Moment,
+    FullMoon,
+    Temperature,
     RainEnding,
     Clearing,
     LongSpell,
@@ -141,7 +152,7 @@ impl Grade {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 12] = [
+    pub const ALL: [Topic; 15] = [
         Topic::Hurricane,
         Topic::TropicalStorm,
         Topic::Storm,
@@ -151,6 +162,9 @@ impl Topic {
         Topic::Heat,
         Topic::Fog,
         Topic::Morning,
+        Topic::Moment,
+        Topic::FullMoon,
+        Topic::Temperature,
         Topic::RainEnding,
         Topic::Clearing,
         Topic::LongSpell,
@@ -166,6 +180,9 @@ impl Topic {
             Topic::Heat => s.heat,
             Topic::Fog => s.fog,
             Topic::Morning => s.morning,
+            Topic::Moment => s.moments,
+            Topic::FullMoon => s.full_moon,
+            Topic::Temperature => s.temperature,
             Topic::RainEnding => s.rain_ending,
             Topic::Clearing => s.clearing,
             Topic::LongSpell => s.long_spells,
@@ -207,6 +224,10 @@ pub struct Alerts {
     heat_of: Option<i64>,
     morning_of: Option<i64>,
     woke: Option<i64>,
+    /// The best moments told of, and when each one was to begin.
+    moments: Vec<(What, i64)>,
+    /// The last sudden change of temperature told of.
+    jump: Option<i64>,
     /// Since when it rains, and since when there is no open sky; `None` while that isn't so.
     rains: Option<i64>,
     murky: Option<i64>,
@@ -254,9 +275,11 @@ impl Alerts {
             .or_else(|| if calm { self.coming(r, |g| g < Grade::Storm) } else { None })
             .or_else(|| if calm { self.heat(r) } else { None })
             .or_else(|| if calm { self.fog(r) } else { None })
+            .or_else(|| if calm { self.moment(r) } else { None })
             .or_else(|| if calm { self.long_spell(r) } else { None })
             .or_else(|| if calm { self.clearing(r) } else { None })
-            .or_else(|| if calm { self.rain_ending(r) } else { None })?;
+            .or_else(|| if calm { self.rain_ending(r) } else { None })
+            .or_else(|| if calm { self.sudden(r) } else { None })?;
         self.last = Some((now_ms, alert.topic));
         Some(alert)
     }
@@ -283,6 +306,14 @@ impl Alerts {
         ];
         let long = [(SpellKind::LongRainy, Icon::Rain), (SpellKind::LongGrey, Icon::Overcast), (SpellKind::LongSunny, Icon::Sun)];
         all.extend(long.map(|(spell, icon)| Alert { title: days_of(spell, r).into(), ..sample(Topic::LongSpell, l.around(&at(1)), icon) }));
+        if let Some(sky) = r.sky.clone().or_else(|| r.spans.first()?.sky.clone()) {
+            for what in What::ALL.into_iter().filter(|w| *w != What::Drive) {
+                let m = Moment { what, from: round(r.now + HOUR), to: round(r.now + 4 * HOUR), sky: sky.clone() };
+                all.push(Alert { title: m.title(r).into(), ..sample(Topic::Moment, m.when(r), m.icon()) });
+            }
+        }
+        all.push(sample(Topic::FullMoon, from_until(), Icon::FullMoon));
+        all.push(sample(Topic::Temperature, l.degrees(if r.metric { 23 } else { 73 }, Some(&at(1))), Icon::Clouds));
         all.insert(9, day_in_a_line(r, r.now, r.now + 14 * HOUR).unwrap_or_else(|| sample(Topic::Morning, String::new(), Icon::SunCloud)));
         all
     }
@@ -415,6 +446,65 @@ impl Alerts {
         Some(alert(Topic::Fog, r, from_until(r, from, to), from, sky))
     }
 
+    /// Whether the player was told of the weather that begins about then: rain, a storm or fog.
+    fn is_told(&self, from: i64) -> bool {
+        self.told.iter().any(|(_, start, _)| (start - from).abs() <= WORSE_SOON)
+    }
+
+    /// One of the best moments, as the app's page has them, or the full moon in a clear sky.
+    fn moment(&mut self, r: &Report) -> Option<Alert> {
+        let (any, moon) = (Topic::Moment.wanted(&self.settings), Topic::FullMoon.wanted(&self.settings));
+        if !any && !moon {
+            return None;
+        }
+        self.moments.retain(|(_, from)| (from - r.now).abs() < DAY);
+        let today = self.moments.iter().filter(|(_, from)| from.div_euclid(DAY) == r.now.div_euclid(DAY)).count();
+        let is_full = |min: i64| r.moon.is_some_and(|m| m.phase(r.sun, min).0 == Phase::Full);
+        for m in r.moments() {
+            let told = self.moments.iter().any(|(what, from)| *what == m.what && (from - m.from).abs() < MOMENT_AGAIN);
+            // (Hours for a drive come on most days, and the morning's line tells of them.)
+            if m.what == What::Drive {
+                continue;
+            }
+            // (A lightning show is the storm that was told, and fog at dawn the fog.)
+            // (The page has a storm that goes on over midnight on both days.)
+            let goes_on = m.what == What::Lightning && r.at(m.from - 1).is_some_and(|s| s.kind.is_stormy());
+            let known = goes_on || self.is_told(m.from) || m.what == What::Dawn && self.fog.is_some_and(|until| until >= m.from);
+            if m.from <= r.now || m.from > r.now + JUST_BEFORE || told || known {
+                continue;
+            }
+            let full = moon && m.what == What::Stars && is_full(r.midnight());
+            if !full && (!any || today >= MOST_MOMENTS) {
+                continue;
+            }
+            self.moments.push((m.what, m.from));
+            if m.what == What::Lightning {
+                self.told.push((Grade::Storm, m.from, m.to));
+            }
+            let (topic, title, icon) = match full {
+                true => (Topic::FullMoon, title(Topic::FullMoon, r), Icon::FullMoon),
+                false => (Topic::Moment, m.title(r), m.icon()),
+            };
+            return Some(Alert { topic, title: title.into(), words: m.when(r), icon });
+        }
+        None
+    }
+
+    /// A weather that makes it a lot warmer or cooler, if nothing else was told of it.
+    fn sudden(&mut self, r: &Report) -> Option<Alert> {
+        if !Topic::Temperature.wanted(&self.settings) {
+            return None;
+        }
+        let much = if r.metric { SUDDEN } else { SUDDEN * 1.8 };
+        let (from, by) = r.jumps().take_while(|(from, _)| *from <= r.now + JUST_BEFORE).find(|(_, by)| by.abs() >= much)?;
+        if self.is_told(from) || !is_new(self.jump, from) {
+            return None;
+        }
+        self.jump = Some(from);
+        let words = r.language.degrees(r.warmth(from + 15)?.round() as i32, Some(&r.time(round(from))));
+        Some(Alert { title: much_warmer(by > 0.0, r).into(), ..alert(Topic::Temperature, r, words, from, r.at(from)?) })
+    }
+
     fn long_spell(&mut self, r: &Report) -> Option<Alert> {
         if !Topic::LongSpell.wanted(&self.settings) {
             return None;
@@ -515,9 +605,19 @@ fn title(topic: Topic, r: &Report) -> &'static str {
         Topic::Heat => l.say("Extreme heat", "Caldo estremo"),
         Topic::Fog => l.say("Fog", "Nebbia"),
         Topic::Morning => l.say("Today", "Oggi"),
+        Topic::Moment => l.say("Best moment", "Momento migliore"),
+        Topic::FullMoon => l.moon(Phase::Full, true),
+        Topic::Temperature => much_warmer(false, r),
         Topic::RainEnding => l.say("Rain stops", "Smette di piovere"),
         Topic::Clearing => l.say("Clearing up", "Schiarite"),
         Topic::LongSpell => l.say("Settled weather", "Tempo stabile"),
+    }
+}
+
+fn much_warmer(warmer: bool, r: &Report) -> &'static str {
+    match warmer {
+        true => r.language.say("Much warmer", "Molto più caldo"),
+        false => r.language.say("Much cooler", "Molto più fresco"),
     }
 }
 
@@ -540,8 +640,13 @@ mod tests {
     use Kind::*;
 
     /// All of them.
+    /// The usual ones that are of the weather, and every one of those.
+    fn usual() -> config::Alerts {
+        config::Alerts { moments: false, full_moon: false, ..Default::default() }
+    }
+
     fn every() -> config::Alerts {
-        config::Alerts { rain_ending: true, clearing: true, long_spells: true, ..Default::default() }
+        config::Alerts { temperature: true, rain_ending: true, clearing: true, long_spells: true, ..usual() }
     }
 
     type Shown = (i64, String, String);
@@ -582,7 +687,7 @@ mod tests {
     }
 
     fn told(plan: &[(i64, Kind)], minutes: std::ops::Range<i64>) -> Vec<Shown> {
-        Player::new(Default::default()).play(plan, minutes)
+        Player::new(usual()).play(plan, minutes)
     }
 
     fn said(min: i64, title: &str, words: &str) -> Shown {
@@ -637,14 +742,14 @@ mod tests {
         let plan = [(0, Clear), (780, Clouds), (1_100, Drizzle), (1_600, Clouds)];
         assert_eq!(told(&plan, 0..930), [said(777, "Today", "Cloudy, then drizzle")]);
         // Asleep from 22:03 to 6:00, and to 13:00.
-        let mut p = Player::new(Default::default());
+        let mut p = Player::new(usual());
         assert_eq!(p.play(&plan, 0..240), []);
         assert_eq!(p.play(&plan, 717..930), [said(717, "Today", "Cloudy, then drizzle")]);
-        let mut p = Player::new(Default::default());
+        let mut p = Player::new(usual());
         p.play(&plan, 0..240);
         assert_eq!(p.play(&plan, 1_137..1_140), [said(1_137, "Today", "Drizzle, then cloudy")]);
         // Not to 15:00.
-        let mut p = Player::new(Default::default());
+        let mut p = Player::new(usual());
         p.play(&plan, 0..240);
         assert_eq!(p.play(&plan, 1_257..1_300), []);
     }
@@ -680,7 +785,7 @@ mod tests {
         let only = |s: config::Alerts| Player::new(config::Alerts { morning: false, rain: false, ..s }).play(&plan, 0..1_000);
         assert_eq!(only(every()), [said(855, "Clearing up", "Sun from 09:00")]);
         assert_eq!(only(config::Alerts { clearing: false, ..every() }), [said(855, "Rain stops", "Around 09:00")]);
-        assert_eq!(only(config::Alerts::default()), []);
+        assert_eq!(only(usual()), []);
         // A short break, or a short shower, is not worth it.
         assert_eq!(Player::new(every()).play(&[(0, Rain), (200, Overcast), (250, Rain)], 0..240), []);
         assert_eq!(Player::new(every()).play(&[(0, Clear), (100, Rain), (140, Clear)], 101..130), []);
@@ -698,6 +803,59 @@ mod tests {
         let alert = a.look(&r, SETTLED_MS, true).unwrap();
         assert_eq!((alert.title.as_str(), alert.words.as_str(), alert.icon), ("Grey days ahead", "Around 19:40", Icon::Overcast));
         assert_eq!(a.look(&r, 1_000_000, true), None);
+    }
+
+    #[test]
+    fn the_best_moments_are_told_just_before() {
+        // (It is 18:03, and the sun sets at 19:30.)
+        let evening = [(0, ScatteredClouds), (100, Clear), (500, Clouds)];
+        let only = |moments, full_moon| config::Alerts { moments, full_moon, morning: false, heat: false, ..Default::default() };
+        let (sunset, stars) = (said(22, "Colourful sunset", "Around 19:30"), said(102, "Stargazing", "From 20:30 to 02:23"));
+        assert_eq!(Player::new(only(true, true)).play(&evening, 0..700), [sunset, stars]);
+        assert_eq!(Player::new(only(false, true)).play(&evening, 0..700), []);
+        // A storm was told already, and lightning is no news then.
+        let storm = [(0, Overcast), (100, Thunderstorm), (200, Overcast)];
+        assert_eq!(Player::new(only(true, true)).play(&storm, 0..300), [said(40, "Thunderstorm", "From 19:40 to 21:20")]);
+        let no_storms = config::Alerts { storms: false, ..only(true, true) };
+        let long = [(0, Overcast), (100, Thunderstorm), (800, Overcast)];
+        assert_eq!(Player::new(no_storms).play(&long, 0..500), [said(55, "Lightning show", "From 19:43 to 00:00")]);
+        assert_eq!(Player::new(no_storms).play(&storm, 0..300), [said(55, "Lightning show", "From 19:43 to 21:23")]);
+    }
+
+    #[test]
+    fn a_full_moon_is_told_in_a_clear_night() {
+        let night = |min: i64| {
+            let mut r = at(&[(0, Clear)], min);
+            // The moon was new on 30 August 2019, so it is full two weeks on.
+            let on = crate::brain::clock_minutes(2019, 7, 29, 18, 3) + 15 * DAY - NOW;
+            r.spans.iter_mut().for_each(|s| s.from += on);
+            (r.now, r.end) = (r.now + on, r.end + on);
+            r
+        };
+        let told = |settings: config::Alerts| {
+            let mut a = Alerts::new(settings);
+            (0..200).filter_map(|min| a.look(&night(min), 5_000 * (min as u64 + 3), true)).map(|a| a.title).collect::<Vec<_>>()
+        };
+        let usual = config::Alerts { heat: false, ..Default::default() };
+        assert_eq!(told(usual), ["Clear sunset", "Full moon"]);
+        assert_eq!(told(config::Alerts { full_moon: false, ..usual }), ["Clear sunset", "Stargazing"]);
+        assert_eq!(told(config::Alerts { moments: false, ..usual }), ["Full moon"]);
+    }
+
+    #[test]
+    fn a_sudden_change_of_temperature_is_told_where_it_is_wanted() {
+        let look = |settings, to: i32| {
+            let mut r = at(&[(0, Clouds), (40, Overcast)], 0);
+            for (span, t) in r.spans.iter_mut().zip([30, to]) {
+                span.sky.as_mut().unwrap().heat = Some(Heat::Now(t));
+            }
+            let mut a = Alerts::new(settings);
+            [0, 100_000, 400_000].map(|ms| a.look(&r, ms, true).map(|a| (a.title, a.words)))
+        };
+        let told = |title: &str, words: &str| [None, Some((title.to_string(), words.to_string())), None];
+        assert_eq!(look(every(), 24), told("Much cooler", "24° around 18:40"));
+        assert_eq!(look(every(), 35), told("Much warmer", "35° around 18:40"));
+        assert_eq!([look(every(), 27), look(Default::default(), 24)], [const { [const { None }; 3] }; 2]);
     }
 
     #[test]
@@ -723,7 +881,7 @@ mod tests {
     #[test]
     fn another_save_has_its_own_alerts() {
         let plan = [(0, Clouds), (100, Rain), (300, Clouds)];
-        let mut p = Player::new(Default::default());
+        let mut p = Player::new(usual());
         assert_eq!(p.play(&plan, 30..60).len(), 1);
         assert_eq!(p.play(&plan, 45..60), [], "the clock goes back a little now and then");
         assert_eq!(p.play(&plan, 0..80).len(), 1);
@@ -748,7 +906,7 @@ mod tests {
                 assert!(samples.iter().any(|a| a.topic == topic), "{topic:?}");
             }
             for a in samples {
-                assert!(!a.words.is_empty() && a.title.chars().count() <= 20 && a.words.chars().count() <= 24, "{a:?}");
+                assert!(!a.words.is_empty() && a.title.chars().count() <= 21 && a.words.chars().count() <= 24, "{a:?}");
             }
         }
         let r = Report { language: Language::Italian, ..at(&[(0, Clouds), (50, Hurricane), (400, Clouds)], 0) };

@@ -449,6 +449,12 @@ impl Report {
         (0..=DAY / EVERY).map(|i| self.now + i * EVERY).filter_map(|min| Some((min, self.warmth(min)?))).collect()
     }
 
+    /// When a weather that comes within a day makes it warmer or cooler, and by how much.
+    pub fn jumps(&self) -> impl Iterator<Item = (i64, f32)> {
+        // Before it and after it, without what the hour of the day does.
+        self.until(self.now + DAY).filter(|(from, ..)| *from > self.now).filter_map(|(from, ..)| Some((from, self.warmth(from + 15)? - self.warmth(from - 15)?)))
+    }
+
     /// The midnight of the night that is, or the next one.
     pub fn midnight(&self) -> i64 {
         let night_goes_on = self.now.rem_euclid(DAY) < self.sun.0;

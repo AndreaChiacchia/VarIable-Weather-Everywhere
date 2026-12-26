@@ -34,13 +34,8 @@ fn words(r: &Report, all: &[(i64, f32)]) -> (String, String) {
     } else {
         l.say("The same for 24 hours", "Stabile per 24 ore").into()
     };
-    let changes = r.until(r.now + DAY).filter(|(from, ..)| *from > r.now).filter_map(|(from, ..)| {
-        // Before it and after it, without what the hour of the day does.
-        let by = r.warmth(from + 15)? - r.warmth(from - 15)?;
-        (by.abs() >= MUCH).then_some((from, by > 0.0))
-    });
-    let second = match changes.into_iter().next() {
-        Some((from, warmer)) => l.warmer_from(warmer, &r.time(from)),
+    let second = match r.jumps().find(|(_, by)| by.abs() >= MUCH) {
+        Some((from, by)) => l.warmer_from(by > 0.0, &r.time(from)),
         None => l.say("No sudden changes", "Nessuno sbalzo").into(),
     };
     (first, second)

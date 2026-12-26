@@ -38,8 +38,8 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
   a mix of, when it rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a
   hurricane. It has tabs for the temperature, the sun and moon, the best moments of the day (beach, sunset,
   stars) and the alerts. In English, and in Italian as Meteo+.
-* **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, and hours before a
-  hurricane. Each kind has a switch.
+* **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
+  hurricane, and just before a good sunset or a night for the stars. Each kind has a switch.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
 * **It carries on** where it was when you load a save or restart the game.
 * **Missions keep their own weather.** The mod steps aside for it, and comes back after the mission.

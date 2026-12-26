@@ -154,8 +154,8 @@ settings. `phone_app = 0` leaves the app out.
 ## Alerts
 
 With Weather+ on the phone, the mod tells you of the weather to come: a picture, the kind of weather and its
-hours, for seven seconds, with the phone's sound. They come two or three times on an in-game day, which is
-about once in 50 minutes of play.
+hours, for seven seconds, with the phone's sound. They come three or four times on an in-game day, which is
+about once in 35 minutes of play.
 
 | Setting | On | What it tells | When |
 |---|---|---|---|
@@ -165,12 +165,17 @@ about once in 50 minutes of play.
 | `alert_heat` | yes | A day that gets to `alert_heat_from` (32 °C, 90 °F) or more | Two in-game hours before, with the peak |
 | `alert_fog` | yes | Fog | An in-game hour before |
 | `alert_morning` | yes | The day in a line: its temperatures and weather | When you wake up, or from 7:00 |
+| `alert_moments` | yes | The best moments, as on their page: beach weather, a sunset, stars, lightning, neon on wet streets, mist at dawn | 45 in-game minutes before, two on a day at most |
+| `alert_full_moon` | yes | A full moon in a clear sky | 45 in-game minutes before |
+| `alert_temperature` | no | A weather that makes it 4 °C (7 °F) warmer or cooler at once | 45 in-game minutes before |
 | `alert_rain_ending` | no | The end of rain | 45 in-game minutes before |
 | `alert_clearing` | no | Open sky after at least five in-game hours without | 45 in-game minutes before |
 | `alert_long_spells` | no | A long spell | An in-game hour before |
 
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
-  same weather again within two in-game hours isn't told, nor is weather that you slept into.
+  same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning is only
+  told as one of the best moments when the storm wasn't, and a dry stretch for a drive is on the page alone: it
+  comes on most days.
 * **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
 * **They go by the plan**, so they come true unless a mission takes the sky or something sets the clock.
