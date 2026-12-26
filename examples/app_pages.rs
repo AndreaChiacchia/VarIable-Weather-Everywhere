@@ -16,25 +16,60 @@ mod linux {
     use VarIableWeather::app::alerts::{Alerts, Past, Told};
     use VarIableWeather::app::draw::{Font, HEIGHT, WIDTH, tile};
     use VarIableWeather::app::pages::{self, Art};
-    use VarIableWeather::app::report::{DAY, HOURS, Report, Sky, Span, Whose};
+    use VarIableWeather::app::outlook::Chances;
+    use VarIableWeather::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
     use VarIableWeather::app::words::Language;
     use VarIableWeather::app::{Card, Page, Ui};
     use VarIableWeather::brain::Kind::{self, *};
     use VarIableWeather::brain::{clock_minutes, joaat};
+    use VarIableWeather::config::Config;
     use VarIableWeather::heat::{ByHour, Heat};
     use VarIableWeather::moon::Moon;
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
 
+    /// The days after tomorrow in all of them, in minutes from its end: one by the hour, three that may change.
+    const LATER: [Part; 22] = [
+        (0, Clouds, None, 25),
+        (230, Overcast, Some((Drizzle, 30)), 24),
+        (410, Shower, None, 24),
+        (640, ScatteredClouds, None, 28),
+        (870, Sunny, Some((ScatteredClouds, 35)), 31),
+        (1_190, Clear, None, 27),
+        (1_600, HighPressure, None, 25),
+        (1_900, Sunny, None, 32),
+        (2_500, Clear, None, 27),
+        (2_900, Clouds, None, 24),
+        (3_200, DarkOvercast, None, 26),
+        (3_400, Thunderstorm, Some((HeavyRain, 40)), 24),
+        (3_720, ThunderLightning, None, 23),
+        (4_000, Rain, None, 24),
+        (4_400, MixedHeavy, None, 23),
+        (4_700, Overcast, None, 25),
+        (4_900, LightOvercast, None, 27),
+        (5_100, Shower, None, 25),
+        (5_200, LightOvercast, None, 27),
+        (5_500, Clouds, None, 24),
+        (5_650, Clear, None, 22),
+        (5_750, Clear, None, 22),
+    ];
+    const CHANCES: [Chances; 3] = [
+        Chances { rain: 0.08, storm: 0.03, hurricane: 0.0, same: 0.89 },
+        Chances { rain: 0.83, storm: 0.7, hurricane: 0.0, same: 0.66 },
+        Chances { rain: 0.61, storm: 0.22, hurricane: 0.01, same: 0.45 },
+    ];
+
     /// A report from `now` on (minutes of the day), with these weathers from so many minutes on.
     fn report(now: i64, parts: &[Part]) -> Report {
         // 27 August 2019, a Tuesday.
         let now = clock_minutes(2019, 7, 27, 0, 0) + now;
+        let over = (now.div_euclid(DAY) + 2) * DAY;
+        let parts = parts.iter().filter(|p| now + p.0 < over).copied();
         let spans: Vec<Span> = parts
-            .iter()
-            .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }), spell: None })
+            .chain(LATER.map(|(min, kind, mix, t)| (over - now + min, kind, mix, t)))
+            .map(|(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }), spell: None })
             .collect();
-        Report {
+        let mut report = Report {
             language: Language::kept(),
             place: Some("Vice-Dale County".into()),
             now,
@@ -45,11 +80,14 @@ mod linux {
             whose: Whose::Mod,
             sky: spans[0].sky.clone(),
             spans,
-            end: now + (HOURS * 60.0) as i64,
+            end: over + (DAYS - 1) * DAY,
+            later: Vec::new(),
             alerts: None,
             // As the real one was then.
             moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
-        }
+        };
+        report.draw_the_line(over + DAY, Some(&CHANCES));
+        report
     }
 
     /// The same with the temperatures of summer, which go with the hours.
@@ -132,12 +170,15 @@ mod linux {
             r.now += days * DAY;
             r.end += days * DAY;
             r.spans.iter_mut().for_each(|s| s.from += days * DAY);
+            r.later.iter_mut().for_each(|d| d.from += days * DAY);
             r
         };
         let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)];
         let no_moon = Report { moon: None, ..storm.clone() };
         let at = |page, card| Ui { page, card, ..Ui::default() };
-        let pages: [(&str, Option<&Report>, Ui); 46] = [
+        let mut off = Config::default();
+        off.alerts.on = false;
+        let pages: [(&str, Option<&Report>, Ui); 59] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -145,8 +186,11 @@ mod linux {
             ("rain-end", Some(&storm), Ui { scroll: 9_999.0, ..at(Page::Rain, Card::Rain) }),
             ("hours", Some(&storm), at(Page::Hours, Card::Hours)),
             ("hours-end", Some(&storm), Ui { scroll: 9_999.0, ..at(Page::Hours, Card::Hours) }),
-            ("tomorrow", Some(&storm), at(Page::Tomorrow, Card::Days)),
-            ("tomorrow-end", Some(&storm), Ui { scroll: 9_999.0, ..at(Page::Tomorrow, Card::Days) }),
+            ("days", Some(&storm), at(Page::Days, Card::Days)),
+            ("days-hours", Some(&storm), Ui { scroll: 780.0, ..at(Page::Days, Card::Days) }),
+            ("days-end", Some(&storm), Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) }),
+            ("half-day-clock-days", Some(&half), Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) }),
+            ("half-day-clock-end", Some(&half), at(Page::Now, Card::Days)),
             ("warning", Some(&hurricane), at(Page::Now, Card::Warning)),
             ("warning-rain", Some(&hurricane), at(Page::Now, Card::Rain)),
             ("sunny", Some(&sunny), at(Page::Now, Card::Rain)),
@@ -183,6 +227,16 @@ mod linux {
             ("moments-grey", Some(&warm[3]), at(Page::Moments, Card::Rain)),
             ("moments-night", Some(&half), at(Page::Moments, Card::Rain)),
             ("moments-none", Some(&mission), at(Page::Moments, Card::Rain)),
+            ("settings", Some(&storm), at(Page::Settings, Card::Rain)),
+            ("settings-ask", Some(&storm), Ui { row: 2, asks: true, ..at(Page::Settings, Card::Rain) }),
+            ("settings-new", Some(&sunny), Ui { row: 2, redrawn: true, ..at(Page::Settings, Card::Rain) }),
+            ("settings-weather", Some(&storm), Ui { row: 5, ..at(Page::WeatherSettings, Card::Rain) }),
+            ("settings-weather-end", Some(&sunny), Ui { row: 9, ..at(Page::WeatherSettings, Card::Rain) }),
+            ("settings-weather-first", Some(&night), at(Page::WeatherSettings, Card::Rain)),
+            ("settings-alerts", Some(&storm), Ui { row: 2, ..at(Page::AlertSettings, Card::Rain) }),
+            ("settings-alerts-middle", Some(&half), Ui { row: 9, ..at(Page::AlertSettings, Card::Rain) }),
+            ("settings-alerts-off", Some(&sunny), Ui { settings: off, ..at(Page::AlertSettings, Card::Rain) }),
+            ("settings-unsaved", Some(&night), Ui { row: 16, unsaved: true, ..at(Page::AlertSettings, Card::Rain) }),
             ("not-running", None, Ui::default()),
         ];
         let mut art = Art::new().expect("the font");

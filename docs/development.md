@@ -30,11 +30,12 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
 | `src/names.rs` | The two names the game has for most weathers. |
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
-| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its texts (`words.rs`), its pages (`pages.rs`, `pages/`), what it picks as the best moments (`moments.rs`), how the pages are drawn (`draw.rs`), its sounds (`sound.rs`), and its place on the phone (`host.rs`). The alerts: which there are (`alerts.rs`) and how they are shown (`notice.rs`). |
+| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its texts (`words.rs`), its pages (`pages.rs`, `pages/`), what it picks as the best moments (`moments.rs`), how likely rain is on the days that aren't sure (`outlook.rs`), how the pages are drawn (`draw.rs`), its sounds (`sound.rs`), and its place on the phone (`host.rs`). The alerts: which there are (`alerts.rs`) and how they are shown (`notice.rs`). |
 | `src/moon.rs` | The moon in the game's sky, for any night, and a check of it against what the game has. |
 | `src/heat.rs` | How warm a weather will be at an hour, from the game's own curves. |
 | `src/left_sky.rs` | The sky a mission leaves: seen to jump, put back and kept. |
 | `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
+| `src/settings.rs` | The settings that Weather+ changes, and how they go back into the file. |
 | `src/rain.rs` | The rain fix. |
 | `src/clouds.rs` | How the game itself spreads new clouds, read for the log. |
 | `src/game.rs`, `src/hook.rs` | The game's commands and tables. |

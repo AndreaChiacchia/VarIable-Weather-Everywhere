@@ -2,6 +2,7 @@
 //! Every call from it comes on the game's script thread and returns at once.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread::JoinHandle;
@@ -14,7 +15,8 @@ use super::sound::Sound;
 use super::words::Language;
 use super::{App, NAME, Page};
 use crate::pengvin::{self, HostApi, Utf8};
-use crate::{config, dlog, log, os, runtime};
+use crate::config::Config;
+use crate::{config, dlog, log, os, runtime, settings};
 
 /// The app's own name for its place on the phone, the same from run to run.
 const KEY: &str = "weather";
@@ -115,7 +117,9 @@ static ID: AtomicU32 = AtomicU32::new(0);
 static INSTEAD: AtomicBool = AtomicBool::new(false);
 /// Whether its tile has the mark of something new: an alert came since it was last opened.
 static MARKED: AtomicBool = AtomicBool::new(false);
-/// The alerts of the weather to come, once the mod has loaded; `None` with them off.
+/// The settings file, and what it has.
+static FILE: Mutex<Option<(PathBuf, Config)>> = Mutex::new(None);
+/// The alerts of the weather to come, once the mod has loaded.
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
 /// The player asked for a look at the next kind of alert, with a development key.
 static SAMPLE: AtomicBool = AtomicBool::new(false);
@@ -131,8 +135,9 @@ const BY_BACK: u32 = 0;
 /// The thread that draws it, from the first time it is opened.
 static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-/// Puts the app on the phone, with the alerts. Only while the mod loads. Whether it is there.
-pub fn add(h: &HostApi, alerts: config::Alerts) -> bool {
+/// Puts the app on the phone, with the alerts and the settings, which are in `file`. Only while the mod
+/// loads. Whether it is there.
+pub fn add(h: &HostApi, cfg: &Config, file: PathBuf) -> bool {
     let Some(api) = pengvin::table::<PhoneApi>(h, PHONE) else { return false };
     // (The game isn't up yet to tell its language.)
     INSTEAD.store(true, Ordering::Relaxed);
@@ -147,8 +152,10 @@ pub fn add(h: &HostApi, alerts: config::Alerts) -> bool {
         (_, true) => log!("{NAME} is on the phone instead of the game's Weather app, as long as the mod runs"),
         (_, false) => log!("{NAME} is on the phone beside the game's Weather app: this PengVIn can't put it in that one's place"),
     }
-    if id != 0 && alerts.on {
-        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(alerts));
+    if id != 0 {
+        APP.have(cfg);
+        *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some((file, *cfg));
+        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(cfg.alerts));
     }
     id != 0
 }
@@ -315,19 +322,61 @@ fn start_painter() {
     }
 }
 
+/// Writes the settings that differ into their file. Whether it has them now.
+fn save(cfg: &Config) -> bool {
+    let mut file = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((path, has)) = file.as_mut() else { return false };
+    let changes = settings::differences(has, cfg);
+    if changes.is_empty() {
+        return true;
+    }
+    let list: Vec<String> = changes.iter().map(|(key, value)| format!("{key} = {value}")).collect();
+    let saved = settings::save(path, &changes);
+    match &saved {
+        Ok(()) => {
+            *has = *cfg;
+            log!("settings changed on the phone: {}", list.join(", "));
+        }
+        Err(e) => log!("settings changed on the phone, but {} can't be written ({e}), so they last until the game closes: {}", path.display(), list.join(", ")),
+    }
+    saved.is_ok()
+}
+
+/// The settings the player has changed count from now on.
+fn grant(now: u64) {
+    let Some((cfg, redraw)) = APP.wishes(now) else { return };
+    // (`None`: a tick has the mod, so on the next one.)
+    if runtime::change(&cfg, redraw).is_none() {
+        return;
+    }
+    pengvin::go_along(cfg.sleep);
+    if let Some(watch) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        watch.alerts.set(cfg.alerts);
+        watch.notices.look(cfg.alerts.cards);
+        if redraw {
+            // (Those on the page are of weather that doesn't come any more.)
+            watch.alerts.forget();
+            watch.past = Past::default();
+            mark(false);
+        }
+    }
+    APP.granted(save(&cfg));
+}
+
 /// On the game's script thread, after a tick: what the app tells, if it is open.
 pub fn feed() {
     if ID.load(Ordering::Relaxed) == 0 {
         return;
     }
     let now = os::ticks_ms();
+    guarded("the settings", || grant(now));
     guarded("the weather it tells", || {
         if APP.wants_report(now)
             && let Some(mut report) = runtime::report()
         {
             if let (Some(report), Some(watch)) = (&mut report, WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut()) {
                 watch.past.unseen &= !APP.is_on(Page::Alerts);
-                report.alerts = Some(watch.past.at(report.now));
+                report.alerts = watch.alerts.on().then(|| watch.past.at(report.now));
             }
             APP.tell(report, now);
         }
@@ -385,6 +434,9 @@ impl Watch {
     fn turn(&mut self, now: u64) {
         if self.notices.turn(now) {
             came_up();
+        }
+        if !self.alerts.on() {
+            return;
         }
         let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy();
         if !sample && self.looked.is_some_and(|t| now.wrapping_sub(t) < ALERTS_LOOK_MS) {
@@ -454,6 +506,10 @@ pub fn show_a_sample() {
 
 /// The game is closing: no thread of the app's outlives this.
 pub fn end() {
+    APP.closed();
+    if let Some((cfg, _)) = APP.wishes(0) {
+        save(&cfg);
+    }
     APP.end();
     let painter = PAINTER.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(t) = painter {

@@ -54,7 +54,7 @@ impl Default for Alerts {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Config {
     /// The whole mod.
     pub enabled: bool,
@@ -145,7 +145,8 @@ impl Default for Config {
 
 pub const DEFAULT_INI: &str = "\
 ; VarIable Weather Everywhere
-; Lines starting with ; are notes. Change a value, save, and restart the game.
+; Lines starting with ; are notes. Change a value, save, and restart the game. Many of them can be changed
+; on the phone too, in the settings of Weather+: the mod then changes the value here and nothing else.
 ;
 ; The weather comes in spells, timed in minutes of play:
 ;   fair spells       settled: long sunny or clear stretches, now and then some clouds or haze
@@ -166,10 +167,10 @@ pub const DEFAULT_INI: &str = "\
 ; passing shower, never straight out of a storm.
 ; The weather carries on where it was after a save loads, a mission or a restart of the game
 ; (VarIableWeather.state remembers it; delete that file to start afresh).
-; It is planned about a day of the game's ahead, and the plan is kept, also when you change the
-; settings below or install a new version: those count for the weathers planned after it. Only what you
-; turn off is gone at once: the plan is drawn anew from the first weather that can't come any more. To
-; have all of it drawn anew, delete VarIableWeather.state while the game is closed.
+; Today, tomorrow and the day after are planned for sure, and three more days as a draft that may still
+; change at midnight. What is sure is kept, also when you change the settings below or install a new
+; version: those count for the days after it, also what you turn off. To have all of it drawn anew at once,
+; choose New forecast in the settings of Weather+, or delete VarIableWeather.state while the game is closed.
 
 [weather]
 ; 1 = on, 0 = the whole mod off.
@@ -241,7 +242,7 @@ rain_fix = 0
 phone_forecast = 1
 
 ; 1 = the phone has the mod's own app too, Weather+ (Meteo+ in Italian): the weather now and what
-; it is a mix of, the hours and the day to come, when it rains and how much, tomorrow, and a warning
+; it is a mix of, the hours to come, when it rains and how much, the next five days, and a warning
 ; before a hurricane. Under PengVIn 0.3.2 or newer only. 0 = no such app.
 phone_app = 1
 
@@ -395,6 +396,82 @@ fn weather_or_mix(v: &str) -> Option<(Weather, Option<Partner>)> {
 /// How long spells were, least and most, in the settings file up to 1.0.0.
 const OLD_SPELL_MINUTES: (u64, u64) = (10, 90);
 
+/// Sets one of them to what the file has for it. `Some(false)`: it doesn't take that, and stays as it is;
+/// `None`: there is no such setting.
+pub fn set(c: &mut Config, key: &str, v: &str) -> Option<bool> {
+    let ok = match key {
+        "enabled" => flag(v).map(|b| c.enabled = b).is_some(),
+        "fair_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.fair_share = p).is_some(),
+        "light_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.light_share = p).is_some(),
+        "sunny_breaks" => SunnyBreaks::parse(v).map(|x| c.sunny_breaks = x).is_some(),
+        "spell_minutes_min" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_min = m).is_some(),
+        "spell_minutes_max" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_max = m).is_some(),
+        // Before 0.2: in-game hours, about two real minutes each on the mod's clock now.
+        "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
+        "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
+        "long_spells" => LongSpells::parse(v).map(|x| c.long_spells = x).is_some(),
+        "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
+        "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
+        "mixes" => match flag(v).filter(|_| v.parse::<u64>().is_err()) {
+            Some(on) => {
+                c.mixes = if on { Config::default().mixes } else { 0 };
+                true
+            }
+            None => v.trim_end_matches('%').trim().parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.mixes = p).is_some(),
+        },
+        "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
+        "seasonal" => flag(v).map(|b| c.seasonal = b).is_some(),
+        "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
+        "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
+        "phone_app" => flag(v).map(|b| c.phone_app = b).is_some(),
+        "alerts" => flag(v).map(|b| c.alerts.on = b).is_some(),
+        "alert_hurricanes" => flag(v).map(|b| c.alerts.hurricanes = b).is_some(),
+        "alert_storms" => flag(v).map(|b| c.alerts.storms = b).is_some(),
+        "alert_heavy_rain" => flag(v).map(|b| c.alerts.heavy_rain = b).is_some(),
+        "alert_rain" => flag(v).map(|b| c.alerts.rain = b).is_some(),
+        "alert_light_rain" => flag(v).map(|b| c.alerts.light_rain = b).is_some(),
+        "alert_heat" => flag(v).map(|b| c.alerts.heat = b).is_some(),
+        "alert_heat_from" => v.parse::<i32>().ok().filter(|t| (15..=50).contains(t)).map(|t| c.alerts.heat_from = t).is_some(),
+        "alert_fog" => flag(v).map(|b| c.alerts.fog = b).is_some(),
+        "alert_morning" => flag(v).map(|b| c.alerts.morning = b).is_some(),
+        "alert_moments" => flag(v).map(|b| c.alerts.moments = b).is_some(),
+        "alert_full_moon" => flag(v).map(|b| c.alerts.full_moon = b).is_some(),
+        "alert_temperature" => flag(v).map(|b| c.alerts.temperature = b).is_some(),
+        "alert_rain_ending" => flag(v).map(|b| c.alerts.rain_ending = b).is_some(),
+        "alert_clearing" => flag(v).map(|b| c.alerts.clearing = b).is_some(),
+        "alert_long_spells" => flag(v).map(|b| c.alerts.long_spells = b).is_some(),
+        "alert_look" => match v.to_ascii_lowercase().as_str() {
+            "phone" => Some(false),
+            "card" => Some(true),
+            _ => None,
+        }
+        .map(|b| c.alerts.cards = b)
+        .is_some(),
+        "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
+        "schedule" => flag(v).map(|b| c.schedule = b).is_some(),
+        "force" => {
+            if v.eq_ignore_ascii_case("none") || v.is_empty() || v == "0" {
+                c.force = None;
+                true
+            } else {
+                weather_or_mix(v).map(|w| c.force = Some(w)).is_some()
+            }
+        }
+        "dev" => flag(v).map(|b| c.dev = b).is_some(),
+        "fast" => flag(v).map(|b| c.dev_fast = b).is_some(),
+        "tour" => flag(v).map(|b| c.dev_tour = b).is_some(),
+        "key_next_weather" => key_code(v).map(|x| c.key_next = x).is_some(),
+        "key_storm" => key_code(v).map(|x| c.key_storm = x).is_some(),
+        "key_new_spell" => key_code(v).map(|x| c.key_spell = x).is_some(),
+        "key_toggle" => key_code(v).map(|x| c.key_toggle = x).is_some(),
+        "key_status" => key_code(v).map(|x| c.key_status = x).is_some(),
+        "key_alert" => key_code(v).map(|x| c.key_alert = x).is_some(),
+        "storm" => Kind::parse(v).filter(|k| !k.is_fair()).map(|x| c.storm_kind = x).is_some(),
+        _ => return None,
+    };
+    Some(ok)
+}
+
 /// Reads the settings; each line it could not use is reported in `problems`.
 pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
     let mut c = Config::default();
@@ -408,81 +485,10 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             continue;
         };
         let (k, v) = (k.trim().to_ascii_lowercase(), v.split(';').next().unwrap_or("").trim());
-        let ok = match k.as_str() {
-            "enabled" => flag(v).map(|b| c.enabled = b).is_some(),
-            "fair_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.fair_share = p).is_some(),
-            "light_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.light_share = p).is_some(),
-            "sunny_breaks" => SunnyBreaks::parse(v).map(|x| c.sunny_breaks = x).is_some(),
-            "spell_minutes_min" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_min = m).is_some(),
-            "spell_minutes_max" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_max = m).is_some(),
-            // Before 0.2: in-game hours, about two real minutes each on the mod's clock now.
-            "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
-            "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
-            "long_spells" => LongSpells::parse(v).map(|x| c.long_spells = x).is_some(),
-            "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
-            "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
-            "mixes" => match flag(v).filter(|_| v.parse::<u64>().is_err()) {
-                Some(on) => {
-                    c.mixes = if on { Config::default().mixes } else { 0 };
-                    true
-                }
-                None => v.trim_end_matches('%').trim().parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.mixes = p).is_some(),
-            },
-            "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
-            "seasonal" => flag(v).map(|b| c.seasonal = b).is_some(),
-            "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
-            "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
-            "phone_app" => flag(v).map(|b| c.phone_app = b).is_some(),
-            "alerts" => flag(v).map(|b| c.alerts.on = b).is_some(),
-            "alert_hurricanes" => flag(v).map(|b| c.alerts.hurricanes = b).is_some(),
-            "alert_storms" => flag(v).map(|b| c.alerts.storms = b).is_some(),
-            "alert_heavy_rain" => flag(v).map(|b| c.alerts.heavy_rain = b).is_some(),
-            "alert_rain" => flag(v).map(|b| c.alerts.rain = b).is_some(),
-            "alert_light_rain" => flag(v).map(|b| c.alerts.light_rain = b).is_some(),
-            "alert_heat" => flag(v).map(|b| c.alerts.heat = b).is_some(),
-            "alert_heat_from" => v.parse::<i32>().ok().filter(|t| (15..=50).contains(t)).map(|t| c.alerts.heat_from = t).is_some(),
-            "alert_fog" => flag(v).map(|b| c.alerts.fog = b).is_some(),
-            "alert_morning" => flag(v).map(|b| c.alerts.morning = b).is_some(),
-            "alert_moments" => flag(v).map(|b| c.alerts.moments = b).is_some(),
-            "alert_full_moon" => flag(v).map(|b| c.alerts.full_moon = b).is_some(),
-            "alert_temperature" => flag(v).map(|b| c.alerts.temperature = b).is_some(),
-            "alert_rain_ending" => flag(v).map(|b| c.alerts.rain_ending = b).is_some(),
-            "alert_clearing" => flag(v).map(|b| c.alerts.clearing = b).is_some(),
-            "alert_long_spells" => flag(v).map(|b| c.alerts.long_spells = b).is_some(),
-            "alert_look" => match v.to_ascii_lowercase().as_str() {
-                "phone" => Some(false),
-                "card" => Some(true),
-                _ => None,
-            }
-            .map(|b| c.alerts.cards = b)
-            .is_some(),
-            "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
-            "schedule" => flag(v).map(|b| c.schedule = b).is_some(),
-            "force" => {
-                if v.eq_ignore_ascii_case("none") || v.is_empty() || v == "0" {
-                    c.force = None;
-                    true
-                } else {
-                    weather_or_mix(v).map(|w| c.force = Some(w)).is_some()
-                }
-            }
-            "dev" => flag(v).map(|b| c.dev = b).is_some(),
-            "fast" => flag(v).map(|b| c.dev_fast = b).is_some(),
-            "tour" => flag(v).map(|b| c.dev_tour = b).is_some(),
-            "key_next_weather" => key_code(v).map(|x| c.key_next = x).is_some(),
-            "key_storm" => key_code(v).map(|x| c.key_storm = x).is_some(),
-            "key_new_spell" => key_code(v).map(|x| c.key_spell = x).is_some(),
-            "key_toggle" => key_code(v).map(|x| c.key_toggle = x).is_some(),
-            "key_status" => key_code(v).map(|x| c.key_status = x).is_some(),
-            "key_alert" => key_code(v).map(|x| c.key_alert = x).is_some(),
-            "storm" => Kind::parse(v).filter(|k| !k.is_fair()).map(|x| c.storm_kind = x).is_some(),
-            _ => {
-                problems.push(format!("line {}: unknown setting \"{k}\"", n + 1));
-                true
-            }
-        };
-        if !ok {
-            problems.push(format!("line {}: \"{v}\" is not a value {k} takes; kept the default", n + 1));
+        match set(&mut c, &k, v) {
+            Some(true) => {}
+            Some(false) => problems.push(format!("line {}: \"{v}\" is not a value {k} takes; kept the default", n + 1)),
+            None => problems.push(format!("line {}: unknown setting \"{k}\"", n + 1)),
         }
     }
     // A settings file from before 1.1, with the lengths it came with: weathers last twice as long now, and a

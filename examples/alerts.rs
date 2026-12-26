@@ -56,7 +56,7 @@ fn main() {
         let (from, to, blend) = e.sky(now).unwrap_or((hash::SUNNY, hash::SUNNY, 0.0));
         let l = Look { now_ms: now, clock_min, busy: false, quiet: false, from, to, blend, holder, hour: hour(game_min) };
         e.tick(&l);
-        e.plan(&l, hours.minutes(25.0), |m| hours.hour(clock_min + m));
+        e.plan_days(&l);
         if now % LOOK_MS != 0 {
             continue;
         }
@@ -65,7 +65,9 @@ fn main() {
             let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share)));
             Some(Sky { kind: Kind::of_sky(w)?, mix, heat })
         };
-        let coming = e.ahead(&l, hours.minutes(48.0), step_ms, |m| hours.hour(clock_min + m));
+        // By the hour as far as it is sure.
+        let end = e.sure_to().unwrap_or(game_min);
+        let coming = e.ahead(&l, hours.minutes((end - game_min) as f32 / 60.0), step_ms, |m| hours.hour(clock_min + m));
         let spans: Vec<Span> = coming
             .iter()
             .map(|c| Span { from: hours.game_min(c.from_min).max(game_min), play: 0, sky: c.weather.and_then(|w| sky(w, c.mix)), spell: c.spell })
@@ -81,7 +83,8 @@ fn main() {
             whose: Whose::Mod,
             sky: spans.first().and_then(|s| s.sky.clone()),
             spans,
-            end: game_min + 2 * 1_440,
+            end,
+            later: Vec::new(),
             alerts: None,
             moon: Some(moon),
         };

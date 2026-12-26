@@ -83,6 +83,7 @@ pub fn to_text(s: &State) -> String {
         Time::Even(min) => format!("time = {min}\n"),
         Time::ByPlay(_) => String::new(), // (told by its absence)
     };
+    let sure = v.sure_min.map_or(String::new(), |min| format!("sure = {min}\n"));
     let hours: Vec<String> = s.pace.figures().iter().map(|ms| ms.to_string()).collect();
     let mix = v.partner.map_or(String::new(), |p| format!("mix = {}\n", partner_words(p)));
     let plan = v.planned.iter().map(|p| {
@@ -96,8 +97,8 @@ pub fn to_text(s: &State) -> String {
          clock = {}\n{time}spell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
          ; How long an in-game minute lasts (ms), as timed by hour of day (0 where it wasn't yet).\n\
          timed = {}\n\
-         ; The settings last played with, and the weather planned after that (other settings leave it as it is).\n\
-         settings = {}\n{}",
+         ; The settings last played with, and the weather planned after that. Up to `sure` it stays as it is.\n\
+         settings = {}\n{sure}{}",
         s.weather_ms,
         v.rng,
         hours.join(" "),
@@ -149,6 +150,7 @@ pub fn parse(text: &str) -> Option<State> {
     let mut time = None;
     let (mut timed, mut timed_before) = (None, None);
     let mut settings = String::new();
+    let mut sure_min = None;
     let mut plan: Vec<Planned> = Vec::new();
     let mut plan_reads = true;
     for line in text.lines() {
@@ -184,6 +186,7 @@ pub fn parse(text: &str) -> Option<State> {
             "game_minute" => timed_before = speeds_and_rest(&words).map(|s| (s, 2_500)),
             "minute_lasts" => timed_before = speeds_and_rest(&words).map(|s| (s, 5_000)),
             "settings" => settings = v.trim().into(),
+            "sure" => sure_min = v.trim().parse::<i64>().ok(),
             // One that doesn't read ends the plan: the rest is planned afresh.
             "next" if plan_reads => {
                 let start_min = plan.last().map(|p| p.end_min).or(weather.map(|(_, end)| end));
@@ -221,7 +224,7 @@ pub fn parse(text: &str) -> Option<State> {
     Some(State {
         weather_ms: clock?,
         time,
-        saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, settings },
+        saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, sure_min, settings },
         pace,
     })
 }
@@ -259,7 +262,7 @@ mod tests {
     }
 
     fn saved(current: Option<Weather>) -> Saved {
-        Saved { spell: None, current, partner: None, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), settings: String::new() }
+        Saved { spell: None, current, partner: None, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), sure_min: None, settings: String::new() }
     }
 
     #[test]
@@ -286,6 +289,7 @@ mod tests {
                     partner: if current.is_some() { mix() } else { None },
                     rng: u64::MAX - 3,
                     planned: if current.is_some() { plan() } else { Vec::new() },
+                    sure_min: stormy.map(|min| min + 9_000),
                     settings: "high 1 normal 25 20 300 2700 varied 0".into(),
                     ..saved(current)
                 },
@@ -352,6 +356,7 @@ next = long_rainy 1606 6555 Drizzle 2277 126309
         let tuning = Tuning::new(Variance::Low, false, 40, (600, 3_000), false).with_sun(10, SunnyBreaks::Few);
         let mut e = Engine::new(tuning.with_long(LongSpells::Rare).with_fades(Fades::Varied).with_mixes(20), 1, Kind::ALL.to_vec());
         e.seasonal = Weather::seasonal().collect();
+        e.in_game.extend(&e.seasonal);
         assert!(e.restore(s.saved.clone(), clock_min));
         assert_ne!(e.settings(), s.saved.settings);
         let words = |w: Weather, end_min, p: Option<Partner>| (w.name(), end_min, p.map(|p| p.weather.name()));

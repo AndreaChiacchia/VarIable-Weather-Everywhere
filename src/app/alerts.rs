@@ -247,6 +247,34 @@ impl Alerts {
         Alerts { settings, ..Default::default() }
     }
 
+    /// Whether there are any.
+    pub fn on(&self) -> bool {
+        self.settings.on
+    }
+
+    /// The player has changed which ones there are.
+    pub fn set(&mut self, settings: config::Alerts) {
+        if settings.on && !self.settings.on {
+            // (It hasn't looked for a while: the clock has gone on, and nobody has slept.)
+            *self = Alerts { last: self.last, ..Alerts::new(settings) };
+        }
+        self.settings = settings;
+    }
+
+    /// All that comes was drawn anew: what was told of it doesn't count any more.
+    pub fn forget(&mut self) {
+        *self = Alerts {
+            settled: self.settled,
+            last: self.last,
+            seen: self.seen,
+            was: self.was,
+            woke: self.woke,
+            rains: self.rains,
+            murky: self.murky,
+            ..Alerts::new(self.settings)
+        };
+    }
+
     /// Looks at what comes: the alert to show now, if any. `free`: one can be shown now. It is told then,
     /// so it isn't an alert again.
     pub fn look(&mut self, r: &Report, now_ms: u64, free: bool) -> Option<Alert> {
@@ -271,7 +299,7 @@ impl Alerts {
         let alert = self
             .second_warning(r)
             .or_else(|| self.coming(r, |g| g >= Grade::Storm))
-            .or_else(|| self.morning(r).filter(|_| calm))
+            .or_else(|| if calm { self.morning(r) } else { None })
             .or_else(|| if calm { self.coming(r, |g| g < Grade::Storm) } else { None })
             .or_else(|| if calm { self.heat(r) } else { None })
             .or_else(|| if calm { self.fog(r) } else { None })
@@ -915,6 +943,34 @@ mod tests {
         let alert = a.look(&r, SETTLED_MS, true).unwrap();
         assert_eq!((alert.title.as_str(), alert.words.as_str()), ("Uragano", "Dalle 18:50 alle 00:40"));
         assert!(alert.topic.is_danger() && alert.icon == Icon::Hurricane);
+    }
+
+    #[test]
+    fn the_morning_is_told_though_another_alert_came_just_before() {
+        // 18:03 is minute 0, so breakfast is from 777 on. The rain is told at 6:40, less than two minutes before.
+        let all = told(&[(0, Clear), (817, Rain), (1_000, Clouds), (1_600, Clouds)], 0..1_100);
+        let when = |title: &str| all.iter().find(|a| a.1.starts_with(title)).map(|a| a.0);
+        let (rain, morning) = (when("Rain").unwrap(), when("Today").unwrap());
+        assert!((750..777).contains(&rain) && morning as u64 * 5_000 >= rain as u64 * 5_000 + APART_MS && morning < 830, "{all:?}");
+        assert_eq!(all.iter().filter(|a| a.1.starts_with("Today")).count(), 1, "{all:?}");
+    }
+
+    #[test]
+    fn after_a_new_forecast_its_weather_is_told_afresh() {
+        let mut p = Player::new(usual());
+        let old = [(0, Clouds), (100, Thunderstorm), (200, Clouds)];
+        assert_eq!(p.play(&old, 0..60).len(), 1);
+        // Another storm at about that time is no news as long as it may be the one that was told.
+        let new = [(0, Clouds), (130, Thunderstorm), (260, Clouds)];
+        let mut same = Player { alerts: Alerts::new(usual()), ms: 0 };
+        assert_eq!((same.play(&old, 0..60).len(), same.play(&new, 60..125).len()), (1, 0));
+        p.alerts.forget();
+        assert_eq!(p.play(&new, 60..125), [said(70, "Thunderstorm", "From 20:10 to 22:20")]);
+        // Weather that is there already isn't.
+        let mut there = Player::new(usual());
+        there.play(&[(0, Thunderstorm), (300, Clouds)], 0..60);
+        there.alerts.forget();
+        assert_eq!(there.play(&[(0, Thunderstorm), (300, Clouds)], 60..200), []);
     }
 
     #[test]

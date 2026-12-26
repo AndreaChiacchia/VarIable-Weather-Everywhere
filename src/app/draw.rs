@@ -190,6 +190,7 @@ pub enum Sign {
     Thermometer,
     Sunrise,
     Star,
+    Gear,
 }
 
 impl Sign {
@@ -199,7 +200,7 @@ impl Sign {
             Sign::Drop => (24.0, 34.0),
             Sign::Clock | Sign::Calendar => (30.0, 30.0),
             Sign::Warning => (32.0, 30.0),
-            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star => (34.0, 34.0),
+            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star | Sign::Gear => (34.0, 34.0),
         }
     }
 }
@@ -215,6 +216,7 @@ const CLOUD_LINE: &str = "M11 27 L24 27 C27.05 26.87 29.52 24.46 29.73 21.41 C29
 const THERMOMETER: &str = "M13.5 19.5 L13.5 8 C13.5 6.07 15.07 4.5 17 4.5 C18.93 4.5 20.5 6.07 20.5 8 L20.5 19.5 C22.93 21.05 24.05 24.03 23.24 26.8 C22.43 29.57 19.89 31.48 17 31.48 C14.11 31.48 11.57 29.57 10.76 26.8 C9.95 24.03 11.07 21.05 13.5 19.5 Z M17 12 L17 24";
 const SUNRISE: &str = "M9 22 C9 17.58 12.58 14 17 14 C21.42 14 25 17.58 25 22 M3 22 L31 22 M9 28 L25 28 M17 6 L17 9.5 M5.7 10.7 L8.2 13.2 M28.3 10.7 L25.8 13.2";
 const STAR: &str = "M17 4.5 L20.9 12.5 L29.7 13.7 L23.3 19.8 L24.9 28.5 L17 24.3 L9.1 28.5 L10.7 19.8 L4.3 13.7 L13.1 12.5 Z";
+const GEAR: &str = "M14.23 6.98 L14.63 3.2 L19.37 3.2 L19.77 6.98 L22.13 7.95 L25.08 5.57 L28.43 8.92 L26.05 11.87 L27.02 14.23 L30.8 14.63 L30.8 19.37 L27.02 19.77 L26.05 22.13 L28.43 25.08 L25.08 28.43 L22.13 26.05 L19.77 27.02 L19.37 30.8 L14.63 30.8 L14.23 27.02 L11.87 26.05 L8.92 28.43 L5.57 25.08 L7.95 22.13 L6.98 19.77 L3.2 19.37 L3.2 14.63 L6.98 14.23 L7.95 11.87 L5.57 8.92 L8.92 5.57 L11.87 7.95 Z";
 const BELL: &str = "M8 24 L8 15 C8 10.03 12.03 6 17 6 C21.97 6 26 10.03 26 15 L26 24 L28.5 26.5 L5.5 26.5 Z M14 30.5 L20 30.5";
 /// The parts of the pictures of the best moments.
 const SHADE: &str = "M8 30 C9.16 22.25 14.75 15.89 22.28 13.74 C29.82 11.59 37.92 14.04 43 20 Z";
@@ -469,12 +471,25 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// The words of `text` in lines no longer than `room`.
+    pub fn wrapped(&self, text: &str, room: f32, size: f32, w: Weight) -> Vec<String> {
+        let mut lines: Vec<String> = Vec::new();
+        for word in text.split_whitespace() {
+            let longer = lines.last().map(|l| format!("{l} {word}")).filter(|l| self.font.width(l, size, w) <= room);
+            match (longer, lines.last_mut()) {
+                (Some(longer), Some(last)) => *last = longer,
+                _ => lines.push(word.into()),
+            }
+        }
+        lines
+    }
+
     pub fn sign(&mut self, sign: Sign, x: f32, y: f32) {
         let at = Transform::from_translate(x, y);
         match sign {
             Sign::Pin => self.fill(shape(PIN), &solid(WHITE), at),
             Sign::Drop => self.fill(shape(DROP), &solid(WHITE), at),
-            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star => self.line_sign(sign, x, y, WHITE),
+            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star | Sign::Gear => self.line_sign(sign, x, y, WHITE),
             Sign::Clock => {
                 self.stroke(circle(15.0, 15.0, 12.5), WHITE, 3.0, at);
                 self.stroke(shape("M15 8 L15 15 L20 18"), WHITE, 3.0, at);
@@ -500,11 +515,15 @@ impl<'a> Canvas<'a> {
             Sign::Thermometer => THERMOMETER,
             Sign::Sunrise => SUNRISE,
             Sign::Star => STAR,
+            Sign::Gear => GEAR,
             _ => BELL,
         };
         self.stroke(shape(lines), ink, 2.8, at);
         if sign == Sign::Thermometer {
             self.fill(circle(17.0, 25.0, 3.0), &solid(ink), at);
+        }
+        if sign == Sign::Gear {
+            self.stroke(circle(17.0, 17.0, 4.3), ink, 2.8, at);
         }
     }
 

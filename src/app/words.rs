@@ -3,7 +3,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::report::{Change, Time};
+use super::outlook::Chances;
+use super::report::{Change, Sort, Time};
 use crate::brain::{Kind, joaat};
 use crate::moon::Phase;
 
@@ -266,6 +267,44 @@ impl Language {
     /// "Tuesday 27 August": the weekday counts from Monday, the month from January, both from 0.
     pub fn date(self, (month, day, weekday): (usize, i64, usize)) -> String {
         format!("{} {day} {}", capital(self.weekday(weekday)), self.month(month))
+    }
+
+    /// How a day is that has most of a sort of weather.
+    pub const fn mostly(self, sort: Sort) -> &'static str {
+        match sort {
+            Sort::Sun => self.say("Mostly sunny", "Per lo più soleggiato"),
+            Sort::Clouds => self.say("Mostly cloudy", "Per lo più nuvoloso"),
+            Sort::Overcast => self.say("Mostly overcast", "Per lo più coperto"),
+            Sort::Mist => self.say("Mist or fog", "Foschia o nebbia"),
+            Sort::Drizzle => self.say("Drizzle at times", "Pioviggine a tratti"),
+            Sort::Rain => self.say("Rain at times", "Pioggia a tratti"),
+            Sort::Storms => self.say("Storms at times", "Temporali a tratti"),
+            Sort::Hurricane => self.say("Hurricane", "Uragano"),
+        }
+    }
+
+    /// A chance (0 to 1), in tens: they are worked out no finer than that.
+    pub fn percent(self, chance: f32) -> String {
+        match (chance * 10.0).round() as u32 {
+            0 => "<5%".into(),
+            10 => ">95%".into(),
+            tens => format!("{tens}0%"),
+        }
+    }
+
+    /// How likely rain is, and a storm or a hurricane if one may come: "Rain 60%, storms 20%". And in fewer
+    /// letters.
+    pub fn chances(self, c: &Chances) -> [String; 2] {
+        const MAY_COME: f32 = 0.05;
+        let rain = format!("{} {}", self.say("Rain", "Pioggia"), self.percent(c.rain));
+        let (more, less, chance) = if c.hurricane >= MAY_COME {
+            (self.say("hurricane", "uragano"), self.say("hurricane", "uragano"), c.hurricane)
+        } else if c.storm >= MAY_COME {
+            (self.say("storms", "temporali"), self.say("storms", "temp."), c.storm)
+        } else {
+            return [rain.clone(), rain];
+        };
+        [more, less].map(|word| format!("{rain}, {word} {}", self.percent(chance)))
     }
 
     pub fn weekday(self, i: usize) -> &'static str {

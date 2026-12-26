@@ -42,8 +42,6 @@ const SEASON_CHECK_MS: u64 = 10_000;
 const MAX_TICK_GAP_MS: u64 = 2_000;
 /// How often the weather is written to the state file (and at every change).
 const STATE_SAVE_MS: u64 = 15_000;
-/// The weather is planned this much further than the phone's app asks (in-game hours).
-const PLAN_MORE_HOURS: f32 = 1.0;
 /// How often the schedule is written again when nothing in it is new (its times are).
 const SCHEDULE_MS: u64 = 15_000;
 /// How often the game's settings for its clouds and its schedule are looked at, for the log.
@@ -83,6 +81,8 @@ pub struct Runtime {
     possible: bool,
     pub weather: Option<brain::Engine>,
     pub index: HashMap<Weather, i32>,
+    /// All of them that the phone has an icon for, whatever the settings.
+    there: There,
     /// The game's own names for them.
     names: Names,
     /// The season the game is kept on: the chapter reached's. It shows only where the mod has let go
@@ -186,6 +186,9 @@ pub struct Runtime {
     place: crate::app::place::Place,
     #[cfg(target_os = "linux")]
     sounds: crate::app::sound::Sounds,
+    /// The chances of the days that aren't sure.
+    #[cfg(target_os = "linux")]
+    outlook: crate::app::outlook::Outlook,
     /// The log has the phone's own words for the weathers.
     #[cfg(target_os = "linux")]
     words_logged: bool,
@@ -211,6 +214,31 @@ pub struct Runtime {
     schedule: Option<Schedule>,
     schedule_path: PathBuf,
     last_schedule: Option<u64>,
+}
+
+/// The weathers the game has: the kinds, their seasonal versions, and the kinds that have no other.
+#[derive(Clone, Default)]
+struct There {
+    kinds: Vec<Kind>,
+    seasonal: Vec<Weather>,
+    seasonal_only: Vec<Kind>,
+}
+
+impl There {
+    /// Those that come, with the seasonal versions or without them.
+    fn that_come(&self, seasonal: bool) -> There {
+        if seasonal {
+            return self.clone();
+        }
+        let general = |k: &Kind| !self.seasonal_only.contains(k);
+        There { kinds: self.kinds.iter().copied().filter(general).collect(), ..There::default() }
+    }
+
+    /// Each of them in every version, the general ones first.
+    fn all(&self) -> Vec<Weather> {
+        let general = self.kinds.iter().filter(|k| !self.seasonal_only.contains(k));
+        general.map(|&k| k.into()).chain(self.seasonal.iter().copied()).collect()
+    }
 }
 
 /// The plan at some time, with the weather clock and its hours then.
@@ -284,6 +312,7 @@ impl Runtime {
             possible: false,
             weather: None,
             index: HashMap::new(),
+            there: There::default(),
             names: Names::default(),
             story_season: None,
             data_ready: false,
@@ -349,6 +378,8 @@ impl Runtime {
             heat_looked: None,
             #[cfg(target_os = "linux")]
             place: Default::default(),
+            #[cfg(target_os = "linux")]
+            outlook: Default::default(),
             #[cfg(target_os = "linux")]
             sounds: Default::default(),
             #[cfg(target_os = "linux")]
@@ -548,6 +579,39 @@ impl Runtime {
         self.possible
     }
 
+    /// What the engine goes by of the settings.
+    fn tuning(&self) -> brain::Tuning {
+        let per = brain::WEATHER_MINUTES_PER_REAL_MINUTE;
+        let c = &self.cfg;
+        brain::Tuning::new(c.variance, c.hurricanes, c.fair_share, (c.spell_minutes_min * per, c.spell_minutes_max * per), self.fast())
+            .with_sun(c.light_share, c.sunny_breaks)
+            .with_long(c.long_spells)
+            .with_fades(c.fades)
+            .with_mixes(c.mixes)
+    }
+
+    /// The player has changed settings on the phone.
+    #[cfg(target_os = "linux")]
+    fn set(&mut self, cfg: &Config) {
+        self.cfg = *cfg;
+        let (tuning, there) = (self.tuning(), self.there.that_come(cfg.seasonal));
+        let Some(engine) = &mut self.weather else { return };
+        engine.available = there.kinds;
+        engine.retune(tuning, there.seasonal, there.seasonal_only);
+        self.last_plan = None;
+    }
+
+    /// The player wants a new forecast.
+    #[cfg(target_os = "linux")]
+    fn redraw(&mut self) {
+        let Some(engine) = &mut self.weather else { return };
+        engine.redraw();
+        // (A save from before it doesn't bring the old one back.)
+        self.left.clear();
+        self.last_plan = None;
+        log!("a new forecast, as asked for on the phone: all that comes after the weather now is drawn anew");
+    }
+
     fn fast(&self) -> bool {
         self.cfg.dev && self.cfg.dev_fast
     }
@@ -634,15 +698,14 @@ impl Runtime {
         }
         let others: Vec<String> = self.names.others().map(|(ours, theirs)| format!("{} = {}", brain::hash_name(ours), brain::hash_name(theirs))).collect();
         log!("other names the game has for them: {}", if others.is_empty() { "none".into() } else { others.join(", ") });
-        if !self.cfg.seasonal {
-            seasonal.clear();
-        }
         #[cfg(target_os = "linux")]
         self.language();
         let bare = self.without_icon(available.iter().map(|&k| Weather::from(k)).chain(seasonal.iter().copied()));
         seasonal.retain(|w| !bare.contains(w));
         let seasonal_only: Vec<Kind> = available.iter().copied().filter(|&k| bare.contains(&k.into())).collect();
         available.retain(|k| !seasonal_only.contains(k) || seasonal.iter().any(|w| w.kind == *k));
+        self.there = There { kinds: available, seasonal, seasonal_only };
+        let There { kinds: available, seasonal, seasonal_only } = self.there.that_come(self.cfg.seasonal);
         let missing: Vec<&str> = Kind::ALL.iter().filter(|k| !available.contains(k)).map(|k| k.name()).collect();
         log!(
             "weathers the mod can use: {}{}",
@@ -651,23 +714,13 @@ impl Runtime {
         );
         log!("spring, summer and autumn versions of them that come too: {}", seasonal.len());
         if available.iter().filter(|k| !k.is_fair()).count() >= 3 {
-            let per = brain::WEATHER_MINUTES_PER_REAL_MINUTE;
-            let tuning = brain::Tuning::new(
-                self.cfg.variance,
-                self.cfg.hurricanes,
-                self.cfg.fair_share,
-                (self.cfg.spell_minutes_min * per, self.cfg.spell_minutes_max * per),
-                self.fast(),
-            )
-            .with_sun(self.cfg.light_share, self.cfg.sunny_breaks)
-            .with_long(self.cfg.long_spells)
-            .with_fades(self.cfg.fades)
-            .with_mixes(self.cfg.mixes);
-            let mut engine = brain::Engine::new(tuning, self.seed, available);
+            let mut engine = brain::Engine::new(self.tuning(), self.seed, available);
             (engine.seasonal, engine.seasonal_only, engine.hours) = (seasonal, seasonal_only, self.hours);
+            engine.in_game = self.there.all();
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 let (planned, changed) = (saved.planned.len(), saved.settings != engine.settings());
+                let sure = saved.sure_min.map_or(planned, |min| saved.planned.iter().filter(|p| p.start_min < min).count());
                 if engine.restore(saved, clock_min) {
                     let spell = engine.spell.unwrap();
                     log!(
@@ -681,12 +734,16 @@ impl Runtime {
                     );
                     let kept = engine.planned.len();
                     log!(
-                        "the weathers planned stay: {kept}{}{}",
-                        if kept < planned { format!(" of {planned}, the next one can't come any more (turned off?) and new ones follow") } else { String::new() },
-                        if changed { ". The settings have changed (or the mod has): that counts for the weathers planned after them" } else { "" }
+                        "the weathers planned stay: {kept}{}",
+                        match (kept < planned, changed) {
+                            (false, false) => "",
+                            (false, true) => ". The settings have changed (or the mod has): that counts for the weathers planned after them",
+                            (true, true) if kept >= sure => ", those that are sure. The settings have changed (or the mod has): the draft of the days after them is drawn anew",
+                            (true, _) => ". This game doesn't have the next one, and new ones follow",
+                        }
                     );
                 } else {
-                    log!("the saved weather is over or can't come any more (turned off?): a new spell starts");
+                    log!("the saved weather is over, or this game doesn't have it: a new spell starts");
                 }
             }
             // Coming in: the weather is there at once (a new spell starts partway through).
@@ -986,13 +1043,38 @@ impl Runtime {
         self.weather.as_mut()?.go_back(saved, min, &there).then_some((clock.ms, hours))
     }
 
-    /// Plans the weather on, to beyond what the phone's app can ask for.
+    /// Plans the days ahead.
     fn plan(&mut self, look: &Look) {
-        let (hours, from) = (self.hours, look.clock_min);
-        if let Some(w) = self.weather.as_mut() {
-            w.plan(look, hours.minutes(MOST_HOURS + PLAN_MORE_HOURS), |m| hours.hour(from + m));
-        }
         self.last_plan = Some(look.clock_min);
+        let Some(w) = self.weather.as_mut() else { return };
+        let before = w.sure_min;
+        w.plan_days(look);
+        if w.sure_min == before {
+            return;
+        }
+        let day = |min: i64| (min - look.clock_min).div_euclid(w.hours.minutes(24.0)) + 1;
+        let draft = match w.redrawn.filter(|_| before.is_some()) {
+            Some(min) => format!("drawn anew from day {} on", day(min)),
+            None if before.is_some() => "as they were".into(),
+            None => "new".into(),
+        };
+        log!("the forecast: today, tomorrow and the day after are sure, days {} to {} a draft, {draft}", brain::SURE_DAYS, brain::SURE_DAYS + brain::DRAFT_DAYS - 1);
+    }
+
+    /// How likely what is on the days that aren't sure, for the app.
+    #[cfg(target_os = "linux")]
+    fn look_out(&mut self, look: &Look) {
+        let Some(w) = self.weather.as_ref() else { return };
+        if !self.outlook.work(w, look) {
+            return;
+        }
+        let (Some(from), Some(all)) = (w.sure_to(), self.outlook.chances()) else { return };
+        let told = all.iter().enumerate().map(|(i, c)| {
+            let day = Language::English.date(brain::calendar(from + i as i64 * report::DAY));
+            let [rain, storm, hurricane, same] = [c.rain, c.storm, c.hurricane, c.same].map(|c| (c * 100.0).round());
+            format!("{day}: rain {rain}%, storms {storm}%, a hurricane {hurricane}%, mostly as planned now {same}%")
+        });
+        log!("the days that aren't sure yet, from 6:00 to 22:00: {}", told.collect::<Vec<_>>().join("; "));
     }
 
     /// The game's weather: from, to, how far. In the mod's names.
@@ -1153,7 +1235,9 @@ impl Runtime {
             Whose::Mission => report::Whose::Mission,
             Whose::Game => report::Whose::Game,
         };
-        let coming = self.ahead(report::HOURS).unwrap_or_default();
+        // The days it tells of, to their end.
+        let end = (game_min.div_euclid(report::DAY) + 1 + report::DAYS) * report::DAY;
+        let coming = self.ahead((end - game_min) as f32 / 60.0).unwrap_or_default();
         let mut spans = Vec::with_capacity(coming.len());
         for c in &coming {
             spans.push(report::Span {
@@ -1212,10 +1296,13 @@ impl Runtime {
             whose,
             sky,
             spans,
-            end: game_min + (report::HOURS * 60.0) as i64,
+            end,
+            later: Vec::new(),
             alerts: None,
         };
         report.name_nights();
+        let sure = self.weather.as_ref().and_then(brain::Engine::sure_to).unwrap_or(report.tomorrow() + (brain::SURE_DAYS - 1) * report::DAY);
+        report.draw_the_line(sure, self.outlook.chances().as_ref().map(|all| &all[..]));
         Some(report)
     }
 
@@ -2068,6 +2155,10 @@ impl Runtime {
         if !quiet && self.jumped.is_none() && (changed || self.last_plan != Some(clock_min)) {
             self.plan(&look);
         }
+        #[cfg(target_os = "linux")]
+        if !quiet {
+            self.look_out(&look);
+        }
         self.apply(act);
         if self.weather.as_ref().is_some_and(|w| w.blend.is_none() && w.mixing.is_none()) {
             self.drop_fade();
@@ -2121,6 +2212,20 @@ pub fn report() -> Option<Option<Report>> {
         return Some(None);
     }
     look_at(&RT, |rt| rt.as_mut().and_then(Runtime::report))
+}
+
+/// The player has changed settings on the phone, or wants a new forecast, on a script's thread. `None` as
+/// for [`report`].
+#[cfg(target_os = "linux")]
+pub fn change(cfg: &Config, redraw: bool) -> Option<()> {
+    for_app(|rt| {
+        if rt.cfg != *cfg {
+            rt.set(cfg);
+        }
+        if redraw {
+            rt.redraw();
+        }
+    })
 }
 
 /// The game says a mission runs, whether or not it has a weather of its own. (`false` while a tick has
