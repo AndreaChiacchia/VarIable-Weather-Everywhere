@@ -13,6 +13,8 @@ use crate::moon::Moon;
 pub const HOURS: f32 = 48.0;
 const HOUR: i64 = 60;
 pub const DAY: i64 = 24 * HOUR;
+/// The part of a day that is told of it as a whole: while most people are up.
+pub const UP: (i64, i64) = (6 * HOUR, 22 * HOUR);
 
 /// The other weather of a mix from this share on (percent) shows in the icon.
 const SHOWS: u8 = 25;
@@ -238,7 +240,7 @@ pub struct Warning {
 
 /// What of a day a kind of weather makes, in a word or two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Sort {
+pub enum Sort {
     Sun,
     Clouds,
     Overcast,
@@ -250,7 +252,10 @@ enum Sort {
 }
 
 impl Sort {
-    fn of(k: Kind) -> Sort {
+    /// How many there are.
+    pub const ALL: usize = Sort::Hurricane as usize + 1;
+
+    pub fn of(k: Kind) -> Sort {
         match k {
             Kind::Sunny | Kind::Clear | Kind::HighPressure | Kind::Haze => Sort::Sun,
             Kind::ScatteredClouds | Kind::Clouds | Kind::MixedSky => Sort::Clouds,
@@ -286,7 +291,7 @@ impl Sort {
     }
 
     /// Rough weather says more about a day than its length.
-    const fn counts(self) -> i64 {
+    pub const fn counts(self) -> i64 {
         match self {
             Sort::Hurricane => 20,
             Sort::Storms => 3,
@@ -494,8 +499,7 @@ impl Report {
     /// Tomorrow in a few words, and when it rains then.
     pub fn tomorrow_words(&self) -> (String, String) {
         let (day, l) = (self.tomorrow(), self.language);
-        // The day as most people are up for it.
-        let sorts = self.sorts(day + 6 * HOUR, day + 22 * HOUR);
+        let sorts = self.sorts(day + UP.0, day + UP.1);
         let words = sorts.iter().map(|s| s.words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi "));
 
         let mut rain: Vec<(i64, i64)> = Vec::new();

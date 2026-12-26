@@ -28,10 +28,12 @@
 //! isn't still: its shares wander for as long as it lasts, a little or a lot, so that sometimes the
 //! other weather becomes the stronger one. What comes next can come out of either of the two.
 //!
-//! The weathers are drawn a day of the game's ahead, as a **plan** ([`Engine::plan`]), and the
+//! The weathers are drawn days of the game's ahead, as a **plan** ([`Engine::plan_days`]), and the
 //! engine follows it. The phone's forecast, the schedule file and a night's sleep all go by the plan,
 //! so what they tell is what comes. A mission can hold it up: afterwards the weather goes back to
-//! the plan, by way of another weather if the mission's sky asks for it.
+//! the plan, by way of another weather if the mission's sky asks for it. Today, tomorrow and the day after
+//! are sure. The three days behind them are a draft: at each midnight some of it may be drawn anew
+//! ([`Engine::new_day`]), the way the rest was drawn, so that the weather is the same sort with it as without.
 //!
 //! Everything is planned on the **weather clock** ([`crate::clock`]): it goes with the game's own, two and
 //! a half weather minutes to each in-game minute. With the game's clock at its usual speed that is
@@ -55,7 +57,7 @@
 use std::collections::VecDeque;
 use std::sync::LazyLock;
 
-use crate::clock::{FASTEST, Hours};
+use crate::clock::{DAY, FASTEST, Hours};
 use crate::fade::{Goal, Route, Sky, share_of, shown};
 
 /// Weather type name hashes (joaat), as the game's data names them.
@@ -1331,7 +1333,7 @@ impl Tuning {
     }
 
     /// Real ms a weather minute lasts, with the game's clock at its usual speed ([`crate::clock::MINUTE_MS`]).
-    const fn minute_ms(&self) -> u64 {
+    pub const fn minute_ms(&self) -> u64 {
         60_000 / WEATHER_MINUTES_PER_REAL_MINUTE / if self.fast { 2 } else { 1 }
     }
 
@@ -1846,6 +1848,15 @@ pub const MIN_TAIL_MIN: i64 = 120;
 /// The most weathers planned at once. A day of the game's has 5 to 25.
 pub const MOST_PLANNED: usize = 300;
 
+/// The days of the game's whose plan is sure: today, tomorrow and the day after.
+pub const SURE_DAYS: i64 = 3;
+/// The days behind them, whose plan may still change.
+pub const DRAFT_DAYS: i64 = 3;
+/// How likely it is, in percent, that a midnight changes a day of the draft: the first one, which is sure
+/// from then on, the second, the third. What changes a day changes those behind it as well, because each
+/// weather comes out of the one before it.
+const REDRAWN: [u64; DRAFT_DAYS as usize] = [15, 30, 45];
+
 /// A mix is told by its share every so many weather minutes ([`told`]): the quickest it wanders is up
 /// and down again in 240.
 const TOLD_EVERY_MIN: i64 = 10;
@@ -1910,6 +1921,13 @@ pub struct Engine {
     /// The weathers after it, in order. They follow on from each other, but for the first after a
     /// change that wasn't planned: [`Engine::plan`] mends that.
     pub planned: VecDeque<Planned>,
+    /// The minute of the weather clock up to which the plan is sure ([`Engine::plan_days`]); `None`: not
+    /// planned by days yet.
+    pub sure_min: Option<i64>,
+    /// What the last midnight drew anew: from this minute on.
+    pub redrawn: Option<i64>,
+    /// How often the draft behind that was drawn, or some of it: it goes up by one each time.
+    pub drafts: u32,
     /// The weather it holds now (after a blend finished).
     pub held: Option<Weather>,
     /// The mix of that weather that is up instead of it alone.
@@ -1959,6 +1977,8 @@ pub struct Saved {
     pub stormy_since: Option<i64>,
     pub rng: u64,
     pub planned: Vec<Planned>,
+    /// Up to when that is sure ([`Engine::sure_min`]). Versions up to 1.1.0 planned a day, all of it sure.
+    pub sure_min: Option<i64>,
     /// The settings then ([`Engine::settings`]). The plan can be older than those.
     pub settings: String,
 }
@@ -1983,6 +2003,9 @@ impl Engine {
             start_min: 0,
             fade_ms: 0,
             planned: VecDeque::new(),
+            sure_min: None,
+            redrawn: None,
+            drafts: 0,
             held: None,
             mixing: None,
             blend: None,
@@ -2026,6 +2049,7 @@ impl Engine {
             stormy_since: self.stormy_since,
             rng: self.rng.state(),
             planned: self.planned.iter().copied().collect(),
+            sure_min: self.sure_min,
             settings: self.settings(),
         }
     }
@@ -2092,10 +2116,10 @@ impl Engine {
     }
 
     /// Carries on from `s` (saved on the same weather clock, now at `clock_min`), with the plan as it
-    /// was. It stays with other settings, or another version of the mod: those count for what is drawn
-    /// after it. Only what the settings turn off, or this game lacks, doesn't come any more
-    /// ([`Engine::lets`]): the plan ends there and is drawn on from there, and if it is the weather now,
-    /// a new spell starts. A spell that has run out (a long mission held it up) carries on with what the
+    /// was. What of it is sure stays with other settings, or another version of the mod: those count for
+    /// what is drawn after it, so other settings end it where the draft begins. Only what the settings turn
+    /// off, or this game lacks, doesn't come any more ([`Engine::lets`]): the plan ends there and is drawn on
+    /// from there, and if it is the weather now, a new spell starts. A spell that has run out (a long mission held it up) carries on with what the
     /// plan has next. `true` if the weather carries on.
     pub fn restore(&mut self, s: Saved, clock_min: i64) -> bool {
         self.rng = Rng::resume(s.rng);
@@ -2106,9 +2130,10 @@ impl Engine {
         let longest = LONGEST_SPELL_MIN * FASTEST as i64 + MIN_TAIL_MIN;
         // A fade drawn with the same settings for it stays as it is, and so do the hours told.
         let as_drawn = s.settings.contains(&self.tuning.fade_words());
+        let stays_until = s.sure_min.filter(|_| s.settings != self.settings()).unwrap_or(i64::MAX);
         let mut plan = Vec::new();
         let mut from = s.current_end_min.min(spell.end_min);
-        for p in s.planned.into_iter().take(MOST_PLANNED) {
+        for p in s.planned.into_iter().take(MOST_PLANNED).take_while(|p| p.start_min < stays_until) {
             let too_long = p.end_min.max(p.spell.end_min) > from.saturating_add(longest);
             if p.end_min <= from || too_long || !self.lets(p.spell.kind, p.weather.kind) {
                 break;
@@ -2133,7 +2158,38 @@ impl Engine {
         self.stormy_since = s.stormy_since.filter(|&t| t <= clock_min).map(|t| t.max(clock_min - MAX_STORMY_MIN));
         self.last_clock = Some(clock_min);
         self.planned = plan.into();
+        self.sure_min = s.sure_min;
+        self.drafts += 1;
         true
+    }
+
+    /// Other settings, while the game runs, at `clock_min`: as after a restart with them ([`Engine::restore`]).
+    /// The weather now stays as it is until its time is up. If the settings turn it off, a new spell comes in,
+    /// or, for the other one of a mix, the plan's next weather.
+    pub fn retune(&mut self, tuning: Tuning, seasonal: Vec<Weather>, seasonal_only: Vec<Kind>, clock_min: i64) {
+        let (saved, now, partner) = (self.saved(), self.current, self.partner);
+        (self.tuning, self.seasonal, self.seasonal_only) = (tuning, seasonal, seasonal_only);
+        if self.forced.is_some() || self.spell.is_none() {
+            return;
+        }
+        if !self.restore(saved, clock_min) {
+            (self.spell, self.current, self.partner) = (None, None, None);
+            self.planned.clear();
+            return;
+        }
+        (self.current, self.partner) = (now, partner);
+        let off = |p: Partner| self.spell.is_some_and(|s| turned_off(p.weather.kind, s.kind, self.tuning.mix));
+        if partner.is_some_and(off) {
+            self.current_end_min = self.current_end_min.min(clock_min);
+        }
+    }
+
+    /// All that comes after the weather now is to be drawn anew ([`Engine::plan_days`] does it), what was sure
+    /// too, with a new spell.
+    pub fn redraw(&mut self) {
+        self.planned.clear();
+        self.sure_min = None;
+        self.spell = self.spell.map(|s| Spell { end_min: self.current_end_min.max(s.start_min), ..s });
     }
 
     /// Takes over a plan restored from a version up to 1.0.0. The weather clock went by the time each
@@ -2375,6 +2431,55 @@ impl Engine {
     pub fn name(&self, clock_min: i64) -> Option<String> {
         let mix = |w: Weather, p: Partner| mix_name(&w.name(), &p.weather.name(), p.share_at(clock_min));
         self.current.map(|w| self.partner.map_or_else(|| w.name(), |p| mix(w, p)))
+    }
+
+    /// Plans the days ahead: [`SURE_DAYS`] that are sure, today among them, and [`DRAFT_DAYS`] that aren't. A
+    /// midnight that went by since the last time makes one more of them sure ([`Engine::new_day`]).
+    pub fn plan_days(&mut self, l: &Look) {
+        let hours = self.hours;
+        let day = hours.minutes(24.0);
+        let sure = hours.min_of((hours.game_min(l.clock_min).div_euclid(DAY) + SURE_DAYS) * DAY);
+        let plan_to = |e: &mut Engine, min: i64| e.plan(l, min - l.clock_min, |m| hours.hour(l.clock_min + m));
+        let was = self.sure_min.unwrap_or(sure);
+        // (A clock set back over midnight: what was sure stays so.)
+        let new_days = (sure - was + day / 2).div_euclid(day).clamp(0, SURE_DAYS + DRAFT_DAYS);
+        for n in (0..new_days).rev() {
+            let start = sure - (n + 1) * day;
+            plan_to(self, start + DRAFT_DAYS * day);
+            self.new_day(start, day);
+        }
+        self.sure_min = Some(if new_days == 0 { was } else { sure });
+        let last = |e: &Engine| e.planned.back().map(|p| p.end_min);
+        let before = last(self);
+        plan_to(self, sure + DRAFT_DAYS * day);
+        self.drafts += (last(self) != before) as u32;
+    }
+
+    /// A new day of the game's: the plan is sure for one day more, the one that begins at `start`. With the
+    /// odds of [`REDRAWN`] the draft first changes, from the start of one of its days (of `day` weather
+    /// minutes) on. The weather that goes on over that midnight stays, and so does the spell. What comes
+    /// instead is drawn as any weather is ([`Engine::plan`]), whatever was there: so changes make no weather
+    /// likelier or rarer than it is.
+    fn new_day(&mut self, start: i64, day: i64) {
+        let roll = self.rng.below(100);
+        let from = REDRAWN.iter().position(|&odds| roll < odds).map(|n| start + n as i64 * day);
+        self.redrawn = from;
+        if let Some(min) = from {
+            self.planned.retain(|p| p.start_min < min);
+        }
+    }
+
+    /// The engine as it may be once the midnights that make all of the draft sure are over, but for the time:
+    /// with what they change drawn from `seed`. What this one will draw isn't known by it.
+    pub fn future(&self, l: &Look, seed: u64) -> Engine {
+        let mut e = Engine { rng: Rng::new(seed), ..self.clone() };
+        let Some(sure) = e.sure_min else { return e };
+        let (hours, day) = (e.hours, e.hours.minutes(24.0));
+        for n in 0..DRAFT_DAYS {
+            e.new_day(sure + n * day, day);
+            e.plan(l, sure + DRAFT_DAYS * day - l.clock_min, |m| hours.hour(l.clock_min + m));
+        }
+        e
     }
 
     /// Plans on to `minutes` of the weather clock from now, at least: every weather after the one
@@ -4760,6 +4865,7 @@ mod tests {
             stormy_since: None,
             rng: 5,
             planned: Vec::new(),
+            sure_min: None,
             settings: String::new(),
         };
         let engine = |share| Engine::new(Tuning::new(Variance::High, true, share, (240, 480), false), 1, Kind::ALL.to_vec());
@@ -6303,5 +6409,225 @@ mod tests {
         assert_eq!(day(2028, 2, 1) - day(2028, 1, 28), 2);
         assert_eq!(day(2027, 5, 15) - day(2026, 5, 15), 365);
         assert_eq!(clock_minutes(2026, 5, 15, 13, 5).rem_euclid(1_440), 13 * 60 + 5);
+    }
+
+    // --- The days ahead ---------------------------------------------------------------------------
+
+    /// A day of the game's on the weather clock.
+    const DAY_MIN: i64 = 3_600;
+
+    /// Plays so many minutes of the weather clock with the days planned, a look every ten of the game's.
+    /// `each` sees every one.
+    fn play_days(e: &mut Engine, l: &mut Look, minutes: i64, mut each: impl FnMut(&Engine, &Look)) {
+        for _ in 0..minutes / 25 {
+            e.tick(l);
+            e.plan_days(l);
+            each(e, l);
+            // (What it gave the game now is what the next look finds.)
+            shown_by(e, l);
+            (l.clock_min, l.now_ms) = (l.clock_min + 25, l.now_ms + 50_000);
+            l.hour = hour_at(l.clock_min);
+        }
+        assert!(!e.mixes_given_up);
+        e.tick(l);
+        e.plan_days(l);
+    }
+
+    /// What is planned from now on up to a minute.
+    fn planned_until(e: &Engine, l: &Look, min: i64) -> Vec<Planned> {
+        whole_plan(e, l).into_iter().filter(|p| p.start_min < min && p.end_min > l.clock_min).skip(1).collect()
+    }
+
+    #[test]
+    fn today_and_the_two_days_after_it_are_sure() {
+        let (mut days, mut redrawn) = (0, [0; 4]);
+        for seed in 1..=30 {
+            let (mut e, mut l) = midway(seed);
+            let mut told: Vec<Planned> = Vec::new();
+            let mut sure = None;
+            play_days(&mut e, &mut l, 40 * DAY_MIN, |e, l| {
+                sound(e, l, hour_at, "days ahead");
+                let until = e.sure_min.unwrap();
+                // To the end of the day after tomorrow, and three days more.
+                assert_eq!((until % DAY_MIN, until / DAY_MIN - l.clock_min / DAY_MIN), (0, SURE_DAYS));
+                assert!(e.planned.back().unwrap().end_min > until + DRAFT_DAYS * DAY_MIN && e.planned.len() < MOST_PLANNED, "{}", e.planned.len());
+                // All that was sure still is.
+                let now = planned_until(e, l, i64::MAX);
+                told.retain(|p| p.start_min > l.clock_min);
+                let from = now.iter().position(|p| p.start_min > l.clock_min).unwrap();
+                for (now, told) in now[from..].iter().zip(&told) {
+                    assert_eq!(now, told, "seed {seed}, at {}", l.clock_min);
+                }
+                told = now[from..].iter().take_while(|p| p.start_min < until).copied().collect();
+                if sure.replace(until).is_some_and(|before| before != until) {
+                    let of = e.redrawn.map_or(3, |min| ((min - until + DAY_MIN) / DAY_MIN) as usize);
+                    redrawn[of] += 1;
+                    days += 1;
+                }
+            });
+        }
+        let odds = redrawn.map(|n| (n * 100) as f64 / days as f64);
+        assert!(odds.iter().zip([15.0, 15.0, 15.0, 55.0]).all(|(is, of)| (is - of).abs() < 5.0), "{odds:?} of {days}");
+    }
+
+    #[test]
+    fn the_draft_changes_no_odds() {
+        // In percent of the time: each weather, each spell; and how many there are in a hundred days.
+        let play = |seed: u64, days_ahead: bool| {
+            const DAYS: i64 = 400;
+            let mut e = versioned(shipped(), seed);
+            let mut l = look(0, 1_000 * DAY_MIN, false, Holder::Nobody);
+            let mut came: HashMap<String, f64> = HashMap::new();
+            for _ in 0..DAYS * 24 {
+                e.tick(&l);
+                if days_ahead {
+                    e.plan_days(&l);
+                } else {
+                    e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+                }
+                for name in [e.current.unwrap().kind.name(), e.spell_kind().unwrap().name()] {
+                    *came.entry(name.into()).or_default() += 100.0 / (DAYS * 24) as f64;
+                }
+                shown_by(&e, &mut l);
+                (l.clock_min, l.now_ms) = (l.clock_min + 150, l.now_ms + 300_000);
+                l.hour = hour_at(l.clock_min);
+            }
+            assert!(!e.mixes_given_up);
+            came.insert("weathers".into(), e.changes as f64 * 100.0 / DAYS as f64);
+            came.insert("spells".into(), e.spells as f64 * 100.0 / DAYS as f64);
+            came
+        };
+        let [without, with] = [false, true].map(|days_ahead| (1..=16).map(|seed| play(seed + 100 * days_ahead as u64, days_ahead)).collect::<Vec<_>>());
+        let mut off = Vec::new();
+        let names = Kind::ALL.map(Kind::name).into_iter().chain(["weathers", "spells"]).chain(LONG.map(SpellKind::name));
+        for name in names.chain([SpellKind::Fair, SpellKind::Light, SpellKind::Mixed, SpellKind::StormSystem].map(SpellKind::name)) {
+            let of = |runs: &[HashMap<String, f64>]| {
+                let all: Vec<f64> = runs.iter().map(|r| r.get(name).copied().unwrap_or(0.0)).collect();
+                let mean = all.iter().sum::<f64>() / all.len() as f64;
+                (mean, all.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (all.len() * (all.len() - 1)) as f64)
+            };
+            let ((a, va), (b, vb)) = (of(&without), of(&with));
+            off.push(((b - a) / (va + vb).sqrt().max(0.01), a, b, name));
+        }
+        // (By chance, one in ten thousand is out by four.)
+        assert!(off.iter().all(|o| o.0.abs() < 4.0), "{off:?}");
+        let usual = (off.iter().map(|o| o.0 * o.0).sum::<f64>() / off.len() as f64).sqrt();
+        assert!(usual < 1.5, "{usual}: {off:?}");
+    }
+
+    #[test]
+    fn a_plan_of_a_day_is_taken_over_whole() {
+        // As versions up to 1.1.0 saved it.
+        for seed in 1..=20 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let plan = whole_plan(&e, &l);
+            let mut new = versioned(Tuning { fair_share: 60, ..e.tuning }, 1);
+            assert!(new.restore(Saved { settings: "another version's".into(), ..e.saved() }, l.clock_min));
+            new.plan_days(&l);
+            assert_eq!(unfaded(&whole_plan(&new, &l))[..plan.len()], unfaded(&plan), "seed {seed}");
+            sound(&new, &l, hour_at, "taken over");
+        }
+    }
+
+    #[test]
+    fn other_settings_count_from_the_draft_on() {
+        let mut turned_off = [0; 2];
+        for seed in 1..=40 {
+            let (mut e, mut l) = midway(seed);
+            play_days(&mut e, &mut l, 3 * DAY_MIN, |_, _| ());
+            let sure = e.sure_min.unwrap();
+            let (now, plan) = (e.current, unfaded(&planned_until(&e, &l, sure)));
+            let t = e.tuning;
+            // Restarted with others, or while it runs.
+            let mut again = versioned(Tuning { fair_share: 45, light_share: 5, ..t }, 1);
+            assert!(again.restore(e.saved(), l.clock_min));
+            let mut on = e.clone();
+            on.retune(again.tuning, e.seasonal.clone(), Vec::new(), l.clock_min);
+            for (new, what) in [(&mut again, "again"), (&mut on, "on")] {
+                assert_eq!(unfaded(&new.planned), plan, "seed {seed}, {what}");
+                assert_eq!((new.current, new.partner, new.current_end_min, new.sure_min), (now, e.partner, e.current_end_min, Some(sure)));
+                let drafts = new.drafts;
+                new.plan_days(&l);
+                assert_eq!(unfaded(&planned_until(new, &l, sure)), plan, "seed {seed}, {what}");
+                assert!(new.drafts > drafts);
+                sound(new, &l, hour_at, what);
+            }
+            // The same ones change nothing.
+            let mut same = e.clone();
+            same.retune(t, e.seasonal.clone(), Vec::new(), l.clock_min);
+            assert_eq!((&same.planned, same.current, same.partner), (&e.planned, e.current, e.partner));
+            // It goes on with the change or the mix under way.
+            assert_eq!((same.blend.is_some(), same.held, same.mixing.is_some()), (e.blend.is_some(), e.held, e.mixing.is_some()));
+            // What they turn off doesn't come, and if it is there now, another comes in over a while.
+            let bright = |s: SpellKind| s.is_bright();
+            let other = Tuning { fair_share: 0, light_share: 0, long: LongSpells::Off, ..t };
+            e.retune(other, e.seasonal.clone(), Vec::new(), l.clock_min);
+            let kept = plan.iter().take_while(|p| !bright(p.spell.kind) && !p.spell.kind.is_long()).count();
+            let gone = e.spell.is_none();
+            turned_off[gone as usize] += 1;
+            if gone {
+                assert!(bright(planned_until(&same, &l, sure)[0].spell.kind) || same.spell_kind().is_some_and(|k| k.is_bright() || k.is_long()));
+            } else {
+                assert_eq!(unfaded(&e.planned), plan[..kept], "seed {seed}");
+            }
+            for i in 0..20 {
+                (l.now_ms, l.clock_min) = (l.now_ms + 2_000, l.clock_min + 1);
+                shown_by(&e, &mut l);
+                let act = e.tick(&l);
+                assert!(!matches!(act, Act::Hold(_)) || !gone, "seed {seed}: at once");
+                e.plan_days(&l);
+                assert!(!bright(e.spell_kind().unwrap()), "seed {seed}, {i}");
+            }
+            assert!(!gone || e.blend.is_some_and(|b| b.len_ms >= t.blend_ms().0), "seed {seed}");
+            assert!(e.planned.iter().all(|p| !bright(p.spell.kind)));
+            sound(&e, &l, hour_at, "turned off");
+        }
+        assert!(turned_off.iter().all(|&n| n > 3), "{turned_off:?}");
+    }
+
+    #[test]
+    fn a_new_forecast_leaves_the_weather_there_is() {
+        let mut others = 0;
+        for seed in 1..=30 {
+            let (mut e, l) = midway(seed);
+            e.plan_days(&l);
+            let old = e.clone();
+            e.redraw();
+            assert_eq!((e.current, e.partner, e.current_end_min, e.held, e.blend.is_some()), (old.current, old.partner, old.current_end_min, old.held, old.blend.is_some()));
+            e.plan_days(&l);
+            sound(&e, &l, hour_at, "a new forecast");
+            others += (e.planned[0].weather != old.planned[0].weather && e.planned[0].spell != old.planned[0].spell) as u32;
+            assert!(e.sure_min == old.sure_min && e.drafts > old.drafts);
+            told_right(&e, &l, 600, "a new forecast");
+        }
+        assert!(others > 20, "{others}");
+    }
+
+    #[test]
+    fn jumps_of_the_clock_keep_what_is_sure() {
+        for seed in 1..=20 {
+            let (mut e, mut l) = midway(seed);
+            play_days(&mut e, &mut l, 2 * DAY_MIN + 1_000, |_, _| ());
+            let weathers = |plan: &[Planned]| plan.iter().map(|p| (p.weather, p.partner, p.start_min, p.end_min)).collect::<Vec<_>>();
+            let (sure, plan) = (e.sure_min.unwrap(), planned_until(&e, &l, i64::MAX));
+            // Back over midnight, by what a save from a little earlier may be: the day that was sure stays so.
+            let midnight = l.clock_min / DAY_MIN * DAY_MIN;
+            let mut back = e.clone();
+            let before = Look { clock_min: midnight - 100, hour: 23, ..l };
+            back.wait_from(before.clock_min);
+            back.plan_days(&before);
+            assert_eq!((back.sure_min, weathers(back.planned.make_contiguous())), (Some(sure), weathers(&plan)), "seed {seed}");
+            // Two days on (slept, or set on): what was sure for then is what there is.
+            let on = Look { clock_min: l.clock_min + 2 * DAY_MIN, ..l };
+            e.skip(&l, 2 * DAY_MIN, |m| hour_at(l.clock_min + m));
+            e.plan_days(&on);
+            assert_eq!(e.sure_min, Some(sure + 2 * DAY_MIN));
+            let there = planned_at(&plan, on.clock_min).unwrap();
+            assert_eq!(e.current, Some(there), "seed {seed}");
+            let until: Vec<Planned> = plan.iter().filter(|p| p.start_min > on.clock_min && p.start_min < sure).copied().collect();
+            assert_eq!(weathers(&planned_until(&e, &on, i64::MAX))[..until.len()], weathers(&until), "seed {seed}");
+            sound(&e, &on, hour_at, "two days on");
+        }
     }
 }

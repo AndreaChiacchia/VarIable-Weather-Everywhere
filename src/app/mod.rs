@@ -11,6 +11,7 @@ pub mod draw;
 pub mod host;
 pub mod moments;
 pub mod notice;
+pub mod outlook;
 pub mod pages;
 pub mod place;
 pub mod report;

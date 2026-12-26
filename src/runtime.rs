@@ -42,8 +42,6 @@ const SEASON_CHECK_MS: u64 = 10_000;
 const MAX_TICK_GAP_MS: u64 = 2_000;
 /// How often the weather is written to the state file (and at every change).
 const STATE_SAVE_MS: u64 = 15_000;
-/// The weather is planned this much further than the phone's app asks (in-game hours).
-const PLAN_MORE_HOURS: f32 = 1.0;
 /// How often the schedule is written again when nothing in it is new (its times are).
 const SCHEDULE_MS: u64 = 15_000;
 /// How often the game's settings for its clouds and its schedule are looked at, for the log.
@@ -986,11 +984,10 @@ impl Runtime {
         self.weather.as_mut()?.go_back(saved, min, &there).then_some((clock.ms, hours))
     }
 
-    /// Plans the weather on, to beyond what the phone's app can ask for.
+    /// Plans the days ahead.
     fn plan(&mut self, look: &Look) {
-        let (hours, from) = (self.hours, look.clock_min);
         if let Some(w) = self.weather.as_mut() {
-            w.plan(look, hours.minutes(MOST_HOURS + PLAN_MORE_HOURS), |m| hours.hour(from + m));
+            w.plan_days(look);
         }
         self.last_plan = Some(look.clock_min);
     }
