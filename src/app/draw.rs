@@ -7,8 +7,8 @@
 #![allow(clippy::too_many_arguments)]
 
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap, LinearGradient, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point,
-    RadialGradient, Rect, Shader, SpreadMode, Stroke, Transform,
+    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point,
+    RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
 };
 use ttf_parser::{Face, OutlineBuilder, Tag};
 
@@ -165,6 +165,14 @@ pub enum Icon {
     Rain,
     Storm,
     Hurricane,
+    /// The best moments: a parasol, a car without a roof, wet streets by night, the sun going down, a sky
+    /// full of stars, and the sun behind mist.
+    Beach,
+    Car,
+    Neon,
+    Sunset,
+    Stars,
+    Dawn,
 }
 
 /// The small signs beside a heading, with their width and height.
@@ -176,6 +184,11 @@ pub enum Sign {
     Calendar,
     Warning,
     Bell,
+    /// These and the bell are for the tabs too.
+    Weather,
+    Thermometer,
+    Sunrise,
+    Star,
 }
 
 impl Sign {
@@ -185,7 +198,7 @@ impl Sign {
             Sign::Drop => (24.0, 34.0),
             Sign::Clock | Sign::Calendar => (30.0, 30.0),
             Sign::Warning => (32.0, 30.0),
-            Sign::Bell => (30.0, 34.0),
+            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star => (34.0, 34.0),
         }
     }
 }
@@ -196,7 +209,28 @@ const ARMS: &str = "M-14 -2 C-16 -16 -4 -25 14 -27 C5 -23 3 -19 2 -13 Z M14 2 C1
 const PIN: &str = "M13 1 C6.4 1 1 6.3 1 12.8 C1 21 13 33 13 33 C13 33 25 21 25 12.8 C25 6.3 19.6 1 13 1 Z M13 17.5 C11.21 17.5 9.56 16.55 8.67 15 C7.78 13.45 7.78 11.55 8.67 10 C9.56 8.45 11.21 7.5 13 7.5 C14.79 7.5 16.44 8.45 17.33 10 C18.22 11.55 18.22 13.45 17.33 15 C16.44 16.55 14.79 17.5 13 17.5 Z";
 const DROP: &str = "M12 2 C12 2 2 14 2 21.5 C2 25.07 3.91 28.37 7 30.16 C10.09 31.95 13.91 31.95 17 30.16 C20.09 28.37 22 25.07 22 21.5 C22 14 12 2 12 2 Z";
 const WARNING: &str = "M16 2 L31 28 L1 28 Z";
-const BELL: &str = "M15 2 C13.6 2 12.5 3.1 12.5 4.6 C8.4 5.7 6 9.2 6 14 C6 20.5 3 22.3 3 25.5 L27 25.5 C27 22.3 24 20.5 24 14 C24 9.2 21.6 5.7 17.5 4.6 C17.5 3.1 16.4 2 15 2 Z M11 28 L19 28 C19 30.4 17.3 32 15 32 C12.7 32 11 30.4 11 28 Z";
+/// The signs of the tabs, in lines.
+const CLOUD_LINE: &str = "M11 27 L24 27 C27.05 26.87 29.52 24.46 29.73 21.41 C29.93 18.36 27.81 15.64 24.8 15.1 C23.28 11.62 19.63 9.58 15.87 10.09 C12.11 10.6 9.14 13.54 8.6 17.3 C6.02 18.05 4.49 20.7 5.13 23.3 C5.78 25.91 8.37 27.54 11 27 Z M20.5 9.5 C22.58 8.69 24.94 9.11 26.62 10.58 C28.3 12.05 29.02 14.33 28.5 16.5 M24.5 3.5 L24.5 5.5 M31.5 7 L30 8.4";
+const THERMOMETER: &str = "M13.5 19.5 L13.5 8 C13.5 6.07 15.07 4.5 17 4.5 C18.93 4.5 20.5 6.07 20.5 8 L20.5 19.5 C22.93 21.05 24.05 24.03 23.24 26.8 C22.43 29.57 19.89 31.48 17 31.48 C14.11 31.48 11.57 29.57 10.76 26.8 C9.95 24.03 11.07 21.05 13.5 19.5 Z M17 12 L17 24";
+const SUNRISE: &str = "M9 22 C9 17.58 12.58 14 17 14 C21.42 14 25 17.58 25 22 M3 22 L31 22 M9 28 L25 28 M17 6 L17 9.5 M5.7 10.7 L8.2 13.2 M28.3 10.7 L25.8 13.2";
+const STAR: &str = "M17 4.5 L20.9 12.5 L29.7 13.7 L23.3 19.8 L24.9 28.5 L17 24.3 L9.1 28.5 L10.7 19.8 L4.3 13.7 L13.1 12.5 Z";
+const BELL: &str = "M8 24 L8 15 C8 10.03 12.03 6 17 6 C21.97 6 26 10.03 26 15 L26 24 L28.5 26.5 L5.5 26.5 Z M14 30.5 L20 30.5";
+/// The parts of the pictures of the best moments.
+const SHADE: &str = "M8 30 C9.16 22.25 14.75 15.89 22.28 13.74 C29.82 11.59 37.92 14.04 43 20 Z";
+const SHADE_WHITE: &str = "M8 30 C9.79 24.33 14 19.75 19.5 17.5 L25 25 Z";
+const WAVES: &str = "M4 55 C10 50 15 50 21 55 C27 60 32 60 38 55 C44 50 49 50 60 54";
+const CAR: &str = "M5 42 C5 36 7 34 13 33 L22 32 L30 24 L36 24 L33 32 L47 32 C55 32 59 35 59 41 L59 44 L5 44 Z";
+const HOUSES: &str = "M10 6 L24 6 L24 38 L10 38 Z M28 14 L40 14 L40 38 L28 38 Z M44 9 L55 9 L55 38 L44 38 Z";
+const WINDOWS: &str = "M14 12 L20 12 M14 19 L20 19 M14 26 L20 26 M32 20 L36 20 M32 27 L36 27 M48 15 L51 15 M48 22 L51 22 M48 29 L51 29";
+const PINK: &str = "M12 48 L22 48 M30 47 L39 47 M46 48 L54 48";
+const BLUE: &str = "M9 55 L25 55 M31 55 L43 55 M48 55 L55 55";
+const HALF_SUN: &str = "M12 40 C12 28.95 20.95 20 32 20 C43.05 20 52 28.95 52 40 Z";
+const HALF_SUN_IN: &str = "M17 40 C17 31.72 23.72 25 32 25 C40.28 25 47 31.72 47 40 Z";
+const GLOW: &str = "M14 48 L50 48 M22 56 L42 56";
+const GLOW_RAYS: &str = "M32 8 L32 13 M9 18 L13 21.5 M55 18 L51 21.5";
+const STARS: &str = "M24 8 L28 19 L39 23 L28 27 L24 38 L20 27 L9 23 L20 19 Z M46 30 L48.5 37 L55.5 39.5 L48.5 42 L46 49 L43.5 42 L36.5 39.5 L43.5 37 Z";
+/// The dark spots of the moon: across, down and how big, on a face of 100.
+const SPOTS: [(f32, f32, f32); 4] = [(36.0, 36.0, 9.0), (58.0, 28.0, 6.0), (62.0, 58.0, 11.0), (38.0, 66.0, 7.0)];
 
 /// A path written as SVG has it: M, L and C with absolute numbers, and Z.
 fn shape(d: &str) -> Option<Path> {
@@ -255,6 +289,15 @@ fn puff(x: f32, y: f32, r: f32, inner: u32, outer: u32) -> Option<Shader<'static
 
 fn circle(x: f32, y: f32, r: f32) -> Option<Path> {
     PathBuilder::from_circle(x, y, r)
+}
+
+/// From one point to the next.
+fn along(points: &[(f32, f32)]) -> Option<Path> {
+    let (first, rest) = points.split_first()?;
+    let mut b = PathBuilder::new();
+    b.move_to(first.0, first.1);
+    rest.iter().for_each(|&(x, y)| b.line_to(x, y));
+    b.finish()
 }
 
 /// A box with round corners.
@@ -338,7 +381,7 @@ impl<'a> Canvas<'a> {
 
     fn stroke(&mut self, path: Option<Path>, ink: Ink, width: f32, at: Transform) {
         if let Some(path) = path {
-            let stroke = Stroke { width, line_cap: LineCap::Round, ..Stroke::default() };
+            let stroke = Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
             self.map.stroke_path(&path, &solid(ink), &stroke, at, None);
         }
     }
@@ -371,6 +414,11 @@ impl<'a> Canvas<'a> {
 
     /// Writes `text` in a line whose top is at `y` and which is `line` high. Where it ends.
     pub fn text(&mut self, text: &str, x: f32, y: f32, line: f32, size: f32, w: Weight, align: Align) -> f32 {
+        self.text_ink(text, x, y, line, size, w, align, WHITE)
+    }
+
+    /// The same in another color.
+    pub fn text_ink(&mut self, text: &str, x: f32, y: f32, line: f32, size: f32, w: Weight, align: Align, ink: Ink) -> f32 {
         let width = self.font.width(text, size, w);
         let left = match align {
             Align::Left => x,
@@ -381,7 +429,7 @@ impl<'a> Canvas<'a> {
         let base = y + (line - size * 1.21) / 2.0 + size * 0.969;
         let path = self.font.outline(text, left, base, size, w);
         if let Some(path) = path {
-            self.map.fill_path(&path, &solid(WHITE), FillRule::Winding, Transform::identity(), None);
+            self.map.fill_path(&path, &solid(ink), FillRule::Winding, Transform::identity(), None);
         }
         left + width
     }
@@ -425,7 +473,7 @@ impl<'a> Canvas<'a> {
         match sign {
             Sign::Pin => self.fill(shape(PIN), &solid(WHITE), at),
             Sign::Drop => self.fill(shape(DROP), &solid(WHITE), at),
-            Sign::Bell => self.fill(shape(BELL), &solid(WHITE), at),
+            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star => self.line_sign(sign, x, y, WHITE),
             Sign::Clock => {
                 self.stroke(circle(15.0, 15.0, 12.5), WHITE, 3.0, at);
                 self.stroke(shape("M15 8 L15 15 L20 18"), WHITE, 3.0, at);
@@ -441,6 +489,88 @@ impl<'a> Canvas<'a> {
                 self.stroke(shape("M16 11 L16 19 M16 23.5 L16 24"), red, 3.5, at);
             }
         }
+    }
+
+    /// One of the tabs' signs, in lines of this ink.
+    pub fn line_sign(&mut self, sign: Sign, x: f32, y: f32, ink: Ink) {
+        let at = Transform::from_translate(x, y);
+        let lines = match sign {
+            Sign::Weather => CLOUD_LINE,
+            Sign::Thermometer => THERMOMETER,
+            Sign::Sunrise => SUNRISE,
+            Sign::Star => STAR,
+            _ => BELL,
+        };
+        self.stroke(shape(lines), ink, 2.8, at);
+        if sign == Sign::Thermometer {
+            self.fill(circle(17.0, 25.0, 3.0), &solid(ink), at);
+        }
+    }
+
+    /// A line through these points.
+    pub fn line(&mut self, points: &[(f32, f32)], ink: Ink, width: f32) {
+        self.stroke(along(points), ink, width, Transform::identity());
+    }
+
+    /// The same, in dots so far apart.
+    pub fn dotted(&mut self, points: &[(f32, f32)], ink: Ink, width: f32, apart: f32) {
+        let Some(path) = along(points) else { return };
+        let dash = StrokeDash::new(vec![0.5, apart], 0.0);
+        let stroke = Stroke { width, line_cap: LineCap::Round, dash, ..Stroke::default() };
+        self.map.stroke_path(&path, &solid(ink), &stroke, Transform::identity(), None);
+    }
+
+    /// What is under a line through these points, down to `base`.
+    pub fn under(&mut self, points: &[(f32, f32)], base: f32, ink: Ink) {
+        let (Some(first), Some(last)) = (points.first(), points.last()) else { return };
+        let all: Vec<_> = points.iter().copied().chain([(last.0, base), (first.0, base)]).collect();
+        self.fill(along(&all), &solid(ink), Transform::identity());
+    }
+
+    /// A round dot, with a ring around it if it has one.
+    pub fn dot(&mut self, x: f32, y: f32, r: f32, ink: Ink, ring: Option<(Ink, f32)>) {
+        self.fill(circle(x, y, r), &solid(ink), Transform::identity());
+        if let Some((ink, width)) = ring {
+            self.stroke(circle(x, y, r), ink, width, Transform::identity());
+        }
+    }
+
+    /// The sun, with its middle here.
+    pub fn sun_at(&mut self, x: f32, y: f32, r: f32) {
+        self.sun(x, y, r, Transform::identity());
+    }
+
+    /// The moon as it looks from the north: so much of it lit, from the right or from the left.
+    pub fn moon_face(&mut self, x: f32, y: f32, size: f32, lit: f32, right: bool) {
+        /// Half as wide as the face, on one of 100.
+        const R: f32 = 46.0;
+        let k = size / 100.0;
+        let at = Transform::from_row(k, 0.0, 0.0, k, x, y);
+        self.fill(circle(50.0, 50.0, R), &solid((hex(0x0B1C3A), 0.75)), at);
+        // The edge of the light is half of an ellipse: on the dark side of the middle once more than half
+        // of it is lit.
+        let (out, edge) = (if right { R } else { -R }, (1.0 - 2.0 * lit.clamp(0.0, 1.0)) * if right { R } else { -R });
+        let (k1, up, down) = (0.5523, 50.0 - R, 50.0 + R);
+        let mut b = PathBuilder::new();
+        b.move_to(50.0, up);
+        b.cubic_to(50.0 + out * k1, up, 50.0 + out, 50.0 - R * k1, 50.0 + out, 50.0);
+        b.cubic_to(50.0 + out, 50.0 + R * k1, 50.0 + out * k1, down, 50.0, down);
+        b.cubic_to(50.0 + edge * k1, down, 50.0 + edge, 50.0 + R * k1, 50.0 + edge, 50.0);
+        b.cubic_to(50.0 + edge, 50.0 - R * k1, 50.0 + edge * k1, up, 50.0, up);
+        b.close();
+        let Some(light) = b.finish() else { return };
+        self.map.fill_path(&light, &solid((hex(0xF1F2F0), 1.0)), FillRule::Winding, at, None);
+        if size > 60.0
+            && let Some(mut only) = Mask::new(self.map.width(), self.map.height())
+        {
+            only.fill_path(&light, FillRule::Winding, true, at);
+            for (x, y, r) in SPOTS {
+                if let Some(spot) = circle(x, y, r) {
+                    self.map.fill_path(&spot, &solid((hex(0xB9BFC9), 0.55)), FillRule::Winding, at, Some(&only));
+                }
+            }
+        }
+        self.stroke(circle(50.0, 50.0, R), glass(0.45), if size > 60.0 { 2.0 } else { 4.0 }, at);
     }
 
     /// Draws `icon` in a square of `size` with its corner at `x`, `y`.
@@ -499,6 +629,47 @@ impl<'a> Canvas<'a> {
                 self.cloud(true, on(5.0, -7.0, 0.98));
                 self.drops(&[19.0, 47.0], 50.0, 5.0, at);
                 self.fill(shape(BOLT), &solid((hex(0xFFE03D), 1.0)), at);
+            }
+            Icon::Beach => {
+                self.sun(46.0, 16.0, 8.0, at);
+                self.fill(shape(SHADE), &solid((hex(0xFF7A59), 1.0)), at);
+                self.fill(shape(SHADE_WHITE), &solid(WHITE), at);
+                self.stroke(shape("M26 23 L36 54"), (hex(0xE8EDF0), 1.0), 3.0, at);
+                self.stroke(shape(WAVES), (RAIN, 1.0), 4.0, at);
+            }
+            Icon::Car => {
+                self.fill(shape(CAR), &solid((hex(0xFF7A59), 1.0)), at);
+                self.stroke(shape("M30 24 L24 32"), WHITE, 3.0, at);
+                for x in [17.0, 46.0] {
+                    self.fill(circle(x, 45.0, 7.0), &solid((hex(0x17222E), 1.0)), at);
+                    self.stroke(circle(x, 45.0, 7.0), WHITE, 3.0, at);
+                }
+            }
+            Icon::Neon => {
+                self.fill(shape(HOUSES), &solid((hex(0x23365C), 1.0)), at);
+                self.stroke(shape(WINDOWS), (hex(0xFFD15C), 1.0), 3.0, at);
+                self.stroke(shape("M4 41 L60 41"), WHITE, 3.0, at);
+                self.stroke(shape(PINK), (hex(0xFF6FB1), 1.0), 3.0, at);
+                self.stroke(shape(BLUE), (RAIN, 1.0), 3.0, at);
+            }
+            Icon::Sunset => {
+                self.fill(shape(HALF_SUN), &solid((hex(0xF7A62C), 1.0)), at);
+                self.fill(shape(HALF_SUN_IN), &solid((hex(0xFFC64F), 1.0)), at);
+                self.stroke(shape("M4 40 L60 40"), WHITE, 3.0, at);
+                self.stroke(shape(GLOW), (hex(0xFF8D5C), 1.0), 4.0, at);
+                self.stroke(shape(GLOW_RAYS), (hex(0xFFC24A), 1.0), 3.0, at);
+            }
+            Icon::Stars => {
+                self.fill(shape(STARS), &solid(WHITE), at);
+                for (x, y, r) in [(48.0, 12.0, 2.5), (14.0, 46.0, 2.5), (29.0, 55.0, 2.0)] {
+                    self.fill(circle(x, y, r), &solid(WHITE), at);
+                }
+            }
+            Icon::Dawn => {
+                self.sun(32.0, 19.0, 8.0, at);
+                self.stroke(shape("M10 36 L40 36 M48 36 L54 36"), glass(0.95), 4.0, at);
+                self.stroke(shape("M6 45 L18 45 M26 45 L58 45"), glass(0.75), 4.0, at);
+                self.stroke(shape("M14 54 L48 54"), glass(0.55), 4.0, at);
             }
             Icon::Hurricane => {
                 let at = on(32.0, 32.0, 1.0);
@@ -592,7 +763,9 @@ mod tests {
 
     #[test]
     fn every_shape_can_be_read() {
-        for d in [MOON, BOLT, ARMS, PIN, DROP, WARNING, BELL] {
+        let signs = [MOON, BOLT, ARMS, PIN, DROP, WARNING, BELL, CLOUD_LINE, THERMOMETER, SUNRISE, STAR];
+        let moments = [SHADE, SHADE_WHITE, WAVES, CAR, HOUSES, WINDOWS, PINK, BLUE, HALF_SUN, HALF_SUN_IN, GLOW, GLOW_RAYS, STARS];
+        for d in signs.into_iter().chain(moments) {
             assert!(shape(d).is_some_and(|p| p.len() >= 4), "{d}");
         }
     }
@@ -615,6 +788,26 @@ mod tests {
         assert_eq!(c.fitting(text, wide + 1.0, 25.0, Weight::Medium), Some(25.0));
         assert!(c.fitting(text, wide * 0.9, 25.0, Weight::Medium).is_some_and(|s| (SMALLEST..25.0).contains(&s)));
         assert_eq!(c.fitting(text, wide * 0.5, 25.0, Weight::Medium), None);
+    }
+
+    #[test]
+    fn as_much_of_the_moon_is_light_as_is_lit() {
+        let font = Font::new().unwrap();
+        // How many points are light, on the left half and on the right one.
+        let light = |lit, right| {
+            let mut c = Canvas::new(&font, 50, 50).unwrap();
+            c.moon_face(0.0, 0.0, 50.0, lit, right);
+            let rgba = c.bytes().as_chunks::<4>().0;
+            let of = |half: std::ops::Range<usize>| (0..2_500).filter(|i| half.contains(&(i % 50)) && rgba[*i][0] > 200).count() as f32;
+            (of(0..25), of(25..50))
+        };
+        let whole = light(1.0, true).0 + light(1.0, true).1;
+        for (lit, right) in [(0.1, true), (0.25, false), (0.5, true), (0.75, false), (0.9, true)] {
+            let (l, r) = light(lit, right);
+            assert!(((l + r) / whole - lit).abs() < 0.05, "{lit}: {l} and {r} of {whole}");
+            assert!(if right { r > l } else { l > r });
+        }
+        assert!(light(0.0, true) == (0.0, 0.0) && whole > 1_300.0);
     }
 
     #[test]

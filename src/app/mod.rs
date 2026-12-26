@@ -9,6 +9,7 @@
 pub mod alerts;
 pub mod draw;
 pub mod host;
+pub mod moments;
 pub mod notice;
 pub mod pages;
 pub mod place;
@@ -34,6 +35,8 @@ const STEP: f32 = 170.0;
 pub mod press {
     pub const UP: u32 = 1;
     pub const DOWN: u32 = 2;
+    pub const LEFT: u32 = 4;
+    pub const RIGHT: u32 = 8;
     pub const ACCEPT: u32 = 16;
     pub const BACK: u32 = 32;
 }
@@ -45,7 +48,46 @@ pub enum Page {
     Rain,
     Hours,
     Tomorrow,
+    Temperature,
+    /// The sun and the moon.
+    Sky,
+    Moments,
     Alerts,
+}
+
+/// The tabs at the bottom, in order: left and right go from one to the next, and round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Weather,
+    Temperature,
+    Sky,
+    Moments,
+    Alerts,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 5] = [Tab::Weather, Tab::Temperature, Tab::Sky, Tab::Moments, Tab::Alerts];
+
+    /// The one that a page is in: what a card opens is in the first.
+    pub const fn of(page: Page) -> Tab {
+        match page {
+            Page::Now | Page::Rain | Page::Hours | Page::Tomorrow => Tab::Weather,
+            Page::Temperature => Tab::Temperature,
+            Page::Sky => Tab::Sky,
+            Page::Moments => Tab::Moments,
+            Page::Alerts => Tab::Alerts,
+        }
+    }
+
+    const fn opens(self) -> Page {
+        match self {
+            Tab::Weather => Page::Now,
+            Tab::Temperature => Page::Temperature,
+            Tab::Sky => Page::Sky,
+            Tab::Moments => Page::Moments,
+            Tab::Alerts => Page::Alerts,
+        }
+    }
 }
 
 /// A card of the first page that can be chosen, in the order they are in.
@@ -97,11 +139,20 @@ impl Ui {
         }
     }
 
+    /// To the tab `by` further on.
+    fn turn(&mut self, by: isize) {
+        let at = Tab::ALL.iter().position(|&t| t == Tab::of(self.page)).unwrap_or_default();
+        let to = (at as isize + by).rem_euclid(Tab::ALL.len() as isize) as usize;
+        (self.page, self.scroll) = (Tab::ALL[to].opens(), 0.0);
+    }
+
     /// One press. Whether the app used it: a Back it didn't use closes the app.
     fn press(&mut self, press: u32, cards: &[Card]) -> bool {
         match press {
             press::UP => self.go(-1, cards),
             press::DOWN => self.go(1, cards),
+            press::LEFT => self.turn(-1),
+            press::RIGHT => self.turn(1),
             press::ACCEPT if self.page == Page::Now && cards.contains(&self.card) => {
                 (self.page, self.scroll) = (self.card.opens(), 0.0);
             }
@@ -113,8 +164,13 @@ impl Ui {
     }
 
     /// What the player should hear of a press that brought them here from `was`.
-    fn sound(&self, was: &Ui) -> Option<Sound> {
+    fn sound(&self, was: &Ui, press: u32) -> Option<Sound> {
         if self.page != was.page {
+            match press {
+                press::LEFT => return Some(Sound::Previous),
+                press::RIGHT => return Some(Sound::Next),
+                _ => {}
+            }
             return Some(if self.page == Page::Now { Sound::Back } else { Sound::Open });
         }
         match self.card.partial_cmp(&was.card)?.then(self.scroll.partial_cmp(&was.scroll)?) {
@@ -151,7 +207,7 @@ impl App {
     }
 
     /// What `change` answers, and what is to be heard of it.
-    fn change(&self, change: impl FnOnce(&mut State) -> bool) -> (bool, Option<Sound>) {
+    fn change(&self, press: u32, change: impl FnOnce(&mut State) -> bool) -> (bool, Option<Sound>) {
         let mut state = self.state();
         let was = state.ui;
         let used = change(&mut state);
@@ -159,7 +215,7 @@ impl App {
             state.news = true;
             self.wake.notify_all();
         }
-        (used, state.ui.sound(&was))
+        (used, state.ui.sound(&was, press))
     }
 
     /// The player opened it: at its first page.
@@ -174,12 +230,17 @@ impl App {
 
     /// Whether the app used it (see [`Ui::press`]), and the sound it makes.
     pub fn press(&self, press: u32) -> (bool, Option<Sound>) {
-        self.change(|s| s.ui.press(press, &s.cards))
+        self.change(press, |s| {
+            // (Without the mod's weather there are no tabs.)
+            let nowhere = s.report.is_none() && matches!(press, press::LEFT | press::RIGHT);
+            nowhere || s.ui.press(press, &s.cards)
+        })
     }
 
     /// The mouse wheel turned, up is positive. The sound it makes.
     pub fn wheel(&self, notches: i32) -> Option<Sound> {
-        let went = self.change(|s| {
+        let press = if notches > 0 { press::UP } else { press::DOWN };
+        let went = self.change(press, |s| {
             s.ui.go(-notches.signum(), &s.cards);
             true
         });
@@ -282,7 +343,7 @@ mod tests {
             let was = ui;
             ui.press(press, &ALL);
             ui.most = 200.0;
-            ui.sound(&was)
+            ui.sound(&was, press)
         };
         // The first card is chosen already, and nothing is above it.
         assert_eq!([UP, DOWN, DOWN, DOWN, UP].map(&mut heard), [None, Some(Sound::Next), Some(Sound::Next), None, Some(Sound::Previous)]);
@@ -299,14 +360,47 @@ mod tests {
         ui.scroll = 300.0;
         let was = ui;
         ui.press(DOWN, &ALL);
-        assert_eq!(ui.sound(&was), None);
+        assert_eq!(ui.sound(&was, DOWN), None);
         let mut heard = |press| {
             let was = ui;
             ui.press(press, &ALL);
-            ui.sound(&was)
+            ui.sound(&was, press)
         };
         // Back to the cards; the Back that closes the app is heard when it has closed (`host`).
         assert_eq!([BACK, BACK].map(&mut heard), [Some(Sound::Back), None]);
+    }
+
+    #[test]
+    fn left_and_right_go_round_the_tabs() {
+        let mut ui = Ui { most: 500.0, ..Ui::default() };
+        let mut heard = |press| {
+            let was = ui;
+            assert!(ui.press(press, &ALL));
+            (ui.page, ui.sound(&was, press))
+        };
+        let pages = [Page::Temperature, Page::Sky, Page::Moments, Page::Alerts, Page::Now];
+        assert_eq!([RIGHT; 5].map(&mut heard), pages.map(|p| (p, Some(Sound::Next))));
+        assert_eq!([LEFT; 2].map(&mut heard), [Page::Alerts, Page::Moments].map(|p| (p, Some(Sound::Previous))));
+        assert_eq!(heard(BACK), (Page::Now, Some(Sound::Back)));
+        // From a page that a card has opened too, and at its top.
+        assert_eq!(heard(ACCEPT), (Page::Rain, Some(Sound::Open)));
+        heard(DOWN);
+        assert_eq!(heard(RIGHT), (Page::Temperature, Some(Sound::Next)));
+        assert_eq!(ui.scroll, 0.0);
+        for tab in Tab::ALL {
+            assert_eq!(Tab::of(tab.opens()), tab);
+        }
+    }
+
+    #[test]
+    fn without_the_mods_weather_there_are_no_tabs() {
+        let app = App::default();
+        app.opened();
+        app.tell(None, 5);
+        assert_eq!(app.press(RIGHT), (true, None));
+        app.tell(Some(stormy()), 10);
+        assert_eq!(app.press(RIGHT), (true, Some(Sound::Next)));
+        assert!(app.is_on(Page::Temperature));
     }
 
     #[test]

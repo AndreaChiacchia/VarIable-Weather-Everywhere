@@ -3265,6 +3265,17 @@ pub fn clock_minutes(year: u32, month: u32, day: u32, hour: u32, minute: u32) ->
     days * 1440 + hour as i64 * 60 + minute as i64
 }
 
+/// The day of these minutes: its month (from 0), its day, and which day of the week it is (0 = Monday).
+pub fn calendar(minutes: i64) -> (usize, i64, usize) {
+    let days = minutes.div_euclid(1440);
+    // Counted from a 1 March on, in rounds of 400 years.
+    let since = (days - 1).rem_euclid(146_097);
+    let year = (since - since / 1_460 + since / 36_524 - since / 146_096) / 365;
+    let of_year = since - (365 * year + year / 4 - year / 100);
+    let m = (5 * of_year + 2) / 153;
+    ((m as usize + 2) % 12, of_year - (153 * m + 2) / 5 + 1, (days + 1).rem_euclid(7) as usize)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3280,6 +3291,27 @@ mod tests {
 
     fn look(now: u64, min: i64, busy: bool, holder: Holder) -> Look {
         Look { now_ms: now, clock_min: min, busy, quiet: false, from: hash::SUNNY, to: hash::SUNNY, blend: 0.0, holder, hour: 12 }
+    }
+
+    #[test]
+    fn the_calendar_gives_the_day_back() {
+        // A Tuesday, and every day of eight years after it.
+        assert_eq!(calendar(1_062_150_358), (7, 27, 1));
+        assert_eq!(calendar(clock_minutes(2024, 1, 29, 23, 59)), (1, 29, 3));
+        let mut weekday = 1;
+        for year in 2020..2028 {
+            for month in 0..12u32 {
+                for day in 1..=28 {
+                    let minutes = clock_minutes(year, month, day, 13, 5);
+                    let (m, d, w) = calendar(minutes);
+                    assert_eq!((m, d), (month as usize, day as i64), "{year}");
+                    if day > 1 {
+                        assert_eq!(w, (weekday + 1) % 7);
+                    }
+                    weekday = w;
+                }
+            }
+        }
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub mod heat;
 pub mod hook;
 pub mod left_sky;
 pub mod log;
+pub mod moon;
 pub mod names;
 pub mod os;
 #[cfg(target_os = "linux")]
@@ -93,6 +94,7 @@ fn bring_up(cfg: config::Config, img: &game::Image, commands: HashMap<u64, usize
     let eng = game::Engine::find(img);
     let mut rt = runtime::Runtime::new(cfg, natives, eng, os::seed());
     rt.clouds = Some(clouds::Clouds::find(img));
+    rt.moon = moon::Watch::find(img);
     rt.load_state(state);
     if !rt.prepare() {
         log!("nothing the mod can do in this build: it stays off");

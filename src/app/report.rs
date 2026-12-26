@@ -6,6 +6,7 @@ use super::draw::Icon;
 use super::words::{Day, Language, capital};
 use crate::brain::{Kind, SpellKind};
 use crate::heat::Heat;
+use crate::moon::Moon;
 
 /// How far ahead the app looks, in in-game hours: to the end of tomorrow, whatever the hour is.
 /// Beyond the mod's own plan of a day it is as the plan would go on now.
@@ -62,6 +63,8 @@ pub struct Report {
     pub metric: bool,
     /// Sunrise and sunset, in minutes of the day.
     pub sun: (i64, i64),
+    /// The moon in the game's sky, where it is known.
+    pub moon: Option<Moon>,
     /// How fast the wind is, in that unit.
     pub wind: Option<u32>,
     pub whose: Whose,
@@ -411,8 +414,49 @@ impl Report {
         Some(Warning { from: within[first].0, to: within[last].1, storms: before.map(|(from, ..)| *from) })
     }
 
+    /// The minutes of play until then, as far as the plan tells.
+    pub fn play_until(&self, min: i64) -> Option<i64> {
+        let next = self.spans.iter().position(|s| s.from > min).unwrap_or(self.spans.len());
+        // Between two weathers, or as fast as between the last two (or the first and now).
+        let (a, b) = match next {
+            _ if self.spans.len() < 2 || min >= self.end => return None,
+            0 => return Some(0),
+            n if n == self.spans.len() => (n - 2, n - 1),
+            n => (n - 1, n),
+        };
+        // (Counted from now: the game's minutes are too many for an `f32`.)
+        let at = |i: usize| ((self.spans[i].from - self.now).max(0) as f32, if i == 0 { 0.0 } else { self.spans[i].play as f32 });
+        let ((from, play), (to, later)) = (at(a), at(b));
+        (to > from).then(|| (play + (later - play) * ((min - self.now) as f32 - from) / (to - from)).round().max(0.0) as i64)
+    }
+
+    /// How warm it is at a time to come. A weather that comes takes a while to change that.
+    pub fn warmth(&self, min: i64) -> Option<f32> {
+        const TAKES: i64 = 26;
+        let heat = |sky: &Option<Sky>| sky.as_ref().and_then(|s| s.heat).map(|h| h.exact(min));
+        let i = self.spans.iter().rposition(|s| s.from - TAKES / 2 <= min).filter(|_| min < self.end)?;
+        let (now, part) = (heat(&self.spans[i].sky)?, (min - self.spans[i].from + TAKES / 2) as f32 / TAKES as f32);
+        if i == 0 || part >= 1.0 {
+            return Some(now);
+        }
+        let before = heat(&self.spans[i - 1].sky)?;
+        Some(before + (now - before) * part * part * (3.0 - 2.0 * part))
+    }
+
+    /// The warmth of the next 24 hours, every few minutes. Empty where it isn't known.
+    pub fn warmths(&self) -> Vec<(i64, f32)> {
+        const EVERY: i64 = 10;
+        (0..=DAY / EVERY).map(|i| self.now + i * EVERY).filter_map(|min| Some((min, self.warmth(min)?))).collect()
+    }
+
+    /// The midnight of the night that is, or the next one.
+    pub fn midnight(&self) -> i64 {
+        let night_goes_on = self.now.rem_euclid(DAY) < self.sun.0;
+        if night_goes_on { self.now.div_euclid(DAY) * DAY } else { self.tomorrow() }
+    }
+
     /// The weathers from one minute to another: from when, to when, and what.
-    fn within(&self, from: i64, to: i64) -> impl Iterator<Item = (i64, i64, &Sky)> {
+    pub fn within(&self, from: i64, to: i64) -> impl Iterator<Item = (i64, i64, &Sky)> {
         self.until(to).map(move |(a, b, _, sky)| (a.max(from), b.min(to), sky)).filter(|(a, b, _)| b > a)
     }
 
@@ -504,6 +548,7 @@ pub mod tests {
             clock24: true,
             metric: true,
             sun: (6 * 60 + 50, 19 * 60 + 30),
+            moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
             wind: Some(24),
             whose: Whose::Mod,
             sky: spans[0].sky.clone(),
@@ -555,6 +600,32 @@ pub mod tests {
         assert_eq!(wet[1], Wet::Maybe);
         assert_eq!((wet[2], wet[8].words(Language::English)), (Wet::Dry, "Light"));
         assert!(report.wet_until(NOW + 60) && !with(&[(0, Kind::Clear)]).wet_until(NOW + DAY));
+    }
+
+    #[test]
+    fn a_change_of_the_weather_takes_a_while_to_warm() {
+        let mut r = with(&[(0, Kind::Clouds), (200, Kind::Sunny)]);
+        r.spans[1].sky.as_mut().unwrap().heat = Some(Heat::Now(31));
+        let at = |min: i64| r.warmth(NOW + min).unwrap();
+        assert_eq!([at(0), at(186), at(200), at(213), at(400)], [25.0, 25.0, 28.0, 31.0, 31.0]);
+        let all = r.warmths();
+        assert_eq!((all.len(), all[0], all[144]), (145, (NOW, 25.0), (NOW + DAY, 31.0)));
+        assert_eq!((with(&[]).warmths().len(), r.warmth(r.end)), (0, None));
+    }
+
+    #[test]
+    fn the_play_until_a_time_follows_the_plan() {
+        let r = stormy();
+        // (Each tenth in-game minute is one of play there.)
+        assert_eq!([0, 30, 100, 1_700, 2_000].map(|m| r.play_until(NOW + m)), [Some(0), Some(3), Some(9), Some(170), Some(201)]);
+        assert_eq!([r.play_until(r.end), with(&[(0, Kind::Clear)]).play_until(NOW + 5)], [None, None]);
+    }
+
+    #[test]
+    fn a_night_has_one_midnight() {
+        let at = |hour: i64| Report { now: NOW.div_euclid(DAY) * DAY + hour * HOUR, ..stormy() };
+        assert_eq!([at(12), at(23)].map(|r| r.midnight() - NOW.div_euclid(DAY) * DAY), [DAY; 2]);
+        assert_eq!(at(3).midnight(), NOW.div_euclid(DAY) * DAY);
     }
 
     #[test]

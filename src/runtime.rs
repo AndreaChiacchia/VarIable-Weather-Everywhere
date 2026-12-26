@@ -18,6 +18,7 @@ use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::heat::{self, Heat};
 use crate::left_sky::{self, Do, LeftSky, Phase};
+use crate::moon;
 use crate::names::Names;
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
@@ -75,6 +76,8 @@ pub struct Runtime {
     pub eng: game::Engine,
     /// How the game spreads the clouds of a new weather, for the log.
     pub clouds: Option<Clouds>,
+    /// The moon in the game's sky, for the phone's app.
+    pub moon: moon::Watch,
     last_clouds: u64,
     seed: u64,
     possible: bool,
@@ -276,6 +279,7 @@ impl Runtime {
             eng,
             seed,
             clouds: None,
+            moon: moon::Watch::default(),
             last_clouds: 0,
             possible: false,
             weather: None,
@@ -1180,6 +1184,11 @@ impl Runtime {
             (Some(up), Some(down)) if 0.0 < up && up < down && down < 24.0 => (up, down),
             _ => (6.5, 19.5),
         };
+        let sun = ((sun.0 * 60.0) as i64, (sun.1 * 60.0) as i64);
+        let (moon, line) = self.moon.look(sun, game_min);
+        if let Some(line) = line {
+            log!("{line}");
+        }
         let language = self.language();
         if !std::mem::replace(&mut self.words_logged, true) {
             // SAFETY: as above.
@@ -1194,7 +1203,8 @@ impl Runtime {
             now: game_min,
             clock24,
             metric,
-            sun: ((sun.0 * 60.0) as i64, (sun.1 * 60.0) as i64),
+            sun,
+            moon,
             wind: wind.filter(|v| (0.0..200.0).contains(v)).map(|v| (v * if metric { 3.6 } else { 2.237 }).round() as u32),
             whose,
             sky,
