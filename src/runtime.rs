@@ -463,7 +463,10 @@ impl Runtime {
             next.collect()
         });
         // Only PengVIn's build can answer the app.
-        let app = self.cfg.phone_forecast && cfg!(target_os = "linux");
+        #[cfg(target_os = "linux")]
+        let app = self.cfg.phone_forecast || crate::app::host::is_there();
+        #[cfg(not(target_os = "linux"))]
+        let app = false;
         let text = schedule.text(coming.as_deref(), self.mission_busy, app);
         let path = &self.schedule_path;
         if self.last_schedule.is_none() {
@@ -1300,34 +1303,40 @@ impl Runtime {
     /// sky to the game.
     fn forecast(&mut self, q: &Question, theirs: Option<(u32, f32)>) -> Option<(u32, f32)> {
         self.note_own_forecast(q, theirs);
+        let (weather, t) = self.told_in(q.hours, q.players_unit)?;
+        if !self.forecast_logged {
+            self.forecast_logged = true;
+            log!("the phone's Weather app asked for its forecast: it gets the mod's weather");
+        }
+        // By the game's own name for it, as the game answers.
+        Some((self.names.theirs(weather), t))
+    }
+
+    /// The weather `hours` in-game hours from now and how warm it is then, for an app that shows it:
+    /// the schedule file has what then came of it.
+    fn told_in(&mut self, hours: f32, players_unit: bool) -> Option<(u32, f32)> {
         let (look, game_min) = self.last_look?;
         let planned = self.hours;
         let after = |hours: f32| look.clock_min + planned.minutes(hours);
         let list = self.look_ahead()?;
         let then = |at: i64| list.iter().rev().find(|c| c.from_min <= at);
-        let at = after(q.hours);
+        let at = after(hours);
         let (weather, mix) = then(at).and_then(|c| Some((c.weather?, c.mix)))?;
         let near = NEAR_MIN as f32 / 60.0;
-        let around = [q.hours - near, q.hours + near].map(|h| then(after(h)).and_then(|c| c.weather).unwrap_or(weather));
-        let t = match self.by_hour(weather, mix, q.players_unit) {
-            Some(h) => h.at(game_min + (q.hours * 60.0).round() as i64),
-            None => self.temperature(weather, mix, q.players_unit)?,
+        let around = [hours - near, hours + near].map(|h| then(after(h)).and_then(|c| c.weather).unwrap_or(weather));
+        let t = match self.by_hour(weather, mix, players_unit) {
+            Some(h) => h.at(game_min + (hours * 60.0).round() as i64),
+            None => self.temperature(weather, mix, players_unit)?,
         };
-        if !self.forecast_logged {
-            self.forecast_logged = true;
-            log!("the phone's Weather app asked for its forecast: it gets the mod's weather");
-        }
         dlog!(
-            "forecast in {} h ({} of play): {} ({t:.0} degrees)",
-            q.hours,
+            "forecast in {hours} h ({} of play): {} ({t:.0} degrees)",
             self.real(look.clock_min, at),
             brain::hash_name(weather)
         );
         if let Some(s) = self.schedule.as_mut() {
-            s.told(game_min, q.hours, weather, t, around);
+            s.told(game_min, hours, weather, t, around);
         }
-        // By the game's own name for it, as the game answers.
-        Some((self.names.theirs(weather), t))
+        Some((weather, t))
     }
 
     fn holder(&self) -> Holder {
@@ -2121,8 +2130,21 @@ pub fn in_mission() -> bool {
     look_at(&RT, |rt| rt.as_ref().is_some_and(|rt| rt.mission == Mission::Yes)).unwrap_or(false)
 }
 
-/// The mod's own app has opened: the phone's sounds are made ready, on a script's thread. `None` as
-/// for [`report`].
+/// The mod's own app has opened, on a script's thread: the schedule file keeps what it tells for the
+/// hours that the game's own app has. `None` as for [`report`].
+#[cfg(target_os = "linux")]
+pub fn app_told() -> Option<()> {
+    const HOURS: [f32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 24.0];
+    for_app(|rt| {
+        if rt.schedule.is_some() {
+            for h in HOURS {
+                rt.told_in(h, true);
+            }
+        }
+    })
+}
+
+/// The phone's sounds are made ready, on a script's thread. `None` as for [`report`].
 #[cfg(target_os = "linux")]
 pub fn app_opened() -> Option<()> {
     // SAFETY: on a script's thread, as the caller is.

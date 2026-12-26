@@ -136,6 +136,35 @@ of a mix has). In a mission it shows the mission's weather, and the plan as it w
 Temperatures are those of the hour they stand at, and both they and times are in the units of your game
 settings. `phone_app = 0` leaves the app out.
 
+## Alerts
+
+With Weather+ on the phone, the mod tells you of the weather to come: a picture, the kind of weather and its
+hours, for seven seconds, with the phone's sound. They come two or three times on an in-game day, which is
+about once in 50 minutes of play.
+
+| Setting | On | What it tells | When |
+|---|---|---|---|
+| `alert_hurricanes` | yes | Hurricanes and tropical storms | Up to 8 in-game hours before, and again an hour before |
+| `alert_storms` | yes | Thunderstorms | An in-game hour before (5 minutes of play) |
+| `alert_heavy_rain`, `alert_rain`, `alert_light_rain` | yes | Rain, by how heavy it is | An in-game hour before |
+| `alert_heat` | yes | A day that gets to `alert_heat_from` (32 °C, 90 °F) or more | Two in-game hours before, with the peak |
+| `alert_fog` | yes | Fog | An in-game hour before |
+| `alert_morning` | yes | The day in a line: its temperatures and weather | When you wake up, or from 7:00 |
+| `alert_rain_ending` | no | The end of rain | 45 in-game minutes before |
+| `alert_clearing` | no | Open sky after at least five in-game hours without | 45 in-game minutes before |
+| `alert_long_spells` | no | A long spell | An in-game hour before |
+
+* **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
+  same weather again within two in-game hours isn't told, nor is weather that you slept into.
+* **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
+  play between two, but half a minute before a storm or a hurricane.
+* **They go by the plan**, so they come true unless a mission takes the sky or something sets the clock.
+* **A red dot** is on Weather+ after an alert until you open it. Its Alerts page has those of today and
+  yesterday, since you started the game.
+* **How they look**: as the phone's own notifications at the bottom right with PengVIn-fixes 0.3.3-f2 or
+  newer, else as a card of the game's on the right, or in the worst case as a line of PengVIn's.
+  `alert_look = card` always takes the card. `alerts = 0` turns all of it off.
+
 ## How often each weather comes
 
 Over 30,000 simulated hours of play with the default settings:
@@ -186,8 +215,8 @@ EARLIER: the weather the game showed, newest first
 ```
 
 * **Coming up** goes a day of the game ahead, as far as the phone does.
-* **The phone's app** gets a new entry when you open it, and one an hour while it stays open. It asks
-  for 1 to 5 hours from the minute it asks, and its tomorrow is 24 hours on. The weather that came is
+* **The phone's app** gets a new entry when you open it, Weather+ or the game's own, and the game's one an
+  hour while it stays open. They are for 1 to 5 hours from that minute, and tomorrow is 24 hours on. The weather that came is
   read from the game, not from the mod's plans. The names are the mod's: the app may word them
   differently.
 * **Earlier** has the last 60 weathers, a mission's own included. A mix has the share its stronger
