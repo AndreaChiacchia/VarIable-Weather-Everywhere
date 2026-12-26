@@ -5,7 +5,7 @@ use super::alerts::Past;
 use super::draw::Icon;
 use super::outlook::Chances;
 use super::words::{Day, Language, capital};
-use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
+use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, Unrest, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
 
@@ -104,6 +104,8 @@ pub struct Report {
     pub later: Vec<Later>,
     /// How often other settings had those drawn anew ([`crate::brain::Engine::retuned`]).
     pub retuned: u32,
+    /// How steady the forecast is just now: how much of those a midnight changes.
+    pub unrest: Option<Unrest>,
     /// The mod's weathers of the last day, as far as they are known ([`Report::remember`]): from when, to when
     /// and what.
     pub before: Vec<(i64, i64, Sky)>,
@@ -695,6 +697,7 @@ pub mod tests {
             later: Vec::new(),
             before: Vec::new(),
             retuned: 0,
+            unrest: None,
             alerts: None,
         }
     }

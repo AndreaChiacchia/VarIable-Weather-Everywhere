@@ -82,15 +82,27 @@ short one leads back to the plan.
 
 The six days behind that are a draft. At each midnight the mod draws a number: with odds of 10% the draft is
 drawn anew from its first day on (the one that is sure from then on), with 8% from the second, with 8% from the
-third and so on, and with 50% it stays (`Engine::new_day`). So the plan for the day after tomorrow comes as it is
-in 90% of all cases, and the ones for the days behind it in 74%, 55%, 36%, 21% and 10%. The weather that goes on over the midnight in question stays, and so does its
-spell. What comes after it is drawn by the same rules as all weather, whatever there was, so the spells are no other
-and no weather gets likelier or rarer. A test holds the two against each other over 13,000 days.
+third and so on, and with 50% it stays (`Engine::new_day`). So the plan for the day after tomorrow would come as it
+is in 90% of all cases, and the ones for the days behind it in 74%, 55%, 36%, 21% and 10%. The weather that goes on
+over the midnight in question stays, and so does its spell. What comes after it is drawn by the same rules as all
+weather, whatever there was, so the spells are no other and no weather gets likelier or rarer. A test holds the two
+against each other over 13,000 days.
+
+Those are the usual odds. There are steady periods with far lower ones and restless periods with up to twice as high
+ones (`Unrest`): the odds are times 0.05 to 1.95. Every 4 to 12 days the mod draws how steady it gets, anything from
+one end to the other. From then on it goes half of the way there each day, with a little up and down, so one
+period goes over into the next, and no two are alike. About a quarter of the time it is steady, and a quarter restless.
+In a very steady period, the plan for the seventh day comes as it is in up to 9 of 10 cases, in a very restless one
+hardly ever. A day further on is less sure than the one before it in all of them. The weather plays no part in how
+steady it is, so this makes none likelier or rarer either (else storms that are told for sure would come more often
+than others). The log says at each midnight how many of the midnights change something just now.
 
 How likely rain and storms are on those days (`src/app/outlook.rs`) is counted, not guessed: a copy of the engine
 goes through the midnights to come 240 times, once a tick, each time with other numbers of its own, and the mod looks
-on how many of the days it rains between 6:00 and 22:00. What the engine itself will draw plays no part in that. In
-2,800 simulated days, of those told with about 30% it rained on 29%, of those with 50% on 50%, and of those with 80% on 79%.
+on how many of the days it rains between 6:00 and 22:00. What the engine itself will draw plays no part in that, but
+the copy knows how steady the period is and how long it goes on, and draws the ones after it. So the chances hold in
+steady periods and in restless ones. In 4,300 simulated days, rain or storms told with about 95% in a steady period
+came in 95% of the cases, those told with 71% in a usual one in 70%, and those told with 40% in a restless one in 41%.
 The log has these chances for each day.
 
 The plan is on the mod's own clock (`src/clock.rs`), which goes with the game's: every in-game minute is
@@ -131,7 +143,8 @@ the figures timed until then. Such a file has no `time`, and its plan is taken o
 builds in between could time a mission's clock as the game's own: their files have no `timed`, and where that
 shows, their figures are left out. If it was over four times as slow or fast, the plan is drawn anew after
 the weather there is.) `sure` is up to when the plan is sure; another version may have had more
-or less of it, and all that was sure stays so.
+or less of it, and all that was sure stays so. `unrest` is how steady the forecast is, from 0 to 1,000, where that is
+going and for how many more days. Without it (up to 1.1.0) one is drawn, and the plan stays.
 It also has the settings last played with: with others, the draft is drawn anew.
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has

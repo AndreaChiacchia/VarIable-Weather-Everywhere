@@ -85,6 +85,12 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   before (a save from then, a mission tried again), the plan is the one from then. Only a jump on by over two
   days, or back by over three hours to a time it hasn't been at since the game was started, leaves out the
   dates: then the weathers planned come at their times of day from there on.
+* **Some weeks are easier to foretell than others.** There are steady periods, in which the draft hardly ever
+  changes, so that a storm six days ahead can be all but certain. In restless ones it changes at nearly every
+  midnight, and anything may still come. No two are alike: some are far steadier than others, they last from
+  a few days to two weeks, and one goes over into the next. A day further on is always less sure than the one
+  before it. The chances on the phone count with all that. Which period it is has nothing to do with the
+  weather, and today and tomorrow are sure in any.
 * **The plan outlasts updates and new settings.** What is sure stays as it was told, with its mixes, its versions
   and its fades, and so does the weather there is now. New settings count for the days after it: the draft is
   drawn anew with them. That goes for what you turn off as well: a hurricane that is told for tomorrow
@@ -132,7 +138,7 @@ at a time and six moments ahead; this one shows the plan itself.
   for the time from 6:00 to 22:00, in tens, and they hold: of ten days told with 60%, it rains on about six.
   Each day has a mark for how likely it is to stay mostly as told: *likely* (75% or more), *possible* (60%),
   *uncertain* (45%) or *very uncertain* (less). The day after tomorrow is the surest of them and the seventh
-  the least, and the nearer a day comes, the surer it gets.
+  the least. In a steady period all six can be likely, in a restless one hardly any.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
 
 ![The next seven days on the first page, tomorrow by the hour, and the days that may still change](weather-plus-days.jpg)

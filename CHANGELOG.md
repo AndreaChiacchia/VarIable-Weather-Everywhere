@@ -27,6 +27,8 @@
   are counted by playing the days ahead over and over (#22).
 - The weather is planned further ahead: today and tomorrow for sure (it was about a day), and six more in-game days
   as a draft, some of which may change at midnight. How often each weather and each spell comes stays the same.
+  How much changes goes up and down over the days: in steady periods even a storm six days ahead is all but
+  certain, in restless ones little is, and no two of them are alike (#22).
   New settings now show after the days that are sure, also what they turn off (it was gone at once), or right away
   with "New forecast". The plan of an older version is taken over as it is (#22).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the

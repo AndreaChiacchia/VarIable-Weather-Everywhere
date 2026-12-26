@@ -107,7 +107,7 @@ impl Outlook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::brain::{Fades, Holder, LongSpells, SunnyBreaks, Tuning, Variance, hash};
+    use crate::brain::{Fades, Holder, LongSpells, SunnyBreaks, Tuning, Unrest, Variance, hash};
 
     /// A day of the game's on the weather clock, and the first one here.
     const DAY_MIN: i64 = 3_600;
@@ -138,43 +138,62 @@ mod tests {
         }
     }
 
+    /// Something told of a day of the draft: what, in what a period, how likely, and whether it came so.
+    struct Told {
+        seed: u64,
+        same: bool,
+        period: usize,
+        chance: f32,
+        came: bool,
+    }
+
+    /// What was told each day for `long` days, and what those came out as once they were sure (that doesn't
+    /// change any more): rain, storms, and mostly the weather of the draft.
+    fn told_and_come(seed: u64, long: i64, tries: u32) -> Vec<Told> {
+        let (mut told, mut came) = (Vec::new(), Vec::new());
+        let mut outlook = Outlook::default();
+        play(&mut engine(seed), long, |e, l, day| {
+            // The day that has become sure, with its plan as if it were still to be drawn.
+            let mut sure = e.clone();
+            sure.sure_min = e.sure_min.map(|min| min - DAY_MIN);
+            came.push((day + 1, days(&sure)[0]));
+            (0..tries).for_each(|_| _ = outlook.work(e, l));
+            assert_eq!(outlook.tried, tries);
+            let period = [280, 720].iter().filter(|&&from| e.unrest.now >= from).count();
+            for (i, ([rain, storm, _, same], draft)) in outlook.counts.into_iter().zip(outlook.draft).enumerate() {
+                told.push((day + 2 + i as i64, period, [rain, storm, same].map(|n| n as f32 / tries as f32), draft.most));
+            }
+        });
+        let came = |day: i64| came.iter().find(|c| c.0 == day).map(|c| c.1);
+        let told = told.into_iter().filter_map(|(day, period, chances, most)| Some((came(day)?, period, chances, most)));
+        told.flat_map(|(is, period, [rain, storm, same], most)| {
+            [(false, rain, is.rain), (false, storm, is.storm), (true, same, is.most == most)].map(|(same, chance, came)| Told { seed, same, period, chance, came })
+        })
+        .collect()
+    }
+
     #[test]
     fn it_rains_as_often_as_told() {
-        // What was told of each day, and what it came out as once it was sure (that doesn't change any more).
-        let mut told: Vec<(i64, [f32; 2])> = Vec::new();
-        let mut came: Vec<(i64, Outcome)> = Vec::new();
-        let mut hits: Vec<(f32, bool)> = Vec::new();
-        for seed in 0..3 {
-            (told.clear(), came.clear());
-            let mut outlook = Outlook::default();
-            play(&mut engine(seed), 90, |e, l, day| {
-                // The day that has become sure, with its plan as if it were still to be drawn.
-                let mut sure = e.clone();
-                sure.sure_min = e.sure_min.map(|min| min - DAY_MIN);
-                came.push((day + 1, days(&sure)[0]));
-                // (Fewer tries than in the game, for the time it takes: the mean stays what it is.)
-                let tries = 40;
-                (0..tries).for_each(|_| _ = outlook.work(e, l));
-                assert_eq!(outlook.tried, tries);
-                for (i, [rain, storm, ..]) in outlook.counts.into_iter().enumerate() {
-                    told.push((day + 2 + i as i64, [rain, storm].map(|n| n as f32 / tries as f32)));
-                }
-            });
-            for (day, [rain, storm]) in &told {
-                if let Some((_, is)) = came.iter().find(|c| c.0 == *day) {
-                    hits.extend([(*rain, is.rain), (*storm, is.storm)]);
-                }
-            }
+        const SEEDS: u64 = 20;
+        // (Fewer tries than in the game, for the time it takes: the mean stays what it is.)
+        let runs: Vec<_> = (0..SEEDS).map(|seed| std::thread::spawn(move || told_and_come(seed, 50, 80))).collect();
+        let all: Vec<Told> = runs.into_iter().flat_map(|run| run.join().unwrap()).collect();
+        // Of those told with about as high a chance, as many had it, in steady periods, in the usual ones and in
+        // restless ones. So had those told to stay as they are. (One midnight changes many days, each of them told
+        // six times: how far whole runs are out says how far all of them may be.)
+        for (same, period, tenth) in (0..6).flat_map(|i| [0..3, 3..6, 6..9, 9..11].map(|tenth| (i > 2, i % 3, tenth))) {
+            let is = |t: &&Told| (t.same, t.period) == (same, period) && tenth.contains(&((t.chance * 10.0).round() as i32));
+            let out = |seed| all.iter().filter(is).filter(|t| t.seed == seed).map(|t| t.came as u32 as f32 - t.chance).sum::<f32>();
+            let (sum, squares) = (0..SEEDS).map(out).fold((0.0, 0.0), |(sum, squares), out| (sum + out, squares + out * out));
+            let n = all.iter().filter(is).count();
+            assert!(sum.abs() < 3.0 * squares.sqrt() + 1.0, "same: {same}, period {period}, {tenth:?}: {sum} of {n} out, give or take {}", squares.sqrt());
         }
-        // Of those told with about as high a chance, as many had it. (Days beside each other are alike, and are
-        // told six times: so twice the room that chance has.)
-        for tenth in [0..3, 3..6, 6..9, 9..11] {
-            let of: Vec<_> = hits.iter().filter(|(c, _)| tenth.contains(&((c * 10.0).round() as i32))).collect();
-            let (n, sum) = (of.len() as f32, of.iter().map(|h| h.0).sum::<f32>());
-            let came = of.iter().filter(|h| h.1).count() as f32;
-            let room = 4.0 * (of.iter().map(|h| h.0 * (1.0 - h.0)).sum::<f32>()).sqrt() + 1.0;
-            assert!(n > 60.0 && (came - sum).abs() < room, "{tenth:?}: {came} of {n}, told {sum}, give or take {room}");
-        }
+        // Days far off are told for all but certain in steady periods, and seldom in others.
+        let certain = |period| {
+            let of: Vec<_> = all.iter().filter(|t| t.same && t.period == period).collect();
+            of.iter().filter(|t| t.chance >= 0.9).count() as f32 / of.len() as f32
+        };
+        assert!(certain(0) > 0.4 && certain(0) > 2.0 * certain(1) && certain(1) > 1.5 * certain(2), "{:?}", [0, 1, 2].map(certain));
     }
 
     #[test]
@@ -192,8 +211,17 @@ mod tests {
         assert_eq!(outlook.chances(), None);
         let first = all(&mut outlook);
         assert_eq!((all(&mut Outlook::default()), outlook.chances()), (first, Some(first)));
-        // The nearer, the surer.
-        assert!(first[0].same > 0.8 && first[DAYS - 1].same < 0.55 && first.is_sorted_by(|a, b| a.same >= b.same), "{first:?}");
+        // The nearer, the surer, and all the more so in a steady period.
+        let of = |now| {
+            let mut e = e.clone();
+            e.unrest = Unrest::read(now, now, 8).unwrap();
+            let mut outlook = Outlook::default();
+            while !outlook.work(&e, &l) {}
+            outlook.chances().unwrap().map(|c| c.same)
+        };
+        let [steady, usual, restless] = [100, 500, 900].map(of);
+        assert!([steady, usual, restless].iter().all(|same| same.is_sorted_by(|a, b| a >= b)));
+        assert!(steady[0] > 0.95 && steady[DAYS - 1] > 0.7 && usual[0] > 0.85 && usual[DAYS - 1] < 0.55 && restless[2] < 0.7, "{steady:?} {usual:?} {restless:?}");
         // It changes nothing for the engine, and another draft starts it anew.
         let mut other = e.clone();
         other.drafts += 1;

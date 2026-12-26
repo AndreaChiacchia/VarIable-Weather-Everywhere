@@ -1065,7 +1065,7 @@ impl Runtime {
             None if before.is_some() => "as they were".into(),
             None => "new".into(),
         };
-        log!("the forecast: today and tomorrow are sure, days {} to {} a draft, {draft}", brain::SURE_DAYS, brain::SURE_DAYS + brain::DRAFT_DAYS - 1);
+        log!("the forecast: today and tomorrow are sure, days {} to {} a draft, {draft}. Just now {}% of the midnights change some of it", brain::SURE_DAYS, brain::SURE_DAYS + brain::DRAFT_DAYS - 1, w.unrest.percent());
     }
 
     /// How likely what is on the days that aren't sure, for the app.
@@ -1307,6 +1307,7 @@ impl Runtime {
             later: Vec::new(),
             before: Vec::new(),
             retuned: self.weather.as_ref().map_or(0, |w| w.retuned),
+            unrest: self.weather.as_ref().map(|w| w.unrest),
             alerts: None,
         };
         report.name_nights();

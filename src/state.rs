@@ -2,7 +2,7 @@
 //! the weather in it) and the plan for what comes, so it carries on after the game is restarted.
 //! Deleting it starts afresh.
 
-use crate::brain::{Partner, Planned, Saved, Spell, SpellKind, Weather};
+use crate::brain::{Partner, Planned, Saved, Spell, SpellKind, Unrest, Weather};
 use crate::phone::Pace;
 
 /// The weather clock (in weather ms), the time of day it was, the engine's saved state and the speed of
@@ -84,6 +84,7 @@ pub fn to_text(s: &State) -> String {
         Time::ByPlay(_) => String::new(), // (told by its absence)
     };
     let sure = v.sure_min.map_or(String::new(), |min| format!("sure = {min}\n"));
+    let unrest = v.unrest.map_or(String::new(), |u| format!("unrest = {} {} {}\n", u.now, u.to, u.days));
     let hours: Vec<String> = s.pace.figures().iter().map(|ms| ms.to_string()).collect();
     let mix = v.partner.map_or(String::new(), |p| format!("mix = {}\n", partner_words(p)));
     let plan = v.planned.iter().map(|p| {
@@ -98,7 +99,7 @@ pub fn to_text(s: &State) -> String {
          ; How long an in-game minute lasts (ms), as timed by hour of day (0 where it wasn't yet).\n\
          timed = {}\n\
          ; The settings last played with, and the weather planned after that. Up to `sure` it stays as it is.\n\
-         settings = {}\n{sure}{}",
+         settings = {}\n{sure}{unrest}{}",
         s.weather_ms,
         v.rng,
         hours.join(" "),
@@ -150,7 +151,7 @@ pub fn parse(text: &str) -> Option<State> {
     let mut time = None;
     let (mut timed, mut timed_before) = (None, None);
     let mut settings = String::new();
-    let mut sure_min = None;
+    let (mut sure_min, mut unrest) = (None, None);
     let mut plan: Vec<Planned> = Vec::new();
     let mut plan_reads = true;
     for line in text.lines() {
@@ -187,6 +188,11 @@ pub fn parse(text: &str) -> Option<State> {
             "minute_lasts" => timed_before = speeds_and_rest(&words).map(|s| (s, 5_000)),
             "settings" => settings = v.trim().into(),
             "sure" => sure_min = v.trim().parse::<i64>().ok(),
+            // (One that doesn't read is drawn afresh.)
+            "unrest" => {
+                let of: Option<Vec<u64>> = words.iter().map(|w| w.parse().ok()).collect();
+                unrest = of.and_then(|of| if let [now, to, days] = of[..] { Unrest::read(now, to, days) } else { None });
+            }
             // One that doesn't read ends the plan: the rest is planned afresh.
             "next" if plan_reads => {
                 let start_min = plan.last().map(|p| p.end_min).or(weather.map(|(_, end)| end));
@@ -224,7 +230,7 @@ pub fn parse(text: &str) -> Option<State> {
     Some(State {
         weather_ms: clock?,
         time,
-        saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, sure_min, settings },
+        saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, sure_min, unrest, settings },
         pace,
     })
 }
@@ -262,7 +268,7 @@ mod tests {
     }
 
     fn saved(current: Option<Weather>) -> Saved {
-        Saved { spell: None, current, partner: None, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), sure_min: None, settings: String::new() }
+        Saved { spell: None, current, partner: None, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), sure_min: None, unrest: None, settings: String::new() }
     }
 
     #[test]
@@ -290,6 +296,7 @@ mod tests {
                     rng: u64::MAX - 3,
                     planned: if current.is_some() { plan() } else { Vec::new() },
                     sure_min: stormy.map(|min| min + 9_000),
+                    unrest: stormy.and_then(|_| Unrest::read(1_000, 0, 11)),
                     settings: "high 1 normal 25 20 300 2700 varied 0".into(),
                     ..saved(current)
                 },
@@ -300,6 +307,17 @@ mod tests {
                 back.saved.current_end_min = 777;
             }
             assert_eq!(back, s);
+        }
+    }
+
+    #[test]
+    fn an_unrest_that_cant_be_is_drawn_afresh() {
+        let saved = Saved { unrest: Unrest::read(250, 900, 3), ..saved(Some(Kind::Rain.into())) };
+        let text = to_text(&State { weather_ms: 5, time: Time::Even(0), saved: saved.clone(), pace: Pace::default() });
+        let of = |line: &str| parse(&text.replace("unrest = 250 900 3", line)).unwrap().saved;
+        assert_eq!(of("unrest = 250 900 3"), saved);
+        for bad in ["", "unrest =", "unrest = 250 900", "unrest = 250 900 3 1", "unrest = 1001 900 3", "unrest = 1 -9 3", "unrest = 1 9 12", "unrest = a b c"] {
+            assert_eq!(of(bad), Saved { unrest: None, ..saved.clone() }, "{bad}");
         }
     }
 

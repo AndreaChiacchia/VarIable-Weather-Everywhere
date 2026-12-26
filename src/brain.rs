@@ -1855,8 +1855,64 @@ pub const DRAFT_DAYS: i64 = 6;
 /// How likely it is, in percent, that a midnight changes a day of the draft: the first one, which is sure
 /// from then on, the second and so on. What changes a day changes those behind it as well, because each
 /// weather comes out of the one before it. So 90% of the days after tomorrow stay as they are planned, and
-/// then day by day 74%, 55%, 36%, 21% and, a week on, 10%.
+/// then day by day 74%, 55%, 36%, 21% and, a week on, 10%. That is at the usual [`Unrest`].
 const REDRAWN: [u64; DRAFT_DAYS as usize] = [10, 18, 26, 34, 42, 50];
+/// The odds of [`Unrest`] are parts of this.
+const ALL_ODDS: u64 = 100_000;
+/// How many days it goes towards the same: at least and at most.
+const PERIOD_DAYS: (u64, u64) = (4, 12);
+/// The most it goes up or down by itself from one day to the next.
+const WAVERS: u64 = 60;
+
+/// How well the days ahead can be told just now. There are steady periods, in which the draft hardly ever
+/// changes, and restless ones, in which it does at nearly every midnight, with all there is between them: no
+/// two periods are as steady or as long, and one goes over into the next within days. It is drawn without a
+/// look at the weather, so it makes none likelier or rarer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Unrest {
+    /// 0 (steady) to [`Unrest::MOST`]. Halfway is the usual one.
+    pub now: u64,
+    /// Where it is going, half of the way a day, and for how many days more.
+    pub to: u64,
+    pub days: u64,
+}
+
+impl Unrest {
+    pub const MOST: u64 = 1_000;
+
+    /// Somewhere in a period.
+    fn new(mut rng: Rng) -> Unrest {
+        let mut u = Unrest { now: Unrest::MOST / 2, to: 0, days: 0 };
+        (0..5 * PERIOD_DAYS.1).for_each(|_| u.next_day(&mut rng));
+        u
+    }
+
+    /// As a state file has it. `None` if it can't be.
+    pub fn read(now: u64, to: u64, days: u64) -> Option<Unrest> {
+        (now.max(to) <= Unrest::MOST && days < PERIOD_DAYS.1).then_some(Unrest { now, to, days })
+    }
+
+    fn next_day(&mut self, rng: &mut Rng) {
+        if self.days == 0 {
+            (self.to, self.days) = (rng.below(Unrest::MOST + 1), rng.between(PERIOD_DAYS.0, PERIOD_DAYS.1));
+        }
+        self.days -= 1;
+        self.now = ((self.now + self.to) / 2 + rng.below(2 * WAVERS + 1)).saturating_sub(WAVERS).min(Unrest::MOST);
+    }
+
+    /// How likely a midnight changes each day of the draft, in parts of [`ALL_ODDS`]: the odds of [`REDRAWN`]
+    /// times 0.05 (steady) to 1.95. So the days further on are less sure in any period.
+    fn odds(self) -> [u64; DRAFT_DAYS as usize] {
+        // (Slow to leave either end: about a quarter of the time each, it is much steadier or much less so.)
+        let of_most = self.now * self.now * (3 * Unrest::MOST - 2 * self.now) / Unrest::MOST.pow(2);
+        REDRAWN.map(|percent| percent * (50 + of_most * 19 / 10))
+    }
+
+    /// How often a midnight changes something of the draft just now (percent).
+    pub fn percent(self) -> u64 {
+        self.odds()[DRAFT_DAYS as usize - 1] * 100 / ALL_ODDS
+    }
+}
 
 /// A mix is told by its share every so many weather minutes ([`told`]): the quickest it wanders is up
 /// and down again in 240.
@@ -1930,6 +1986,8 @@ pub struct Engine {
     pub sure_min: Option<i64>,
     /// What the last midnight drew anew: from this minute on.
     pub redrawn: Option<i64>,
+    /// How likely the midnights are to do that.
+    pub unrest: Unrest,
     /// How often the draft behind that was drawn, or some of it: it goes up by one each time.
     pub drafts: u32,
     /// How often that was for other settings, and not at a midnight.
@@ -1985,6 +2043,8 @@ pub struct Saved {
     pub planned: Vec<Planned>,
     /// Up to when that is sure ([`Engine::sure_min`]). Versions up to 1.1.0 planned a day, all of it sure.
     pub sure_min: Option<i64>,
+    /// Versions up to 1.1.0 had none.
+    pub unrest: Option<Unrest>,
     /// The settings then ([`Engine::settings`]). The plan can be older than those.
     pub settings: String,
 }
@@ -2012,6 +2072,7 @@ impl Engine {
             planned: VecDeque::new(),
             sure_min: None,
             redrawn: None,
+            unrest: Unrest::new(Rng::new(!seed)),
             drafts: 0,
             retuned: 0,
             held: None,
@@ -2058,6 +2119,7 @@ impl Engine {
             rng: self.rng.state(),
             planned: self.planned.iter().copied().collect(),
             sure_min: self.sure_min,
+            unrest: Some(self.unrest),
             settings: self.settings(),
         }
     }
@@ -2160,6 +2222,7 @@ impl Engine {
         self.last_clock = Some(clock_min);
         self.planned = plan.into();
         self.sure_min = sure_min;
+        self.unrest = s.unrest.unwrap_or(self.unrest);
         self.drafts += 1;
         if s.settings != self.settings() {
             self.cut_draft();
@@ -2467,13 +2530,14 @@ impl Engine {
     }
 
     /// A new day of the game's: the plan is sure for one day more, the one that begins at `start`. With the
-    /// odds of [`REDRAWN`] the draft first changes, from the start of one of its days (of `day` weather
+    /// odds of its [`Unrest`] the draft first changes, from the start of one of its days (of `day` weather
     /// minutes) on. The weather that goes on over that midnight stays, and so does the spell. What comes
     /// instead is drawn as any weather is ([`Engine::plan`]), whatever was there: so changes make no weather
     /// likelier or rarer than it is.
     fn new_day(&mut self, start: i64, day: i64) {
-        let roll = self.rng.below(100);
-        let from = REDRAWN.iter().position(|&odds| roll < odds).map(|n| start + n as i64 * day);
+        self.unrest.next_day(&mut self.rng);
+        let roll = self.rng.below(ALL_ODDS);
+        let from = self.unrest.odds().iter().position(|&odds| roll < odds).map(|n| start + n as i64 * day);
         self.redrawn = from;
         if let Some(min) = from {
             self.planned.retain(|p| p.start_min < min);
@@ -2481,7 +2545,8 @@ impl Engine {
     }
 
     /// The engine as it may be once the midnights that make all of the draft sure are over, but for the time:
-    /// with what they change drawn from `seed`. What this one will draw isn't known by it.
+    /// with what they change drawn from `seed`, and how steady the days to come are. What this one will draw
+    /// isn't known by it.
     pub fn future(&self, l: &Look, seed: u64) -> Engine {
         let mut e = Engine { rng: Rng::new(seed), ..self.clone() };
         let Some(sure) = e.sure_min else { return e };
@@ -4944,6 +5009,7 @@ mod tests {
             rng: 5,
             planned: Vec::new(),
             sure_min: None,
+            unrest: None,
             settings: String::new(),
         };
         let engine = |share| Engine::new(Tuning::new(Variance::High, true, share, (240, 480), false), 1, Kind::ALL.to_vec());
@@ -6522,7 +6588,8 @@ mod tests {
     #[test]
     fn today_and_tomorrow_are_sure() {
         const DAYS: usize = DRAFT_DAYS as usize;
-        let (mut days, mut redrawn) = (0, [0; DAYS + 1]);
+        // From which day of the draft on it was drawn anew (the last: none), and how often it should be.
+        let (mut days, mut redrawn, mut odds) = (0, [0; DAYS + 1], [0.0; DAYS + 1]);
         for seed in 1..=30 {
             let (mut e, mut l) = midway(seed);
             let mut told: Vec<Planned> = Vec::new();
@@ -6544,12 +6611,62 @@ mod tests {
                 if sure.replace(until).is_some_and(|before| before != until) {
                     let of = e.redrawn.map_or(DAYS, |min| ((min - until + DAY_MIN) / DAY_MIN) as usize);
                     redrawn[of] += 1;
+                    let mut before = 0;
+                    for (sum, to) in odds.iter_mut().zip(e.unrest.odds().into_iter().chain([ALL_ODDS])) {
+                        *sum += (to - before) as f64 / ALL_ODDS as f64;
+                        before = to;
+                    }
                     days += 1;
                 }
             });
         }
-        let odds = redrawn.map(|n| (n * 100) as f64 / days as f64);
-        assert!(odds.iter().zip([10.0, 8.0, 8.0, 8.0, 8.0, 8.0, 50.0]).all(|(is, of)| (is - of).abs() < 4.0), "{odds:?} of {days}");
+        assert!(redrawn.iter().zip(odds).all(|(&is, of)| (is as f64 - of).abs() < 3.5 * of.sqrt()), "{redrawn:?}, {odds:?} of {days}");
+    }
+
+    #[test]
+    fn there_are_steady_periods_and_restless_ones() {
+        const DAYS: usize = 100_000;
+        let mut rng = Rng::new(3);
+        let mut u = Unrest::new(Rng::new(4));
+        let all: Vec<Unrest> = (0..DAYS).map(|_| (u.next_day(&mut rng), u).1).collect();
+        // The further on a day is, the less sure, in all of them. None is certain, and none hopeless.
+        assert!(all.iter().all(|u| u.odds()[0] > 0 && u.odds().is_sorted_by(|a, b| a < b) && u.odds()[DRAFT_DAYS as usize - 1] < ALL_ODDS));
+        assert!(all.iter().all(|&u| Unrest::read(u.now, u.to, u.days) == Some(u)));
+        // As many changes as before there were periods: half of the midnights make one.
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        let changes: Vec<f64> = all.iter().map(|u| u.percent() as f64).collect();
+        assert!((mean(&changes) - 50.0).abs() < 2.0, "{}", mean(&changes));
+        // About a quarter of the time either is far from the usual.
+        let part = |of: fn(u64) -> bool| all.iter().filter(|u| of(u.now)).count() as f64 / DAYS as f64;
+        let (steady, restless) = (part(|now| now < 280), part(|now| now > 720));
+        assert!([steady, restless].iter().all(|p| (0.22..0.28).contains(p)), "{steady} {restless}");
+        // No two alike: some last two days and some ten, and some are far steadier than others.
+        let periods: Vec<&[Unrest]> = all.chunk_by(|a, b| (a.now < 280) == (b.now < 280)).filter(|p| p[0].now < 280).collect();
+        let parts = |of: &dyn Fn(&[Unrest]) -> bool| periods.iter().filter(|p| of(p)).count() as f64 / periods.len() as f64;
+        let long = [parts(&|p| p.len() <= 3), parts(&|p| (4..=8).contains(&p.len())), parts(&|p| p.len() > 8)];
+        let least = |p: &[Unrest]| p.iter().map(|u| u.now).min().unwrap();
+        let deep = [parts(&|p| least(p) < 60), parts(&|p| (60..160).contains(&least(p))), parts(&|p| least(p) >= 160)];
+        assert!(long.iter().chain(&deep).all(|p| *p > 0.15), "{long:?} {deep:?}");
+        // And from one day to the next it goes at most a bit over half of the way.
+        assert!(all.windows(2).all(|w| w[0].now.abs_diff(w[1].now) <= Unrest::MOST / 2 + WAVERS));
+    }
+
+    #[test]
+    fn a_period_goes_on_after_a_restart() {
+        for seed in 1..=20 {
+            let (mut e, mut l) = midway(seed);
+            play_days(&mut e, &mut l, 2 * DAY_MIN, |_, _| ());
+            let mut again = versioned(e.tuning, 1);
+            assert!(again.restore(e.saved(), l.clock_min));
+            assert_eq!((again.unrest, &again.planned), (e.unrest, &e.planned));
+            // A file of 1.1.0 has none: one is drawn, and all that is planned stays.
+            let mut old = versioned(e.tuning, seed);
+            let own = old.unrest;
+            assert!(old.restore(Saved { unrest: None, sure_min: None, ..e.saved() }, l.clock_min));
+            assert_eq!((old.unrest, &old.planned), (own, &e.planned));
+        }
+        let drawn: Vec<u64> = (0..200).map(|seed| versioned(shipped(), seed).unrest.now).collect();
+        assert!((30..70).contains(&drawn.iter().filter(|now| **now < 280).count()), "{drawn:?}");
     }
 
     #[test]

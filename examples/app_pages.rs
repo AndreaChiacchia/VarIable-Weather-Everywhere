@@ -93,6 +93,7 @@ mod linux {
             later: Vec::new(),
             before: Vec::new(),
             retuned: 0,
+            unrest: None,
             alerts: None,
             // As the real one was then.
             moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
