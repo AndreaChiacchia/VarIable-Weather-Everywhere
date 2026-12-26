@@ -207,6 +207,13 @@ thread_local! {
 
 /// Whether every command that moves the clock is watched. One alone would tell half of a move.
 static CLOCK_WATCHED: AtomicBool = AtomicBool::new(false);
+/// The weather goes along when the player sleeps (the `sleep` setting).
+static GOES_ALONG: AtomicBool = AtomicBool::new(false);
+
+/// Has the weather go along when the player sleeps, or wait for them.
+pub fn go_along(on: bool) {
+    GOES_ALONG.store(on, Ordering::Relaxed);
+}
 
 /// The game's clock (in-game minutes), from inside a script's call.
 fn clock_now() -> Option<i64> {
@@ -219,7 +226,7 @@ fn clock_now() -> Option<i64> {
 }
 
 unsafe extern "C" fn before_clock_moves(_user: usize, _hash: u64, _args: *const u64, _argc: u32, _results: *mut u64) -> bool {
-    if CLOCK_WATCHED.load(Ordering::Relaxed) && !hook::stopped() {
+    if CLOCK_WATCHED.load(Ordering::Relaxed) && GOES_ALONG.load(Ordering::Relaxed) && !hook::stopped() {
         CLOCK_BEFORE.set(clock_now());
     }
     false
@@ -259,7 +266,7 @@ fn watch_forecast(h: &HostApi) -> bool {
     watch(h, game::id::GET_WEATHER_FORECAST, None, Some(forecast_asked))
 }
 
-/// Has the weather go along when the player sleeps. Whether it will.
+/// Watches the clock for sleep. Whether that can be done.
 fn watch_clock(h: &HostApi) -> bool {
     let all = game::id::MOVE_THE_CLOCK.iter().all(|&c| watch(h, c, Some(before_clock_moves), Some(clock_moved)));
     CLOCK_WATCHED.store(all, Ordering::Relaxed);
@@ -278,11 +285,13 @@ fn load(h: &HostApi) -> bool {
             cfg.phone_forecast = false;
             log!("the phone's Weather app keeps the game's own forecast: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
-        if cfg.sleep && !watch_clock(h) {
+        // (Only while it loads: the setting may be turned on later, on the phone.)
+        go_along(cfg.sleep);
+        if (cfg.sleep || cfg.phone_app) && !watch_clock(h) {
             log!("the weather waits while you sleep: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
         if cfg.phone_app {
-            if !app::host::add(h, cfg.alerts) {
+            if !app::host::add(h, &cfg, crate::settings_file(&dir)) {
                 log!("{} is not on the phone: this PengVIn takes no apps from mods (0.3.2 or newer does)", app::NAME);
             }
         }

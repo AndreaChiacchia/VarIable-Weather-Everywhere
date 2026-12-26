@@ -35,6 +35,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/heat.rs` | How warm a weather will be at an hour, from the game's own curves. |
 | `src/left_sky.rs` | The sky a mission leaves: seen to jump, put back and kept. |
 | `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
+| `src/settings.rs` | The settings that Weather+ changes, and how they go back into the file. |
 | `src/rain.rs` | The rain fix. |
 | `src/clouds.rs` | How the game itself spreads new clouds, read for the log. |
 | `src/game.rs`, `src/hook.rs` | The game's commands and tables. |
