@@ -220,6 +220,27 @@ The pages are drawn on a thread of the mod's own, only when something on them ch
 10 ms, and handed to PengVIn as a picture. A panic in the app takes it off the phone and leaves the
 weather running.
 
+## The alerts
+
+Every ten seconds the mod looks at the plan as Weather+ has it, and works out if something in it is to be
+told (`src/app/alerts.rs`). It keeps from when to when it has told of weather that is at least so rough, so
+that a weather moved by a few minutes, or one that goes on from another, isn't told again. In a mission, by
+the game's flag for it, and while the phone is out, it only takes note of what the weather is.
+
+How one is shown is in `src/app/notice.rs`. There are three ways, each where the one before can't be had:
+
+1. **A notification of the phone.** PengVIn-fixes has the phone's own script show one, as it does for a call
+   of an unknown number, and puts the title, the words and the picture in. It is asked for with a flag on
+   `start` of PengVIn's `calls` table, which any other PengVIn refuses. If the phone hasn't shown one after 15
+   seconds it is taken back, and after two of those the mod doesn't ask again. Nothing of it is in the save.
+2. **A card of the game's**, as it has for its tips, made with the game's own functions as VISE does it.
+   Their first bytes are checked before, so with another version of the game there is none.
+3. **A line of PengVIn's** at the top.
+
+The sound is the phone's own for a notification (`notification` of `phone_soundset_default`), and the red dot
+is the mark that PengVIn has for a tile on the phone's home. The log has a line for each alert, and says
+which way it was shown.
+
 ## Sleep
 
 Sleeping makes the game's clock jump, and so do loaded saves and missions. They are told apart by who

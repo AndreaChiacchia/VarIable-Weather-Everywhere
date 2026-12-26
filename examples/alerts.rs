@@ -78,6 +78,7 @@ fn main() {
             sky: spans.first().and_then(|s| s.sky.clone()),
             spans,
             end: game_min + 2 * 1_440,
+            alerts: None,
         };
         r.name_nights();
         let Some(a) = alerts.look(&r, now, true) else { continue };

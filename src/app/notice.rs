@@ -104,12 +104,14 @@ pub struct Notices {
     way: Way,
     asked: Option<Asked>,
     missed: u32,
+    /// The phone has shown one, and the log says so.
+    showed: bool,
 }
 
 impl Notices {
     /// `cards`: the player would rather have the game's cards than the phone's notifications.
     pub fn new(cards: bool) -> Notices {
-        Notices { way: if cards { Way::Card } else { Way::Phone }, asked: None, missed: 0 }
+        Notices { way: if cards { Way::Card } else { Way::Phone }, asked: None, missed: 0, showed: false }
     }
 
     /// One is up, or on its way.
@@ -156,6 +158,9 @@ impl Notices {
                 IS_UP => {
                     (came, asked.up, asked.since) = (true, true, now);
                     self.missed = 0;
+                    if !std::mem::replace(&mut self.showed, true) {
+                        log!("alerts: the phone shows them as notifications of its own");
+                    }
                 }
                 IS_REFUSED => refused = true,
                 IS_OVER.. => over = true,
