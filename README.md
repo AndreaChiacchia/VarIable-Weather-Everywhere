@@ -36,7 +36,8 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
   its weather a day ahead and keeps to the plan.
 * **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
   a mix of, when it rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a
-  hurricane. In English, and in Italian as Meteo+.
+  hurricane. It has tabs for the temperature, the sun and moon, the best moments of the day (beach, sunset,
+  stars) and the alerts. In English, and in Italian as Meteo+.
 * **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, and hours before a
   hurricane. Each kind has a switch.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.

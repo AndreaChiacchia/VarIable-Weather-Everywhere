@@ -121,13 +121,28 @@ at a time and six moments ahead; this one shows the plan itself.
 
 * **The first page** has the weather now with the shares of a mix, when the rain stops or the next one
   starts, the next five hours, the rain of the next six hours, the next 24 hours, today and tomorrow,
-  sunset, sunrise and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back
-  goes back, and closes the app on the first page.
+  and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back goes back, and
+  closes the app on the first page.
 * **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
   hours, and each shower.
 * **Next 24 hours**: each weather, and what it is a mix of.
 * **Tomorrow**: the afternoon in short, the four parts of the day, and each weather from 6:00 on.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
+
+The other pages are tabs at the bottom. Left and Right go from one to the next, on any page:
+
+![Temperature, Sun and moon by day and by night, Best moments and Alerts](weather-plus-tabs.jpg)
+
+* **Temperature**: the next 24 hours as a line, with the weathers over it and the nights darker, the highest
+  and the lowest with their times, and from when it gets a lot warmer or cooler.
+* **Sun and moon**: the game's date, where the sun is on its way, when it next sets or rises, also in minutes
+  of play, and how long the day is. Under it are the moon of the night, when it rises or sets, the next new
+  or full moon, and how it looks for a week. The moon is there only once the mod has seen that it works out as
+  the game's own sky has it, so it may be missing, more so with another version of the game.
+* **Best moments** of today and tomorrow, picked from the plan: beach weather, hours without rain for a drive
+  with the top down, a clear or a colourful sunset, a night for the stars, lightning, neon on wet streets, and
+  mist at dawn. If clouds hide today's sunset or stars, it says so.
+* **Alerts**: those of today and yesterday ([Alerts](#alerts)).
 
 It goes by the same plan as the forecast in the game's app. What is more than a day ahead isn't fixed yet
 and can still change. How heavy the rain is goes by the kind of weather: some of the game's rain weathers

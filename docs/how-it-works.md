@@ -216,6 +216,17 @@ The phone gives a mod's app no sounds, so the mod plays the game's (`src/app/sou
 the set `PHONE_APP_SOUNDSET`, and every app `BACK` of its own set, for the Weather app
 `PHONE_APP_WEATHER_SOUNDSET`. The log has a line on which of them were there.
 
+**The moon** (`src/moon.rs`). No script command tells its phase, and the game doesn't take it from the calendar.
+Its sky code counts the days since 1970 on the game's date, sends the moon round by them on a path that its
+settings files give, and lights it from where the sun is. The mod reads those settings where the game keeps
+them, after a check of the code's bytes, and works out the same for any night. The game also keeps how
+much of the moon is lit now. The mod compares its own result with that once an in-game hour, and the app has a
+moon only while they agree. The log has a line for each comparison ("the moon: …"). Nothing is written.
+
+**The best moments** (`src/app/moments.rs`) are the longest stretches of the plan with weather that suits
+them, at the hours that suit them, if they are long enough: two hours for the beach or the stars, four for a
+drive.
+
 The pages are drawn on a thread of the mod's own, only when something on them changes, which takes about
 10 ms, and handed to PengVIn as a picture. A panic in the app takes it off the phone and leaves the
 weather running.
