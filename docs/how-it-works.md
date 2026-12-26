@@ -161,11 +161,21 @@ game's clock stands still. The flag can go off before a mission is over, and the
 clock stopped or slowed down. So the mod takes the weather again only once nothing has held one for a minute
 in which that clock went on by itself for five in-game minutes, or after 20 minutes. (A weather still held
 counts too, once the flag has told a mission in this session.) After 20 more seconds it begins a change from
-the sky there is to what the plan has by the end of it. That takes 6 to 8 minutes of play, with `fades =
-even` 90 seconds, and as long again if something breaks it off. If that weather can't come out of
-that sky, a calmer one comes first. A loaded save clears the mod's hold. That is no mission's doing:
+the sky there is to what the plan has by the end of it, as long as any other. If that weather can't come out
+of that sky, a calmer one comes first. A loaded save clears the mod's hold. That is no mission's doing:
 the mod's weather is there again as the screen clears. Where the flag can't be read, the module counts
 as a mission.
+
+As a mission ends, the game can drop its sky from one frame to the next: a type laid over the state, or a held
+one that scripts reset. What comes then is the game's own schedule. So the mod watches the sky in a mission
+(`src/left_sky.rs`). If a quarter of it or more is another weather from one look to the next, and nothing holds,
+lays over, steps or sets a weather, it gives the game the state of the look before, and again every tick until
+its own change begins. It does so only in plain sight, with the mission flag off and after a weather of the
+mission's own, at most five times a mission, and lets go as soon as something else has the weather. A script that
+sets a weather without holding it is told by the schedule, which the game moves to that weather (0xAB46140). If
+the mission isn't over after all, its next scene has the sky of the last one until it sets another. Where the
+mission's sky is gone all the same (it went behind a dark screen, say), the change to the plan takes 6 to 8
+minutes of play, with `fades = even` 90 seconds.
 
 ## The phone
 

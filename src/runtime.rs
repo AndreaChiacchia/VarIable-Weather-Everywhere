@@ -17,6 +17,7 @@ use crate::config::Config;
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::heat::{self, Heat};
+use crate::left_sky::{self, Do, LeftSky, Phase};
 use crate::names::Names;
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
@@ -146,6 +147,8 @@ pub struct Runtime {
     blends_broken_logged: u32,
     /// Something else's timed change (its type, how far) at the last look.
     timed_logged: Option<(u32, f32)>,
+    /// The sky a mission leaves.
+    left_sky: LeftSky,
     /// The game's weather (from, to) and the index of the type it holds at the last look, and how many lines
     /// the log has on what missions made of them.
     sky_logged: (u32, u32, i32),
@@ -322,6 +325,7 @@ impl Runtime {
             rain_problem_logged: false,
             blends_broken_logged: 0,
             timed_logged: None,
+            left_sky: LeftSky::default(),
             sky_logged: (0, 0, -1),
             sky_lines: 0,
             mixes_broken_logged: 0,
@@ -910,7 +914,7 @@ impl Runtime {
             let on = (0..=clock::MOST_ON).contains(&ahead);
             if let Some(there) = if on { None } else { self.go_back(look, game_min, ahead) } {
                 (self.clock.ms, self.hours) = there;
-                log!("the game's clock is {by}, at a time that was there before (a save loaded?): the plan is the one from then");
+                log!("the game's clock is {by}, at a time that was there before (a save loaded, or a mission tried again?): the plan is the one from then");
                 return;
             }
             self.leave();
@@ -957,11 +961,10 @@ impl Runtime {
     fn go_back(&mut self, look: &Look, game_min: i64, ahead: i64) -> Option<(u64, Hours)> {
         let speed = self.speed();
         let from = |l: &Left| game_min - l.hours.game_clock(l.clock_ms, speed);
-        let left = self.left.iter().min_by_key(|l| from(l).abs())?;
+        // (Rather from before that time: it has the weather that was there then, too.)
+        let near = self.left.iter().filter(|l| from(l).abs() <= clock::MOST_BACK && from(l).abs() < ahead.abs());
+        let left = near.min_by_key(|l| (from(l) < 0, from(l).abs()))?;
         let on = from(left);
-        if on.abs() > clock::MOST_BACK || on.abs() >= ahead.abs() {
-            return None;
-        }
         let mut clock = self.clock;
         clock.ms = left.clock_ms;
         let min = clock.min();
@@ -1371,6 +1374,63 @@ impl Runtime {
         unsafe { self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to), f32_arg(blend), bool_arg(false)]) };
     }
 
+    /// Watches the sky while a mission has the weather, and puts it back where the game drops it as the mission
+    /// ends ([`LeftSky`]).
+    fn keep_left_sky(&mut self, look: &Look, timed: Option<(u32, f32)>, loading: bool) {
+        let idle = self.weather.as_ref().map(|w| w.idle);
+        let waits = matches!(idle, Some(brain::Idle::Busy | brain::Idle::Settling)) && !loading;
+        // (A mix or a change of the mod's own that is up: the mod has it.)
+        let phase = match self.mission {
+            _ if !waits || look.from == 0 || look.to == 0 || !look.blend.is_finite() => Phase::Ours,
+            Mission::Yes => Phase::Mission,
+            _ => Phase::Maybe,
+        };
+        let state = self.eng.steps_and_schedule();
+        let (from, to) = (self.names.theirs(look.from), self.names.theirs(look.to));
+        let seen = left_sky::Seen {
+            now_ms: look.now_ms,
+            sky: (from, to, look.blend.clamp(0.0, 1.0)),
+            over: timed,
+            held: self.eng.persisting() != Some(-1),
+            theirs: matches!(look.holder, Holder::Other),
+            stepped: state.is_none_or(|s| s.0),
+            moved: state.map(|s| s.1),
+            light: !look.quiet,
+        };
+        let was = self.left_sky.kept();
+        let settable = |w: u32| self.eng.weather_index(w).is_some_and(|i| self.eng.weather_types().get(i as usize) == Some(&w));
+        let what = self.left_sky.look(seen, phase, settable);
+        match what {
+            Do::Nothing => {}
+            Do::PickUp(sky) => {
+                self.set_sky(self.names.ours(sky));
+                log!(
+                    "weather: the game dropped the mission's sky for {} -> {} ({:.0}%): put back, {} -> {} ({:.0}%), until the mod goes on from it",
+                    self.game_name(look.from),
+                    self.game_name(look.to),
+                    look.blend * 100.0,
+                    self.game_name(sky.0),
+                    self.game_name(sky.1),
+                    sky.2 * 100.0
+                );
+            }
+            Do::Keep(sky) => self.set_sky(self.names.ours(sky)),
+            Do::LetGo => {
+                let (sky, since) = was.unwrap_or(((from, to, 0.0), look.now_ms));
+                let up = self.weather.as_ref().is_some_and(|w| w.is_up());
+                log!(
+                    "weather: the mission's sky was kept for {:.0} s, {}",
+                    look.now_ms.saturating_sub(since) as f32 / 1000.0,
+                    if up { "and the mod goes on from it" } else { "then something else has the weather" }
+                );
+                // Left alone, the game would finish it as a change, over what holds the weather now too.
+                if !up && (from, to) == (sky.0, sky.1) {
+                    self.end_step();
+                }
+            }
+        }
+    }
+
     /// Steps the change from `from` to `goal`, `t` of the way. `true`: it began just now.
     fn step_fade(&mut self, from: u32, goal: Goal, t: f32, len_ms: u64) -> bool {
         self.end_mix();
@@ -1446,12 +1506,17 @@ impl Runtime {
         if fade.or(mix).is_none() {
             return;
         }
+        self.end_step();
+        log!("weather: the {} was dropped", if mixed { "mix" } else { "change under way" });
+    }
+
+    /// Ends what the state was last stepped to, for the weather that something holds, or the game's cycle.
+    fn end_step(&mut self) {
         let holds = self.eng.persisting().and_then(|p| self.eng.weather_types().get(usize::try_from(p).ok()?).copied());
         match holds {
             Some(hash) => self.hold_hash(self.names.ours((hash, hash, 0.0)).0),
             None => self.hand_back(),
         }
-        log!("weather: the {} was dropped", if mixed { "mix" } else { "change under way" });
     }
 
     /// Holds weather `hash` now (a hash the game has).
@@ -1656,7 +1721,11 @@ impl Runtime {
                 if self.step_fade(from, goal, t, len_ms) {
                     let first = if self.fade.as_ref().is_some_and(Fade::finishes_another) { ", first out of the mix or the change there was" } else { "" };
                     let blend = self.weather.as_ref().and_then(|w| w.blend);
-                    let slowly = if blend.is_some_and(|b| b.after_mission) { ", slowly out of a mission's weather" } else { "" };
+                    let slowly = match self.weather.as_ref() {
+                        Some(w) if blend.is_some_and(|b| b.after_mission) && w.theirs_left => ", out of the sky the mission left",
+                        _ if blend.is_some_and(|b| b.after_mission) => ", slowly after a mission",
+                        _ => "",
+                    };
                     let name = with.map_or_else(|| to.name(), |(w, share)| brain::mix_name(&to.name(), &w.name(), share));
                     log!("weather: {} -> {name} (fading over {:.0} s{slowly}{first})", self.game_name(from), len_ms as f32 / 1000.0);
                 }
@@ -1899,6 +1968,7 @@ impl Runtime {
         self.other_hold_logged = other || (self.other_hold_logged && look.holder == Holder::Other);
         let timed = self.eng.timed_change();
         w.others_change = timed.is_some();
+        w.theirs_left = self.left_sky.is_theirs();
         let loaded = if quiet || waits { self.loaded } else { std::mem::take(&mut self.loaded) };
         let act = if waits { Act::Nothing } else { w.tick(&look) };
         let up = match (w.blend, w.mixing) {
@@ -1975,6 +2045,7 @@ impl Runtime {
         if self.weather.as_ref().is_some_and(|w| w.blend.is_none() && w.mixing.is_none()) {
             self.drop_fade();
         }
+        self.keep_left_sky(&look, timed, loading);
         self.log_spell(&look);
         if changed || now.wrapping_sub(self.last_state_save) >= STATE_SAVE_MS {
             self.save_state(now);

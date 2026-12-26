@@ -598,6 +598,12 @@ pub const WEATHER_START_TIMED: Site = Site {
     ],
 };
 
+/// From that index on, the two types (`i32`, -1 none) that a script steps the state between, and before it,
+/// how far the schedule is moved (`i32` days, `f32` hours): 0xAB461E8 and 0xAB46140 on 1.0.2.1, in the same
+/// block as [`WEATHER_START_TIMED`]'s X.
+const SCRIPT_STEPS: usize = 0x38;
+const SCHEDULE_MOVED: usize = 0x70;
+
 /// The RVA a `rip`-relative operand points at: its 32-bit displacement sits at `disp_at` (from the
 /// site's start) and the instruction ends at `end`.
 pub fn rip_target(site_rva: u32, bytes: &[u8], disp_at: usize, end: usize) -> u32 {
@@ -701,6 +707,15 @@ impl Engine {
         let i = read::<i32>(index).filter(|&i| i >= 0)? as usize;
         let (table, _) = self.type_table().filter(|&(table, n)| table != 0 && i < n as usize)?;
         Some((read::<u32>(table + WEATHER_TYPE_SIZE * i)?, read::<f32>(weight).filter(|w| w.is_finite()).unwrap_or(0.0)))
+    }
+
+    /// Whether a script steps the state (what `SET_CURR_WEATHER_STATE` begins), and how far the schedule is moved,
+    /// in days and hours: both in the same block of the game's as the timed change, before and after it.
+    pub fn steps_and_schedule(&self) -> Option<(bool, (i32, f32))> {
+        let (index, _) = self.timed?;
+        let [from, to] = [SCRIPT_STEPS, SCRIPT_STEPS + 4].map(|o| read::<i32>(index + o));
+        let moved = (read::<i32>(index - SCHEDULE_MOVED)?, read::<f32>(index - SCHEDULE_MOVED + 4).filter(|h| h.is_finite())?);
+        Some((from? >= 0 && to? >= 0, moved))
     }
 
     /// Rain at the camera now (0 dry), if readable.

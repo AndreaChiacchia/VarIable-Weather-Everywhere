@@ -14,7 +14,9 @@
   still, the weather waits, and only goes on by itself after 15 minutes of play (#17).
 - After a mission the mod waits until the game's clock runs by itself again. It took over in the last part of
   one, where the mission's flag is off already (#17).
-- The first change after a mission that had its own weather is a slow one: 6 to 8 minutes of play (#17).
+- When the game drops a mission's own sky as the mission ends, the mod puts it back at once, keeps it as it is,
+  and then changes to the planned weather as slowly as at any other time. Where it can't, the first change
+  takes 6 to 8 minutes of play (#17).
 - A change of the mod's no longer begins over one that a mission has just begun, or under one that it still has
   running as it ends (#17).
 - The log has the time of day on each line, and tells of weather changes that something else lays over the

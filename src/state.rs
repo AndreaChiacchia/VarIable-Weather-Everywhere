@@ -201,9 +201,12 @@ pub fn parse(text: &str) -> Option<State> {
         (Some(min), None) => {
             let mut hours = [0; 24];
             if let Some(((rest, timed), usual)) = timed_before {
-                if rest == usual {
+                // (Their second build could read the first one's file, with hours at a mission's speed in it, and
+                // write the plan again beside a figure that is right.)
+                let odd = timed.iter().zip(Pace::default().by_hour()).any(|(&ms, usual)| ms != 0 && squeezed(ms, usual));
+                if rest == usual && !odd {
                     hours = timed;
-                } else if squeezed(rest, usual) {
+                } else if squeezed(rest, usual) || odd {
                     plan.clear();
                 }
             }
@@ -432,11 +435,16 @@ next = unsettled 2470 2862 Shower_(spring) 2669 52062 Dark_overcast 46 7 1284039
         // The build after that had another line for it, with the same mistake.
         // (Afterwards it can take the clock for back to normal, give or take: the plan is as long again as it
         // was then, so it stays, but the hours timed are wrong.)
-        let s = parse(&AFTER_IT.replace("50527 0 0 0 0 0 0 0 0 120000 72638 118295", "3332 0 0 0 0 0 0 0 0 7913 4790 7800")).unwrap();
+        let s = parse(&AFTER_IT.replace("50527 0 0 0 0 0 0 0 0 120000 72638 118295", "3332 0 0 0 0 0 0 0 0 7913 4790 7800").replace("0 120000 0 0 0", "0 11994 0 0 0")).unwrap();
         assert_eq!((s.saved.planned.len(), s.pace), (4, Pace::default()));
-        for (rest, planned) in [(5_000, 4), (4_400, 4), (50_527, 0), (900, 0)] {
+        // Or the plan is still the short one, and its hours tell.
+        for rest in [5_000, 4_400, 50_527, 900] {
             let old = AFTER_IT.replace("game_minute = 50527", &format!("minute_lasts = {rest}"));
             let s = parse(&old).unwrap();
+            assert_eq!((s.saved.planned.len(), s.pace), (0, Pace::default()), "{rest}");
+        }
+        for (rest, planned) in [(5_000, 4), (4_400, 4), (50_527, 0), (900, 0)] {
+            let s = parse(&BEFORE_A_MISSION.replace("game_minute = 2500", &format!("minute_lasts = {rest}"))).unwrap();
             assert_eq!((s.saved.planned.len(), s.pace == Pace::default()), (planned, rest != 5_000), "{rest}");
         }
     }

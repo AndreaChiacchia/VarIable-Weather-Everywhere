@@ -10,9 +10,10 @@
 //! the minutes of play are what gives way.
 //!
 //! The game's clock also jumps. After a night's sleep the weather is the one planned for then
-//! ([`WeatherClock::skip`]), and so it is after another jump of up to a day. After one back by a little
-//! (the last save loaded) the plan waits ([`WeatherClock::back`]). After any other it goes on from where
-//! it was, at other hours ([`Follow`]).
+//! ([`WeatherClock::skip`]), and so it is after another jump of up to two days. After one back by a little
+//! the plan waits ([`WeatherClock::back`]). After any other it goes on at the next such time of day
+//! ([`Follow`]). (Where the mod has been at that time before, it goes back to the plan of then instead:
+//! see [`crate::runtime`].)
 
 use crate::phone::{Pace, hour_of};
 use crate::skip::LEAST_MIN;
@@ -28,7 +29,7 @@ const MOST_MS: u64 = 1 << 40;
 /// With the game's clock stopped for this long (play time in ms), the weather goes on by play time:
 /// something else holds the clock, and the weather mustn't wait for it.
 const STOPPED_MS: u64 = 15 * 60_000;
-/// One that has stood for this long stands still: its slowest minutes take a sixth of that for five.
+/// One that has stood for this long stands still: its slowest minutes take a third of that for five.
 const STANDS_MS: u64 = 120_000;
 pub const DAY: i64 = 24 * 60;
 /// The plan goes along when the game's clock jumps on by this much at most, and waits when it jumps back
@@ -44,8 +45,10 @@ pub struct WeatherClock {
     pub ms: u64,
     /// The game's clock at the last look (in-game minutes), and for how much play it has stood about there.
     last: Option<i64>,
-    /// In-game minutes it has run by itself so far.
+    /// In-game minutes it has run by itself so far, and the latest one it came to since it last jumped: one
+    /// that is set back time and again hasn't run.
     pub ran: i64,
+    came_to: Option<i64>,
     stands: i64,
     stood: u64,
 }
@@ -62,7 +65,7 @@ impl WeatherClock {
     }
 
     /// A look at the game's clock (`game_min`, in in-game minutes), `play_ms` of play after the last
-    /// one. `speed`: weather ms to a real one. `waits`: a mission has the weather, so it can wait for
+    /// one. `speed`: weather ms to a real one. `waits`: a mission runs or has the weather, so it can wait for
     /// a clock that stands still. `true`: it went on without the game's.
     pub fn tick(&mut self, game_min: i64, play_ms: u64, pace: &Pace, speed: u64, waits: bool) -> bool {
         let was = self.last.replace(game_min).unwrap_or(game_min);
@@ -71,7 +74,9 @@ impl WeatherClock {
             (self.stands, self.stood) = (game_min, 0);
         }
         let on = Some(game_min - was).filter(|on| (1..LEAST_MIN).contains(on)).unwrap_or(0);
-        self.ran += on;
+        let came_to = self.came_to.filter(|_| (game_min - was).abs() < LEAST_MIN).unwrap_or(game_min);
+        self.ran += (game_min - came_to).max(0);
+        self.came_to = Some(came_to.max(game_min));
         self.stood += play_ms;
         if self.stood > STOPPED_MS {
             self.ms += play_ms * speed * MINUTE_MS / pace.now_ms(hour_of(game_min));
@@ -368,6 +373,22 @@ mod tests {
         assert!(!c.back(61, 30));
         assert_eq!(c.min(), 150);
         assert!(WeatherClock::first().back(MOST_BACK, 60));
+    }
+
+    #[test]
+    fn a_clock_held_by_setting_it_back_hasnt_run() {
+        let pace = Pace::known([5_000; 24]);
+        let mut c = WeatherClock::default();
+        // A minute goes by every five seconds, and is taken back at once.
+        for i in 0..10_000 {
+            c.tick(NOON + (i % 167 == 166) as i64, 30, &pace, 30, true);
+        }
+        assert!(c.ran <= 1, "{}", c.ran);
+        // Let go, it runs; and so it does after a jump back.
+        for min in (NOON..NOON + 10).chain(100..110) {
+            c.tick(min, 5_000, &pace, 30, true);
+        }
+        assert!((18..=19).contains(&c.ran), "{}", c.ran);
     }
 
     #[test]

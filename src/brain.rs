@@ -1305,8 +1305,8 @@ impl Tuning {
         (hi.min(left_ms / 2).max(lo).min(two_thirds), self.slowest_ms().min(two_thirds))
     }
 
-    /// Real ms the first change after a mission that had the weather blends over (min, max): 6 to 8 minutes,
-    /// or the longest even one.
+    /// Real ms the change after a mission blends over (min, max) where the game has dropped the mission's sky:
+    /// 6 to 8 minutes, or the longest even one.
     pub const fn after_mission_ms(&self) -> (u64, u64) {
         let (_, hi) = self.blend_ms();
         match self.fades {
@@ -1553,7 +1553,7 @@ impl MissionFlag {
 pub struct Look {
     /// Real ms (the game timer: stops while the game is paused). Times blends.
     pub now_ms: u64,
-    /// The weather clock (weather minutes; never goes back). Times spells and weathers.
+    /// The weather clock (weather minutes; it goes back only with a save loaded). Times spells and weathers.
     pub clock_min: i64,
     /// A story mission runs: the mission owns the weather.
     pub busy: bool,
@@ -1611,7 +1611,7 @@ pub struct Blend {
     /// What the game showed when it began (from, to), and the way there from that sky.
     pub over: (u32, u32),
     pub route: Route,
-    /// The slow one out of a mission's weather ([`Engine::after_mission`]).
+    /// The one out of a mission's weather ([`Engine::after_mission`]).
     pub after_mission: bool,
     /// The game has been seen on its way to `to` (see [`Engine::watch_blend`]).
     pub seen: bool,
@@ -1935,6 +1935,9 @@ pub struct Engine {
     /// would end it, so a blend that is done waits for it (see [`Engine::is_done`]). It lies over all that
     /// the engine shows, so none begins under it either: at its end the sky would drop to ours at once.
     pub others_change: bool,
+    /// The sky after a mission is the mission's own, not one the game has jumped to from it
+    /// ([`crate::left_sky`]): the change from it is one like any other, and no slow one.
+    pub theirs_left: bool,
     /// Since when (real ms) the engine waits for that one to take the weather.
     waits_since: Option<u64>,
     /// One weather held all the time instead of spells (the `force` setting), or a mix.
@@ -1994,6 +1997,7 @@ impl Engine {
             mix_breaks: 0,
             mix_broken: false,
             others_change: false,
+            theirs_left: false,
             waits_since: None,
             forced: None,
             forced_partner: None,
@@ -2177,6 +2181,9 @@ impl Engine {
         then.catch_up(l.clock_min);
         // (How long the change to it was to take isn't known.)
         (then.start_min, then.fade_ms) = (0, 0);
+        if then.mixes_given_up {
+            then.give_up_mixes();
+        }
         *self = then;
         if self.is_shown() {
             return true;
@@ -2518,6 +2525,8 @@ impl Engine {
         let mut out: Vec<Coming> = Vec::new();
         let last = l.clock_min + minutes;
         let mut tell = |c: Coming| {
+            // (In order: with the clock set on during a change, the plan is ahead of what is left of it.)
+            let c = Coming { from_min: out.last().map_or(c.from_min, |b| c.from_min.max(b.from_min)), ..c };
             let same = |b: &Coming| (b.weather, b.mix.map(|m| m.0)) == (c.weather, c.mix.map(|m| m.0));
             if c.from_min <= last && !out.last().is_some_and(same) {
                 out.push(c);
@@ -2870,13 +2879,21 @@ impl Engine {
         self.blend_in(l)
     }
 
-    /// Out of the sky a mission left (`sky`), to the plan slowly, whatever time the weather has: to the weather that it has by the time
-    /// the change is done, so that all after that comes when it was told. A weather that can't come straight
-    /// out of that sky (a storm over a clear one; with `dry`, any rain) doesn't: another leads to it.
+    /// Out of the sky a mission left (`sky`), to the plan: to the weather that it has by the time the change is
+    /// done, so that all after that comes when it was told. The change takes as long as any other. Only where
+    /// the mission's own sky is gone already, and the sky has jumped, is it always a slow one. A weather that
+    /// can't come straight out of that sky (a storm over a clear one; with `dry`, any rain) doesn't: another
+    /// leads to it.
     fn after_mission(&mut self, l: &Look, sky: Kind, dry: bool) -> Act {
         let now = l.clock_min;
-        let (least_ms, most_ms) = self.tuning.after_mission_ms();
-        let play_ms = self.rng.between(least_ms, most_ms);
+        let (play_ms, least_ms, most_ms) = if self.theirs_left {
+            // As long as any other, to a weather with all the time for it.
+            let most_ms = if self.mixes_given_up { self.tuning.blend_ms().1 } else { self.tuning.slowest_ms() };
+            (self.tuning.fade_ms(u64::MAX, &mut self.rng).min(most_ms), self.tuning.blend_ms().0, most_ms)
+        } else {
+            let (least_ms, most_ms) = self.tuning.after_mission_ms();
+            (self.rng.between(least_ms, most_ms), least_ms, most_ms)
+        };
         let fade_ms = self.hours.clock_ms(now, play_ms);
         let there = now + (fade_ms / self.tuning.minute_ms()) as i64;
         self.catch_up(there);
@@ -2926,7 +2943,8 @@ impl Engine {
         let now = Planned { spell, weather: k, partner: self.partner, start_min, end_min, fade_ms: self.fade_ms };
         let (with, _, mut due) = self.change(l.sky(), from, &now);
         if let Some((least_ms, most_ms)) = takes_ms {
-            (due.least_ms, due.most_ms) = (least_ms, most_ms);
+            due.least_ms = due.least_ms.max(least_ms);
+            due.most_ms = most_ms.max(due.least_ms);
         }
         // As fast as has it done when the plan does, at the speed the clock has.
         let fade_ms = self.minute_ms.map_or_else(|| self.hours.play_ms(start_min, due.len_ms), |ms| due.len_ms * ms / due.minute_ms);
@@ -3023,6 +3041,7 @@ impl Engine {
         if l.busy {
             self.idle = Idle::Busy;
             self.settle_until = None;
+            self.waits_since = None;
             // The mission's sky is what the weather goes on from, so nothing is there at once
             // afterwards (missions usually start on a fade).
             self.snap = false;
@@ -4386,6 +4405,38 @@ mod tests {
             e.others_change = false;
             assert!(e.current == current && matches!(e.tick(&l), Act::Step { .. }), "seed {seed}");
         }
+    }
+
+    #[test]
+    fn a_missions_next_timed_change_is_waited_for_anew() {
+        let (mut e, l) = after_a_mission(SpellKind::Mixed, 1, 900, hash::SUNNY);
+        e.others_change = true;
+        assert_eq!(e.tick(&l), Act::Nothing);
+        // It ends in a hold: the mission has the weather again, for ten minutes. Then comes another one.
+        let busy = Look { busy: true, holder: Holder::Other, now_ms: l.now_ms + 30_000, ..l };
+        e.tick(&busy);
+        e.tick(&Look { now_ms: busy.now_ms + 600_000, ..busy });
+        let free = Look { busy: false, holder: Holder::Nobody, now_ms: busy.now_ms + 600_100, ..busy };
+        e.tick(&free);
+        assert_eq!(e.tick(&Look { now_ms: free.now_ms + SETTLE_MS, ..free }), Act::Nothing);
+        assert!(matches!(e.tick(&Look { now_ms: free.now_ms + SETTLE_MS + MOST_WAIT_MS, ..free }), Act::Step { .. }));
+    }
+
+    #[test]
+    fn going_back_doesnt_bring_back_mixes_that_were_given_up() {
+        let mut found = 0;
+        for seed in 1..=60u64 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let mixes = |e: &Engine| e.partner.is_some() as usize + e.planned.iter().filter(|p| p.partner.is_some()).count();
+            found += mixes(&e);
+            let left = e.saved();
+            e.give_up_mixes();
+            assert!(e.go_back(left, l.clock_min, &l));
+            let slow = |p: &Planned| e.hours.play_ms(p.start_min, p.fade_ms) > e.tuning.blend_ms().1;
+            assert!(mixes(&e) == 0 && !e.planned.iter().any(slow), "seed {seed}");
+        }
+        assert!(found > 50);
     }
 
     #[test]

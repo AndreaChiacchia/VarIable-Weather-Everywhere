@@ -19,6 +19,7 @@ pub mod fade;
 pub mod game;
 pub mod heat;
 pub mod hook;
+pub mod left_sky;
 pub mod log;
 pub mod names;
 pub mod os;
