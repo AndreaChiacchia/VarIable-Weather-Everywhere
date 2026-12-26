@@ -126,9 +126,18 @@ mod linux {
 
         let warm = [&storm, &sunny, &night, &hurricane].map(|r| summer(r.clone(), false));
         let warm_half = summer(half.clone(), true);
+        // The moon by day, up in the evening, late in the night, and full.
+        let on = |days: i64, hour: i64| {
+            let mut r = report(hour * 60 + 12, &[(0, Clear, Some((Clouds, 25)), 22), (300, Sunny, None, 27), (1_100, Clear, None, 24)]);
+            r.now += days * DAY;
+            r.end += days * DAY;
+            r.spans.iter_mut().for_each(|s| s.from += days * DAY);
+            r
+        };
+        let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)];
         let no_moon = Report { moon: None, ..storm.clone() };
         let at = |page, card| Ui { page, card, ..Ui::default() };
-        let pages: [(&str, Option<&Report>, Ui); 40] = [
+        let pages: [(&str, Option<&Report>, Ui); 46] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -161,6 +170,12 @@ mod linux {
             ("sky", Some(&sunny), at(Page::Sky, Card::Rain)),
             ("sky-end", Some(&sunny), Ui { scroll: 9_999.0, ..at(Page::Sky, Card::Rain) }),
             ("sky-night", Some(&night), at(Page::Sky, Card::Rain)),
+            ("sky-moon-day", Some(&moons[0]), at(Page::Sky, Card::Rain)),
+            ("sky-moon-evening", Some(&moons[1]), at(Page::Sky, Card::Rain)),
+            ("sky-moon-to-rise", Some(&moons[2]), at(Page::Sky, Card::Rain)),
+            ("sky-moon-late", Some(&moons[3]), at(Page::Sky, Card::Rain)),
+            ("sky-moon-full", Some(&moons[4]), at(Page::Sky, Card::Rain)),
+            ("sky-moon-morning", Some(&moons[5]), at(Page::Sky, Card::Rain)),
             ("sky-no-moon", Some(&no_moon), at(Page::Sky, Card::Rain)),
             ("half-day-clock-sky", Some(&half), at(Page::Sky, Card::Rain)),
             ("moments", Some(&warm[1]), at(Page::Moments, Card::Rain)),

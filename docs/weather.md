@@ -135,10 +135,12 @@ The other pages are tabs at the bottom. Left and Right go from one to the next, 
 
 * **Temperature**: the next 24 hours as a line, with the weathers over it and the nights darker, the highest
   and the lowest with their times, and from when it gets a lot warmer or cooler.
-* **Sun and moon**: the game's date, where the sun is on its way, when it next sets or rises, also in minutes
-  of play, and how long the day is. Under it are the moon of the night, when it rises or sets, the next new
-  or full moon, and how it looks for a week. The moon is there only once the mod has seen that it works out as
-  the game's own sky has it, so it may be missing, more so with another version of the game.
+* **Sun and moon**: the game's date, and where the sun and the moon are on their ways over the sky, the east on
+  the left and the west on the right. The moon has its own shape and height: small by day, and by night the
+  main thing, with the sun under the ground. In the middle is what comes next: sunset, moonrise, moonset or
+  sunrise, also in minutes of play. Under it are the moon of the night, when it rises or sets, the next new or full moon, how it looks
+  for a week, and how long the day is. The moon is there only once the mod has seen that it works out as the
+  game's own sky has it, so it may be missing, more so with another version of the game.
 * **Best moments** of today and tomorrow, picked from the plan: beach weather, hours without rain for a drive
   with the top down, a clear or a colourful sunset, a night for the stars, lightning, neon on wet streets, and
   mist at dawn. If clouds hide today's sunset or stars, it says so.

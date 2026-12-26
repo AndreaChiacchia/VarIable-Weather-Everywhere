@@ -222,6 +222,9 @@ settings files give, and lights it from where the sun is. The mod reads those se
 them, after a check of the code's bytes, and works out the same for any night. The game also keeps how
 much of the moon is lit now. The mod compares its own result with that once an in-game hour, and the app has a
 moon only while they agree. The log has a line for each comparison ("the moon: …"). Nothing is written.
+The same path gives where the moon is in the sky at any minute, which is how the app's graph has it. The
+sun's way there is half a circle from sunrise to sunset, which at Leonida's latitude is close to what the
+sky has.
 
 **The best moments** (`src/app/moments.rs`) are the longest stretches of the plan with weather that suits
 them, at the hours that suit them, if they are long enough: two hours for the beach or the stars, four for a

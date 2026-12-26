@@ -13,8 +13,8 @@
 - Weather+ has a red dot after an alert until you open it, and a page with the alerts of today and
   yesterday (#18).
 - Weather+ has tabs at the bottom, changed with left and right: the weather, the temperature of the next 24
-  hours as a line, the sun and moon with the game's date, the best moments of today and tomorrow, and the
-  alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19).
+  hours as a line, the sun and moon on their ways over the sky with the game's date, the best moments of
+  today and tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19).
 
 ### Fixes
 

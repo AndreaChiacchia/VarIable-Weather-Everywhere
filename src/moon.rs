@@ -134,10 +134,28 @@ impl Moon {
 
     /// When it next rises or sets, if it does within two days.
     pub fn next_turn(&self, min: i64) -> Option<i64> {
+        self.turn(min, 1)
+    }
+
+    /// The first minute at which it is no longer as now, up or down, going on (`by` 1) or back (-1).
+    fn turn(&self, min: i64, by: i64) -> Option<i64> {
         const STEP: i64 = 10;
         let up = self.is_up(min);
-        let after = (1..2 * DAY / STEP).map(|i| min + i * STEP).find(|&m| self.is_up(m) != up)?;
-        (after - STEP + 1..=after).find(|&m| self.is_up(m) != up)
+        let past = (1..2 * DAY / STEP).map(|i| i * STEP).find(|&i| self.is_up(min + by * i) != up)?;
+        (past - STEP + 1..=past).map(|i| min + by * i).find(|&m| self.is_up(m) != up)
+    }
+
+    /// From when to when it is over the ground: now, or else the next time.
+    pub fn pass(&self, min: i64) -> Option<(i64, i64)> {
+        let next = self.next_turn(min)?;
+        if self.is_up(min) { Some((self.turn(min, -1)? + 1, next)) } else { Some((next, self.next_turn(next)?)) }
+    }
+
+    /// Where it is in the sky, as one looks south: how far to the right (the west) and how high, each from
+    /// the middle of the ground (0) to where the sky's edge is (1).
+    pub fn seen(&self, min: i64) -> (f32, f32) {
+        let [east, _, up] = self.way(min);
+        (-east, up)
     }
 
     /// `day`: sunrise and sunset, in minutes of the day.
@@ -342,6 +360,24 @@ pub mod tests {
         assert!(!REAL.is_up(new) && REAL.is_up(new + DAY / 2));
         // One that stands still never rises.
         assert_eq!(Moon { speed: 0.0, ..REAL }.next_turn(full), None);
+    }
+
+    #[test]
+    fn it_goes_from_the_east_to_the_west() {
+        let now = clock_minutes(2019, 7, 23, 9, 0);
+        let (rises, sets) = REAL.pass(now).unwrap();
+        assert!((11 * 60..14 * 60).contains(&(sets - rises)), "{}", sets - rises);
+        let (from, top, to) = (REAL.seen(rises), REAL.seen((rises + sets) / 2), REAL.seen(sets));
+        assert!(from.0 < -0.8 && to.0 > 0.8 && top.0.abs() < 0.05, "{from:?} {top:?} {to:?}");
+        assert!(from.1 >= 0.0 && from.1 < 0.01 && to.1 <= 0.0 && top.1 > 0.8);
+        // The same from any time while it is up, and the next one when it has set.
+        for min in [rises, rises + 1, (rises + sets) / 2, sets - 1] {
+            assert_eq!(REAL.pass(min), Some((rises, sets)));
+        }
+        let next = REAL.pass(sets).unwrap();
+        assert!(next.0 > sets && (DAY..DAY + 90).contains(&(next.0 - rises)), "{}", next.0 - rises);
+        // One that is never up.
+        assert_eq!(Moon { lean: 90.0, beside: -9.0, ..REAL }.pass(now), None);
     }
 
     #[test]
