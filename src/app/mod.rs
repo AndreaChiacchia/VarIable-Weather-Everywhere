@@ -578,8 +578,8 @@ mod tests {
         // A switch: left is off and right is on, and nothing more is there; accept goes to and fro.
         assert_eq!([RIGHT, LEFT, LEFT].map(|p| heard(&mut ui, p)), [None, Some(Sound::Previous), None]);
         assert!(!ui.settings.alerts.on && heard(&mut ui, ACCEPT) == Some(Sound::Open) && ui.settings.alerts.on);
-        assert_eq!([DOWN; 17].map(|p| heard(&mut ui, p)).iter().flatten().count(), 16);
-        assert!(heard(&mut ui, ACCEPT).is_some() && ui.settings.alerts.long_spells);
+        assert_eq!([DOWN; 20].map(|p| heard(&mut ui, p)).iter().flatten().count(), 19);
+        assert!(heard(&mut ui, ACCEPT).is_some() && !ui.settings.alerts.temperature);
         // Back is a page at a time, to the row that opened it.
         assert_eq!((heard(&mut ui, BACK), ui.page, ui.row), (Some(Sound::Back), Page::Settings, 1));
         assert_eq!([UP, ACCEPT, RIGHT].map(|p| heard(&mut ui, p)), [Some(Sound::Previous), Some(Sound::Open), Some(Sound::Next)]);

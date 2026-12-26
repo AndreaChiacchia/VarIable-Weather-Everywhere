@@ -3,7 +3,8 @@
 
 use super::draw::Icon;
 use super::moments::{Moment, What};
-use super::report::{DAY, Report, Sky, Wet, Whose};
+use super::outlook::Chances;
+use super::report::{DAY, Report, Sky, Sort, UP, Wet, Whose};
 use crate::brain::{Kind, SpellKind};
 use crate::config;
 use crate::heat::Heat;
@@ -26,8 +27,11 @@ const WORSE_SOON: i64 = HOUR;
 const MOMENT_AGAIN: i64 = 12 * HOUR;
 /// So many of them are told on a day.
 const MOST_MOMENTS: usize = 2;
-/// A sudden change of temperature, in degrees Celsius.
+/// A sudden change of temperature, in degrees Celsius, and how long after one another isn't told.
 const SUDDEN: f32 = 4.0;
+const SUDDEN_AGAIN: i64 = 8 * HOUR;
+/// A cooler evening that comes so soon before a walk in it, or after, is the same news.
+const COOLS: i64 = 3 * HOUR;
 /// How long it is dry after rain that is told to end, and how long open skies last that are told of.
 const STAYS: i64 = 2 * HOUR;
 /// How long it rained, and how long there was no open sky, before the end of that is told.
@@ -41,6 +45,14 @@ const LATE: i64 = 14 * HOUR;
 const SLEPT: i64 = 3 * HOUR;
 /// When a day is over, as far as its heat and its weather in a line go.
 const EVENING: i64 = 22 * HOUR;
+/// When tomorrow is told of, and when the days behind it are: once a day at most.
+const TOMORROW: std::ops::Range<i64> = 20 * HOUR..DAY - HOUR / 2;
+const DAYS_AHEAD: std::ops::Range<i64> = 8 * HOUR..21 * HOUR;
+/// How likely a storm or a hurricane has to be on a day to come (0 to 1).
+const LIKELY_STORM: f32 = 0.55;
+const LIKELY_HURRICANE: f32 = 0.25;
+/// So many of the days to come are told of when they change, from tomorrow on. Those behind them do so often.
+const CHANGES: i64 = 4;
 /// The clock went back so far: another save.
 const WENT_BACK: i64 = 30;
 /// Times are told to so many minutes: the weather comes over some, too.
@@ -70,6 +82,12 @@ pub enum Topic {
     RainEnding,
     Clearing,
     LongSpell,
+    /// The weather of tomorrow, in the evening.
+    Tomorrow,
+    /// A storm or a hurricane that has become likely on one of the days that aren't sure.
+    StormAhead,
+    /// A day that was fine is a rainy one now, or the other way round.
+    Changed,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,7 +170,7 @@ impl Grade {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 15] = [
+    pub const ALL: [Topic; 18] = [
         Topic::Hurricane,
         Topic::TropicalStorm,
         Topic::Storm,
@@ -168,6 +186,9 @@ impl Topic {
         Topic::RainEnding,
         Topic::Clearing,
         Topic::LongSpell,
+        Topic::Tomorrow,
+        Topic::StormAhead,
+        Topic::Changed,
     ];
 
     const fn wanted(self, s: &config::Alerts) -> bool {
@@ -186,6 +207,9 @@ impl Topic {
             Topic::RainEnding => s.rain_ending,
             Topic::Clearing => s.clearing,
             Topic::LongSpell => s.long_spells,
+            Topic::Tomorrow => s.tomorrow,
+            Topic::StormAhead => s.storm_ahead,
+            Topic::Changed => s.changed,
         }
     }
 
@@ -226,8 +250,8 @@ pub struct Alerts {
     woke: Option<i64>,
     /// The best moments told of, and when each one was to begin.
     moments: Vec<(What, i64)>,
-    /// The last sudden change of temperature told of.
-    jump: Option<i64>,
+    /// The last sudden change of temperature told of, and by how much.
+    jump: Option<(i64, f32)>,
     /// Since when it rains, and since when there is no open sky; `None` while that isn't so.
     rains: Option<i64>,
     murky: Option<i64>,
@@ -235,6 +259,13 @@ pub struct Alerts {
     dry: Option<i64>,
     open: Option<i64>,
     spell: Option<i64>,
+    /// The day whose evening told of tomorrow, and the one on which the days ahead were last told of.
+    evening_of: Option<i64>,
+    ahead_of: Option<i64>,
+    /// What the days to come were like as the player knows them, by the midnight each begins at, and those told
+    /// of with a storm, or with a hurricane.
+    days: Vec<(i64, Sort)>,
+    stormy: Vec<(i64, bool)>,
 }
 
 /// Whether `min` is after what is known, by enough to be told of.
@@ -258,6 +289,9 @@ impl Alerts {
             // (It hasn't looked for a while: the clock has gone on, and nobody has slept.)
             *self = Alerts { last: self.last, ..Alerts::new(settings) };
         }
+        if settings.changed && !self.settings.changed {
+            self.days.clear();
+        }
         self.settings = settings;
     }
 
@@ -273,6 +307,11 @@ impl Alerts {
             murky: self.murky,
             ..Alerts::new(self.settings)
         };
+    }
+
+    /// The days that aren't sure were drawn anew with other settings: no change to tell of.
+    pub fn forget_draft(&mut self) {
+        self.days.clear();
     }
 
     /// Looks at what comes: the alert to show now, if any. `free`: one can be shown now. It is told then,
@@ -307,7 +346,10 @@ impl Alerts {
             .or_else(|| if calm { self.long_spell(r) } else { None })
             .or_else(|| if calm { self.clearing(r) } else { None })
             .or_else(|| if calm { self.rain_ending(r) } else { None })
-            .or_else(|| if calm { self.sudden(r) } else { None })?;
+            .or_else(|| if calm { self.sudden(r) } else { None })
+            // (These can wait.)
+            .or_else(|| if calm { self.evening(r) } else { None })
+            .or_else(|| if since >= APART_MS { self.days_ahead(r) } else { None })?;
         self.last = Some((now_ms, alert.topic));
         Some(alert)
     }
@@ -335,14 +377,20 @@ impl Alerts {
         let long = [(SpellKind::LongRainy, Icon::Rain), (SpellKind::LongGrey, Icon::Overcast), (SpellKind::LongSunny, Icon::Sun)];
         all.extend(long.map(|(spell, icon)| Alert { title: days_of(spell, r).into(), ..sample(Topic::LongSpell, l.around(&at(1)), icon) }));
         if let Some(sky) = r.sky.clone().or_else(|| r.spans.first()?.sky.clone()) {
-            for what in What::ALL.into_iter().filter(|w| *w != What::Drive) {
-                let m = Moment { what, from: round(r.now + HOUR), to: round(r.now + 4 * HOUR), sky: sky.clone() };
+            for what in What::ALL.into_iter().filter(|w| !matches!(w, What::Drive | What::FullMoon)) {
+                let m = Moment { what, from: round(r.now + HOUR), to: round(r.now + 4 * HOUR), sky: sky.clone(), other: None };
                 all.push(Alert { title: m.title(r).into(), ..sample(Topic::Moment, m.when(r), m.icon()) });
             }
         }
         all.push(sample(Topic::FullMoon, from_until(), Icon::FullMoon));
         all.push(sample(Topic::Temperature, l.degrees(if r.metric { 23 } else { 73 }, Some(&at(1))), Icon::Clouds));
-        all.insert(9, day_in_a_line(r, r.now, r.now + 14 * HOUR).unwrap_or_else(|| sample(Topic::Morning, String::new(), Icon::SunCloud)));
+        let day = r.weekday(r.tomorrow() + 2 * DAY);
+        all.push(sample(Topic::StormAhead, l.likely(&day, 0.6), Icon::Storm));
+        all.push(Alert { title: l.say("Hurricane possible", "Uragano possibile").into(), ..sample(Topic::StormAhead, l.likely(&day, 0.3), Icon::Hurricane) });
+        all.push(sample(Topic::Changed, l.is_now(&day, Sort::Rain), Icon::Rain));
+        let evening = day_in_a_line(r, r.tomorrow() + UP.0, r.tomorrow() + UP.1);
+        all.extend(evening.map(|(words, warm, icon)| Alert { title: l.tomorrow(warm), ..sample(Topic::Tomorrow, words, icon) }));
+        all.insert(9, today(r, r.now + 14 * HOUR).unwrap_or_else(|| sample(Topic::Morning, String::new(), Icon::SunCloud)));
         all
     }
 
@@ -361,6 +409,7 @@ impl Alerts {
         if sky.kind == Kind::Fog {
             self.fog = self.fog.max(Some(r.now));
         }
+        self.see_days(r);
         self.rains = if sky.rains() { self.rains.or(Some(r.now)) } else { None };
         self.murky = if is_open(sky) { None } else { self.murky.or(Some(r.now)) };
     }
@@ -445,7 +494,7 @@ impl Alerts {
             return None;
         }
         self.morning_of = Some(day);
-        day_in_a_line(r, r.now, day * DAY + EVENING)
+        today(r, day * DAY + EVENING)
     }
 
     fn heat(&mut self, r: &Report) -> Option<Alert> {
@@ -479,43 +528,139 @@ impl Alerts {
         self.told.iter().any(|(_, start, _)| (start - from).abs() <= WORSE_SOON)
     }
 
-    /// One of the best moments, as the app's page has them, or the full moon in a clear sky.
+    /// One of the best moments, as the app's page has them: of a day's the most special ones, and the full moon
+    /// besides.
     fn moment(&mut self, r: &Report) -> Option<Alert> {
         let (any, moon) = (Topic::Moment.wanted(&self.settings), Topic::FullMoon.wanted(&self.settings));
         if !any && !moon {
             return None;
         }
         self.moments.retain(|(_, from)| (from - r.now).abs() < DAY);
-        let today = self.moments.iter().filter(|(_, from)| from.div_euclid(DAY) == r.now.div_euclid(DAY)).count();
-        let is_full = |min: i64| r.moon.is_some_and(|m| m.phase(r.sun, min).0 == Phase::Full);
-        for m in r.moments() {
-            let told = self.moments.iter().any(|(what, from)| *what == m.what && (from - m.from).abs() < MOMENT_AGAIN);
-            // (Hours for a drive come on most days, and the morning's line tells of them.)
-            if m.what == What::Drive {
+        let day = |min: i64| min.div_euclid(DAY);
+        let is_full = |m: &Moment| m.what == What::FullMoon;
+        // (Hours for a drive come on most days, and the morning's line tells of them.)
+        let told_of = |m: &Moment| if m.what == What::FullMoon { moon } else { any && m.what != What::Drive };
+        let all: Vec<Moment> = r.moments().into_iter().filter(|m| m.from > r.now && told_of(m) && !self.is_known(r, m)).collect();
+        let m = all.iter().filter(|m| m.from <= r.now + JUST_BEFORE).find(|m| {
+            let told = self.moments.iter().filter(|(what, from)| *what != What::FullMoon && day(*from) == day(m.from)).count();
+            let better = all.iter().filter(|o| day(o.from) == day(m.from) && o.what > m.what && !is_full(o)).count();
+            is_full(m) || told + better < MOST_MOMENTS
+        })?;
+        self.moments.push((m.what, m.from));
+        if m.what == What::Lightning {
+            self.told.push((Grade::Storm, m.from, m.to));
+        }
+        if matches!(m.what, What::After | What::Between | What::Perfect | What::Beach | What::Stars | What::FullMoon) {
+            // (That the rain ends, or the sky opens, isn't told a second time.)
+            (self.open, self.dry) = (Some(m.from), self.dry.max(Some(m.from)));
+        }
+        let (topic, title, icon) = match is_full(m) {
+            true => (Topic::FullMoon, title(Topic::FullMoon, r), Icon::FullMoon),
+            false => (Topic::Moment, m.title(r), m.icon()),
+        };
+        Some(Alert { topic, title: title.into(), words: m.when(r), icon })
+    }
+
+    /// Whether the player knows of a moment to come, or will by the alert of its weather: a lightning show is the
+    /// storm that is told, and so is the calm before it; fog at dawn is the fog; and the end of the rain, the
+    /// sky that opens and the cooler evening may have been told as that.
+    fn is_known(&self, r: &Report, m: &Moment) -> bool {
+        let told = self.moments.iter().any(|(what, from)| *what == m.what && (from - m.from).abs() < MOMENT_AGAIN);
+        let before = r.at(m.from - 1);
+        // (The page has a storm that goes on over midnight on both days.)
+        let goes_on = m.what == What::Lightning && before.is_some_and(|s| s.kind.is_stormy());
+        let grade = Grade::of(&m.sky).filter(|g| before.is_some_and(|s| Grade::of(s) < Some(*g)));
+        let fog = m.sky.kind == Kind::Fog && before.is_some_and(|s| s.kind != Kind::Fog) && Topic::Fog.wanted(&self.settings);
+        let fog = fog || matches!(m.what, What::Dawn | What::Moody) && self.fog.is_some_and(|until| until >= m.from);
+        let opens = matches!(m.what, What::After | What::Between) && !(is_new(self.open, m.from) && is_new(self.dry, m.from));
+        let calm = m.what == What::Calm
+            && match m.other {
+                Some(Kind::Hurricane | Kind::TropicalStorm) => Topic::Hurricane,
+                _ => Topic::Storm,
+            }
+            .wanted(&self.settings);
+        let cools = m.what == What::Walk && self.jump.is_some_and(|(from, by)| by < 0.0 && (from - m.from).abs() <= COOLS);
+        told || goes_on || fog || opens || calm || cools || self.is_told(m.from) || grade.is_some_and(|g| g.topic().wanted(&self.settings))
+    }
+
+    /// Tomorrow's weather in a line, in the evening.
+    fn evening(&mut self, r: &Report) -> Option<Alert> {
+        let (day, of_day) = (r.now.div_euclid(DAY), r.now.rem_euclid(DAY));
+        if !Topic::Tomorrow.wanted(&self.settings) || !TOMORROW.contains(&of_day) || self.evening_of == Some(day) {
+            return None;
+        }
+        self.evening_of = Some(day);
+        let (words, warm, icon) = day_in_a_line(r, r.tomorrow() + UP.0, r.tomorrow() + UP.1)?;
+        Some(Alert { topic: Topic::Tomorrow, title: r.language.tomorrow(warm), words, icon })
+    }
+
+    /// Takes in what the days to come are like now, where the player isn't told of a change.
+    fn see_days(&mut self, r: &Report) {
+        let near = r.tomorrow() + CHANGES * DAY;
+        self.days.retain(|(day, _)| *day > r.now);
+        self.stormy.retain(|(day, _)| *day > r.now);
+        for (day, sort, _) in days(r) {
+            match self.days.iter_mut().find(|d| d.0 == day) {
+                Some(known) if day >= near || is_fine(known.1).is_none_or(|was| is_fine(sort) == Some(was)) => known.1 = sort,
+                Some(_) => {}
+                None => self.days.push((day, sort)),
+            }
+        }
+    }
+
+    /// A storm that has become likely on a day to come, or else a day that isn't what it was.
+    fn days_ahead(&mut self, r: &Report) -> Option<Alert> {
+        let today = r.now.div_euclid(DAY);
+        if self.ahead_of == Some(today) || !DAYS_AHEAD.contains(&r.now.rem_euclid(DAY)) {
+            return None;
+        }
+        // (A few seconds after midnight the chances are there.)
+        if r.later.iter().any(|d| d.chances.is_none()) {
+            return None;
+        }
+        let l = r.language;
+        let of = |day: i64| if day == r.tomorrow() { l.say("Tomorrow", "Domani").to_string() } else { r.weekday(day) };
+        let days: Vec<_> = days(r).collect();
+        let (ahead, changed) = (Topic::StormAhead.wanted(&self.settings), Topic::Changed.wanted(&self.settings));
+        for (day, sort, chances) in days.iter().filter(|_| ahead) {
+            let Some(Chances { storm, hurricane, .. }) = *chances else { continue };
+            let rough = hurricane >= LIKELY_HURRICANE;
+            let known = self.stormy.iter().any(|(d, was_rough)| d == day && (*was_rough || !rough));
+            if known || !rough && storm < LIKELY_STORM {
                 continue;
             }
-            // (A lightning show is the storm that was told, and fog at dawn the fog.)
-            // (The page has a storm that goes on over midnight on both days.)
-            let goes_on = m.what == What::Lightning && r.at(m.from - 1).is_some_and(|s| s.kind.is_stormy());
-            let known = goes_on || self.is_told(m.from) || m.what == What::Dawn && self.fog.is_some_and(|until| until >= m.from);
-            if m.from <= r.now || m.from > r.now + JUST_BEFORE || told || known {
+            self.stormy.push((*day, rough));
+            self.now_known(*day, *sort);
+            self.ahead_of = Some(today);
+            let title = if rough { l.say("Hurricane possible", "Uragano possibile") } else { title(Topic::StormAhead, r) };
+            let words = l.likely(&of(*day), if rough { hurricane } else { storm });
+            return Some(Alert { topic: Topic::StormAhead, title: title.into(), words, icon: if rough { Icon::Hurricane } else { Icon::Storm } });
+        }
+        for (day, sort, chances) in days.into_iter().filter(|_| changed) {
+            let Some(was) = self.days.iter().find(|d| d.0 == day).map(|d| d.1) else { continue };
+            let (Some(fine), Some(was_fine)) = (is_fine(sort), is_fine(was)) else { continue };
+            // (It isn't fine yet while a storm is likely.)
+            if fine == was_fine || fine && chances.is_some_and(|c| c.storm >= LIKELY_STORM || c.hurricane >= LIKELY_HURRICANE) {
                 continue;
             }
-            let full = moon && m.what == What::Stars && is_full(r.midnight());
-            if !full && (!any || today >= MOST_MOMENTS) {
+            self.now_known(day, sort);
+            if fine {
+                self.stormy.retain(|(d, _)| *d != day);
+            } else if self.stormy.iter().any(|(d, _)| *d == day) {
+                // (The player was told of a storm on it.)
                 continue;
+            } else if matches!(sort, Sort::Storms | Sort::Hurricane) {
+                self.stormy.push((day, sort == Sort::Hurricane));
             }
-            self.moments.push((m.what, m.from));
-            if m.what == What::Lightning {
-                self.told.push((Grade::Storm, m.from, m.to));
-            }
-            let (topic, title, icon) = match full {
-                true => (Topic::FullMoon, title(Topic::FullMoon, r), Icon::FullMoon),
-                false => (Topic::Moment, m.title(r), m.icon()),
-            };
-            return Some(Alert { topic, title: title.into(), words: m.when(r), icon });
+            self.ahead_of = Some(today);
+            let words = l.is_now(&of(day), sort);
+            return Some(Alert { topic: Topic::Changed, title: title(Topic::Changed, r).into(), words, icon: sort.icon() });
         }
         None
+    }
+
+    fn now_known(&mut self, day: i64, sort: Sort) {
+        self.days.iter_mut().filter(|d| d.0 == day).for_each(|d| d.1 = sort);
     }
 
     /// A weather that makes it a lot warmer or cooler, if nothing else was told of it.
@@ -525,10 +670,14 @@ impl Alerts {
         }
         let much = if r.metric { SUDDEN } else { SUDDEN * 1.8 };
         let (from, by) = r.jumps().take_while(|(from, _)| *from <= r.now + JUST_BEFORE).find(|(_, by)| by.abs() >= much)?;
-        if self.is_told(from) || !is_new(self.jump, from) {
+        // (A day that gets very hot was told of as that.)
+        let hot = by > 0.0 && self.heat_of == Some(from.div_euclid(DAY));
+        let walk = by < 0.0 && self.moments.iter().any(|(what, at)| *what == What::Walk && (at - from).abs() <= COOLS);
+        let fog = r.at(from).is_some_and(|sky| sky.kind == Kind::Fog) && self.fog.is_some_and(|until| until >= from);
+        if hot || walk || fog || self.is_told(from) || self.jump.is_some_and(|(last, _)| from < last + SUDDEN_AGAIN) {
             return None;
         }
-        self.jump = Some(from);
+        self.jump = Some((from, by));
         let words = r.language.degrees(r.warmth(from + 15)?.round() as i32, Some(&r.time(round(from))));
         Some(Alert { title: much_warmer(by > 0.0, r).into(), ..alert(Topic::Temperature, r, words, from, r.at(from)?) })
     }
@@ -600,21 +749,45 @@ fn from_until(r: &Report, from: i64, to: i64) -> String {
     }
 }
 
-fn day_in_a_line(r: &Report, from: i64, to: i64) -> Option<Alert> {
+/// Today's weather from now on, in a line.
+fn today(r: &Report, to: i64) -> Option<Alert> {
+    let (words, warm, icon) = day_in_a_line(r, r.now, to)?;
+    Some(Alert { topic: Topic::Morning, title: r.language.today(warm), words, icon })
+}
+
+/// Tomorrow, and the days behind it: the midnight each begins at, what it is like, and the chances of one that
+/// isn't sure.
+fn days(r: &Report) -> impl Iterator<Item = (i64, Sort, Option<Chances>)> {
+    let day = r.tomorrow();
+    let sort = Sort::most(r.within(day + UP.0, day + UP.1).map(|(a, b, sky)| (sky.kind, b - a))).map(|(sort, _)| (day, sort, None));
+    sort.into_iter().chain(r.later.iter().map(|d| (d.from, d.sort, d.chances)))
+}
+
+/// Good weather, or bad; `None` for what is neither.
+fn is_fine(sort: Sort) -> Option<bool> {
+    match sort {
+        Sort::Sun | Sort::Clouds => Some(true),
+        Sort::Overcast | Sort::Mist => None,
+        Sort::Drizzle | Sort::Rain | Sort::Storms | Sort::Hurricane => Some(false),
+    }
+}
+
+/// The weather of these hours in a few words, its degrees, and its picture.
+fn day_in_a_line(r: &Report, from: i64, to: i64) -> Option<(String, Option<(i32, i32)>, Icon)> {
     let words = r.short_words(from, to);
     let warm = degrees(r, from, to).map(|(_, t)| t.round() as i32);
     let warm = warm.fold(None, |all: Option<(i32, i32)>, t| Some(all.map_or((t, t), |(low, high)| (low.min(t), high.max(t)))));
     // The picture is of the weather there is most of.
     let mut long: Vec<(Icon, i64)> = Vec::new();
-    for (a, b, _, sky) in r.until(to) {
-        let (icon, long_it_is) = (sky.icon(false), b.min(to) - a.max(from));
+    for (a, b, sky) in r.within(from, to) {
+        let (icon, long_it_is) = (sky.icon(false), b - a);
         match long.iter_mut().find(|(i, _)| *i == icon) {
             Some(known) => known.1 += long_it_is,
             None => long.push((icon, long_it_is)),
         }
     }
     let icon = long.iter().max_by_key(|(_, l)| *l)?.0;
-    Some(Alert { topic: Topic::Morning, title: r.language.today(warm), words, icon })
+    Some((words, warm, icon))
 }
 
 fn alert(topic: Topic, r: &Report, words: String, from: i64, sky: &Sky) -> Alert {
@@ -639,6 +812,9 @@ fn title(topic: Topic, r: &Report) -> &'static str {
         Topic::RainEnding => l.say("Rain stops", "Smette di piovere"),
         Topic::Clearing => l.say("Clearing up", "Schiarite"),
         Topic::LongSpell => l.say("Settled weather", "Tempo stabile"),
+        Topic::Tomorrow => l.say("Tomorrow", "Domani"),
+        Topic::StormAhead => l.say("Storm on the way", "Temporale in arrivo"),
+        Topic::Changed => l.say("Forecast changed", "Previsione cambiata"),
     }
 }
 
@@ -660,21 +836,21 @@ fn days_of(spell: SpellKind, r: &Report) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::super::report::tests::{NOW, with};
+    use super::super::report::Span;
+    use super::super::report::tests::{NOW, sky, with};
     use super::super::words::Language;
     use super::*;
     use crate::brain::joaat;
     use crate::heat::ByHour;
     use Kind::*;
 
-    /// All of them.
-    /// The usual ones that are of the weather, and every one of those.
+    /// Those of rough weather and of the day, and those of all weather, as it comes.
     fn usual() -> config::Alerts {
-        config::Alerts { moments: false, full_moon: false, ..Default::default() }
+        config::Alerts { temperature: false, rain_ending: false, clearing: false, long_spells: false, ..every() }
     }
 
     fn every() -> config::Alerts {
-        config::Alerts { temperature: true, rain_ending: true, clearing: true, long_spells: true, ..usual() }
+        config::Alerts { moments: false, full_moon: false, tomorrow: false, storm_ahead: false, changed: false, ..Default::default() }
     }
 
     type Shown = (i64, String, String);
@@ -682,11 +858,12 @@ mod tests {
     struct Player {
         alerts: Alerts,
         ms: u64,
+        last: Option<Report>,
     }
 
     impl Player {
         fn new(settings: config::Alerts) -> Player {
-            Player { alerts: Alerts::new(settings), ms: 0 }
+            Player { alerts: Alerts::new(settings), ms: 0, last: None }
         }
 
         /// Plays on for these in-game minutes after 18:03, under these weathers, each from so many
@@ -695,9 +872,12 @@ mod tests {
             let mut shown = Vec::new();
             for min in minutes {
                 self.ms += 5_000;
-                if let Some(a) = self.alerts.look(&at(plan, min), self.ms, true) {
+                let mut r = at(plan, min);
+                self.last.iter().for_each(|last| r.remember(last));
+                if let Some(a) = self.alerts.look(&r, self.ms, true) {
                     shown.push((min, a.title, a.words));
                 }
+                self.last = Some(r);
             }
             shown
         }
@@ -745,7 +925,7 @@ mod tests {
         let plan = [(0, Clouds), (100, Drizzle), (150, Thunderstorm), (300, Clouds)];
         assert_eq!(told(&plan, 0..300), [said(40, "Thunderstorm", "From 20:30 to 23:00")]);
         // With that one off, the rain is told.
-        let mut p = Player::new(config::Alerts { storms: false, ..Default::default() });
+        let mut p = Player::new(config::Alerts { storms: false, ..usual() });
         assert_eq!(p.play(&plan, 0..90), [said(40, "Light rain", "From 19:40 to 23:00")]);
     }
 
@@ -837,17 +1017,166 @@ mod tests {
     fn the_best_moments_are_told_just_before() {
         // (It is 18:03, and the sun sets at 19:30.)
         let evening = [(0, ScatteredClouds), (100, Clear), (500, Clouds)];
-        let only = |moments, full_moon| config::Alerts { moments, full_moon, morning: false, heat: false, ..Default::default() };
+        let only = |moments, full_moon| config::Alerts { moments, full_moon, morning: false, heat: false, ..usual() };
         let (sunset, stars) = (said(22, "Colourful sunset", "Around 19:30"), said(102, "Stargazing", "From 20:30 to 02:23"));
         assert_eq!(Player::new(only(true, true)).play(&evening, 0..700), [sunset, stars]);
         assert_eq!(Player::new(only(false, true)).play(&evening, 0..700), []);
         // A storm was told already, and lightning is no news then.
         let storm = [(0, Overcast), (100, Thunderstorm), (200, Overcast)];
         assert_eq!(Player::new(only(true, true)).play(&storm, 0..300), [said(40, "Thunderstorm", "From 19:40 to 21:20")]);
+        // Without that alert, both are.
         let no_storms = config::Alerts { storms: false, ..only(true, true) };
+        let calm = said(2, "Calm before the storm", "From 18:43 to 19:43");
         let long = [(0, Overcast), (100, Thunderstorm), (800, Overcast)];
-        assert_eq!(Player::new(no_storms).play(&long, 0..500), [said(55, "Lightning show", "From 19:43 to 00:00")]);
-        assert_eq!(Player::new(no_storms).play(&storm, 0..300), [said(55, "Lightning show", "From 19:43 to 21:23")]);
+        assert_eq!(Player::new(no_storms).play(&long, 0..500), [calm.clone(), said(55, "Lightning show", "From 19:43 to 00:00")]);
+        assert_eq!(Player::new(no_storms).play(&storm, 0..300), [calm, said(55, "Lightning show", "From 19:43 to 21:23")]);
+    }
+
+    #[test]
+    fn a_day_tells_its_two_most_special_moments() {
+        // 18:03 is minute 0, so 6:00 is 717. Mist at dawn, a clear sunrise, the beach, a clear sunset and stars.
+        let plan = [(0, Overcast), (717, Misty), (760, Clear), (2_400, Clouds)];
+        let moments = config::Alerts { moments: true, ..config::parse("alert_moments = 1", &mut Vec::new()).alerts };
+        let only = config::Alerts { heat: false, morning: false, tomorrow: false, storm_ahead: false, changed: false, clearing: false, ..moments };
+        let r = at(&plan, 700);
+        let all: Vec<&str> = r.moments().iter().filter(|m| m.from.div_euclid(DAY) == r.now.div_euclid(DAY)).map(|m| m.title(&r)).collect();
+        assert_eq!(all, ["Mist at dawn", "Clear sunrise", "Perfect day", "Clear sunset", "Stargazing"]);
+        let told: Vec<String> = Player::new(only).play(&plan, 600..2_000).into_iter().map(|a| a.1).collect();
+        assert_eq!(told, ["Mist at dawn", "Perfect day"]);
+    }
+
+    #[test]
+    fn the_end_of_the_rain_is_told_once() {
+        // Rain from 0:03, dry from 9:43 on.
+        let plan = [(0, Overcast), (360, Rain), (940, Clear), (1_500, Overcast)];
+        let all = config::Alerts { heat: false, morning: false, tomorrow: false, storm_ahead: false, changed: false, rain: false, full_moon: false, ..Default::default() };
+        let told = |s: config::Alerts| Player::new(s).play(&plan, 500..1_100).into_iter().map(|a| a.1).collect::<Vec<_>>();
+        assert_eq!(told(all), ["After the rain", "Beach weather"]);
+        assert_eq!(told(config::Alerts { moments: false, ..all }), ["Clearing up"]);
+        assert_eq!(told(config::Alerts { moments: false, clearing: false, ..all }), ["Rain stops"]);
+    }
+
+    #[test]
+    fn a_cooler_evening_is_told_once() {
+        // 34 degrees until 19:43, and 26 from then on; warm again for an hour and a half in the night.
+        let told = |s: config::Alerts| {
+            let (mut a, mut last) = (Alerts::new(s), None::<Report>);
+            let mut told = Vec::new();
+            for min in 0..600 {
+                let mut r = at(&[(0, Sunny), (100, Clouds), (400, ScatteredClouds), (490, Clouds)], min);
+                let (now, warm) = (NOW, [(0, 34), (100, 26), (400, 33), (490, 26)]);
+                for s in &mut r.spans {
+                    let t = warm.iter().rev().find(|(from, _)| now + from <= s.from).unwrap().1;
+                    s.sky.as_mut().unwrap().heat = Some(Heat::Now(t));
+                }
+                match &last {
+                    Some(last) => r.remember(last),
+                    // (It was as hot all afternoon.)
+                    None => r.before = vec![(NOW - 9 * HOUR, NOW, r.sky.clone().unwrap())],
+                }
+                told.extend(a.look(&r, min as u64 * 5_000, true).map(|a| a.title));
+                last = Some(r);
+            }
+            told
+        };
+        let only = config::Alerts { heat: false, clearing: false, ..every() };
+        assert_eq!(told(config::Alerts { moments: true, ..only }), ["Clear sunset", "Much cooler"]);
+        assert_eq!(told(config::Alerts { moments: true, temperature: false, ..only }), ["Clear sunset", "Cool evening walk"]);
+        // Nor each time that it goes up and down.
+        assert_eq!(told(only), ["Much cooler"]);
+    }
+
+    /// These days after tomorrow, each with its weather and how likely a storm and a hurricane are. It is
+    /// `hour` o'clock, on the first day or so many days on, and tomorrow has its own weather.
+    fn week(day: i64, hour: i64, tomorrow: Kind, days: &[(Kind, f32, f32)]) -> Report {
+        let mut r = with(&[]);
+        let midnight = NOW.div_euclid(DAY) * DAY + day * DAY;
+        r.now = midnight + hour * HOUR;
+        let span = |from, kind| Span { from, play: 0, sky: Some(sky(kind, None, 25)), spell: None };
+        r.spans = vec![span(r.now, Clouds), span(midnight + DAY, tomorrow)];
+        r.spans.extend(days.iter().enumerate().map(|(i, d)| span(midnight + (2 + i as i64) * DAY, d.0)));
+        r.sky = r.spans[0].sky.clone();
+        r.end = midnight + (2 + days.len() as i64) * DAY;
+        let chances: Vec<Chances> = days.iter().map(|&(_, storm, hurricane)| Chances { rain: storm, storm, hurricane, same: 0.5 }).collect();
+        r.draw_the_line(midnight + 2 * DAY, Some(&chances));
+        r
+    }
+
+    /// What is told of each of these mornings, looked at twice.
+    fn mornings(settings: config::Alerts, days: &[(Kind, &[(Kind, f32, f32)])]) -> Vec<Vec<(String, String)>> {
+        let (mut a, mut ms) = (Alerts::new(settings), 0);
+        let mut told = |r: &Report| {
+            ms += 600_000;
+            a.look(r, ms, true).map(|a| (a.title, a.words))
+        };
+        let all = days.iter().enumerate();
+        all.map(|(i, (tomorrow, days))| [1, 9, 10].iter().filter_map(|&hour| told(&week(i as i64, hour, *tomorrow, days))).collect()).collect()
+    }
+
+    fn ahead(storm_ahead: bool, changed: bool) -> config::Alerts {
+        let off = config::Alerts { rain: false, storms: false, heavy_rain: false, light_rain: false, heat: false, morning: false, ..usual() };
+        config::Alerts { storm_ahead, changed, ..off }
+    }
+
+    #[test]
+    fn a_storm_that_gets_likely_is_told_once() {
+        let says = |title: &str, words: &str| vec![(title.to_string(), words.to_string())];
+        // (The first day is a Tuesday.)
+        let first = week(0, 9, Clouds, &[(Sunny, 0.1, 0.0)]);
+        let day = |i: i64| first.weekday(first.tomorrow() + i * DAY);
+        let days: [(Kind, &[_]); 5] = [
+            (Clouds, &[(Sunny, 0.1, 0.0), (Sunny, 0.2, 0.0), (Sunny, 0.3, 0.0)]),
+            // The third of those days, which is the second one now.
+            (Clouds, &[(Sunny, 0.1, 0.0), (Thunder, 0.8, 0.0), (Sunny, 0.2, 0.0)]),
+            // It was told, and so was that it is no fine day any more.
+            (Clouds, &[(Thunder, 0.9, 0.0), (Sunny, 0.1, 0.0), (Sunny, 0.1, 0.0)]),
+            // It is sure now; and a hurricane is told though it isn't likely.
+            (Thunder, &[(Sunny, 0.1, 0.0), (Sunny, 0.2, 0.0), (Clouds, 0.6, 0.3)]),
+            (Clouds, &[(Sunny, 0.1, 0.0), (Clouds, 0.6, 0.3), (Clouds, 0.2, 0.0)]),
+        ];
+        let want = [vec![], says("Storm on the way", &format!("{}, 80% likely", day(3))), vec![], says("Hurricane possible", &format!("{}, 30% likely", day(6))), vec![]];
+        assert_eq!(mornings(ahead(true, true), &days), want);
+        // Without that alert it is told as a change, while the day is near enough.
+        let changed = says("Forecast changed", &format!("{}: now storms", day(3)));
+        assert_eq!(mornings(ahead(false, true), &days), [vec![], changed, vec![], vec![], vec![]]);
+        assert_eq!(mornings(ahead(false, false), &days), vec![vec![]; 5]);
+    }
+
+    #[test]
+    fn a_day_that_changes_is_told_once() {
+        let says = |words: &str| vec![("Forecast changed".to_string(), words.to_string())];
+        let first = week(0, 9, Clouds, &[(Sunny, 0.1, 0.0)]);
+        let day = |i: i64| first.weekday(first.tomorrow() + i * DAY);
+        let dry = 0.1;
+        let days: [(Kind, &[_]); 6] = [
+            (Clouds, &[(Sunny, dry, 0.0), (Clouds, dry, 0.0), (Rain, dry, 0.0), (Sunny, dry, 0.0), (Sunny, dry, 0.0)]),
+            // Overcast is neither; the last one is too far ahead, so it is only taken in.
+            (Sunny, &[(Overcast, dry, 0.0), (Rain, dry, 0.0), (Sunny, dry, 0.0), (Rain, dry, 0.0), (Sunny, dry, 0.0)]),
+            // Fine to rainy, seen from the last time that it was either. Another one has to wait for the next day,
+            // as one is told a day.
+            (Rain, &[(Sunny, dry, 0.0), (Sunny, dry, 0.0), (Rain, dry, 0.0)]),
+            (Sunny, &[(Sunny, dry, 0.0), (Rain, dry, 0.0)]),
+            (Sunny, &[(Sunny, dry, 0.0)]),
+            (Sunny, &[]),
+        ];
+        let want = [vec![], vec![], says("Tomorrow: now rain"), says("Tomorrow: now sunny"), says(&format!("{}: now sunny", day(5))), vec![]];
+        assert_eq!(mornings(ahead(true, true), &days), want);
+        // The days that the player's own settings change are no news.
+        let mut a = Alerts::new(ahead(true, true));
+        let look = |a: &mut Alerts, ms, kind| a.look(&week(0, 9, Clouds, &[(kind, dry, 0.0)]), ms, true);
+        assert_eq!([look(&mut a, 0, Sunny), look(&mut a, 600_000, Sunny)], [None, None]);
+        a.forget_draft();
+        assert_eq!(look(&mut a, 1_200_000, Rain), None);
+        assert!(look(&mut a, 1_800_000, Sunny).is_some());
+    }
+
+    #[test]
+    fn tomorrow_is_told_in_the_evening() {
+        let settings = config::Alerts { tomorrow: true, ..usual() };
+        // 20:00 is minute 117.
+        let plan = [(0, Clouds), (400, Overcast), (1_000, Clear)];
+        assert_eq!(Player::new(settings).play(&plan, 0..320), [said(117, "Tomorrow", "Overcast, then sunny")]);
+        assert_eq!(Player::new(usual()).play(&plan, 0..320), []);
     }
 
     #[test]
@@ -864,9 +1193,9 @@ mod tests {
             let mut a = Alerts::new(settings);
             (0..200).filter_map(|min| a.look(&night(min), 5_000 * (min as u64 + 3), true)).map(|a| a.title).collect::<Vec<_>>()
         };
-        let usual = config::Alerts { heat: false, ..Default::default() };
+        let usual = config::Alerts { heat: false, moments: true, full_moon: true, ..usual() };
         assert_eq!(told(usual), ["Clear sunset", "Full moon"]);
-        assert_eq!(told(config::Alerts { full_moon: false, ..usual }), ["Clear sunset", "Stargazing"]);
+        assert_eq!(told(config::Alerts { full_moon: false, ..usual }), ["Clear sunset"]);
         assert_eq!(told(config::Alerts { moments: false, ..usual }), ["Full moon"]);
     }
 
@@ -883,7 +1212,7 @@ mod tests {
         let told = |title: &str, words: &str| [None, Some((title.to_string(), words.to_string())), None];
         assert_eq!(look(every(), 24), told("Much cooler", "24° around 18:40"));
         assert_eq!(look(every(), 35), told("Much warmer", "35° around 18:40"));
-        assert_eq!([look(every(), 27), look(Default::default(), 24)], [const { [const { None }; 3] }; 2]);
+        assert_eq!([look(every(), 27), look(usual(), 24)], [const { [const { None }; 3] }; 2]);
     }
 
     #[test]
@@ -919,7 +1248,7 @@ mod tests {
     fn each_has_its_switch() {
         let plan = [(0, Clouds), (500, Thunderstorm), (640, Hurricane), (800, Fog), (1_000, Clouds)];
         let off = |s: config::Alerts| Player::new(s).play(&plan, 0..790).into_iter().map(|a| a.1).collect::<Vec<_>>();
-        let usual = config::Alerts::default();
+        let usual = usual();
         assert_eq!(off(usual), ["Hurricane", "Thunderstorm", "Hurricane", "Fog", "Today"]);
         assert_eq!(off(config::Alerts { hurricanes: false, morning: false, ..usual }), ["Thunderstorm", "Fog"]);
         assert_eq!(off(config::Alerts { on: false, ..usual }), Vec::<String>::new());
@@ -962,7 +1291,7 @@ mod tests {
         assert_eq!(p.play(&old, 0..60).len(), 1);
         // Another storm at about that time is no news as long as it may be the one that was told.
         let new = [(0, Clouds), (130, Thunderstorm), (260, Clouds)];
-        let mut same = Player { alerts: Alerts::new(usual()), ms: 0 };
+        let mut same = Player::new(usual());
         assert_eq!((same.play(&old, 0..60).len(), same.play(&new, 60..125).len()), (1, 0));
         p.alerts.forget();
         assert_eq!(p.play(&new, 60..125), [said(70, "Thunderstorm", "From 20:10 to 22:20")]);

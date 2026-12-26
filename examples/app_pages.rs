@@ -91,6 +91,7 @@ mod linux {
             spans,
             end: over + (DAYS - 1) * DAY,
             later: Vec::new(),
+            before: Vec::new(),
             alerts: None,
             // As the real one was then.
             moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
@@ -183,11 +184,25 @@ mod linux {
             r
         };
         let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)];
+        // Days that have the rarer ones of the best moments: a storm and fog, sun between showers, a full moon
+        // after a hot day, and a big one that comes up.
+        let on_a_day = |days: i64, now: i64, parts: &[Part]| {
+            let mut r = report(now, parts);
+            [&mut r.now, &mut r.end].into_iter().for_each(|t| *t += days * DAY);
+            r.spans.iter_mut().for_each(|s| s.from += days * DAY);
+            r
+        };
+        let special = [
+            on_a_day(0, 9 * 60, &[(0, Clouds, None, 29), (240, Thunderstorm, None, 24), (390, Clouds, None, 25), (420, ScatteredClouds, None, 28), (700, Fog, None, 21), (1_300, Sunny, None, 27)]),
+            on_a_day(0, 6 * 60, &[(0, Rain, None, 23), (300, Sunny, None, 27), (420, Rain, None, 23), (900, Overcast, None, 22), (1_500, Rain, None, 22)]),
+            on_a_day(17, 6 * 60, &[(0, Clear, None, 27), (90, Sunny, None, 34), (780, Clear, None, 27), (1_600, HighPressure, None, 29)]),
+            on_a_day(21, 12 * 60, &[(0, Overcast, None, 27), (400, ScatteredClouds, None, 26), (900, Clear, None, 24), (1_200, Sunny, None, 28)]),
+        ];
         let no_moon = Report { moon: None, ..storm.clone() };
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 61] = [
+        let pages: [(&str, Option<&Report>, Ui); 66] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -233,6 +248,11 @@ mod linux {
             ("half-day-clock-sky", Some(&half), at(Page::Sky, Card::Rain)),
             ("moments", Some(&warm[1]), at(Page::Moments, Card::Rain)),
             ("moments-end", Some(&warm[1]), Ui { scroll: 9_999.0, ..at(Page::Moments, Card::Rain) }),
+            ("moments-storm", Some(&special[0]), at(Page::Moments, Card::Rain)),
+            ("moments-storm-end", Some(&special[0]), Ui { scroll: 9_999.0, ..at(Page::Moments, Card::Rain) }),
+            ("moments-showers", Some(&special[1]), at(Page::Moments, Card::Rain)),
+            ("moments-full-moon", Some(&special[2]), at(Page::Moments, Card::Rain)),
+            ("moments-moonrise", Some(&special[3]), at(Page::Moments, Card::Rain)),
             ("moments-grey", Some(&warm[3]), at(Page::Moments, Card::Rain)),
             ("moments-night", Some(&half), at(Page::Moments, Card::Rain)),
             ("moments-none", Some(&mission), at(Page::Moments, Card::Rain)),
@@ -245,7 +265,7 @@ mod linux {
             ("settings-alerts", Some(&storm), Ui { row: 2, ..at(Page::AlertSettings, Card::Rain) }),
             ("settings-alerts-middle", Some(&half), Ui { row: 9, ..at(Page::AlertSettings, Card::Rain) }),
             ("settings-alerts-off", Some(&sunny), Ui { settings: off, ..at(Page::AlertSettings, Card::Rain) }),
-            ("settings-unsaved", Some(&night), Ui { row: 16, unsaved: true, ..at(Page::AlertSettings, Card::Rain) }),
+            ("settings-unsaved", Some(&night), Ui { row: 19, unsaved: true, ..at(Page::AlertSettings, Card::Rain) }),
             ("playstation", Some(&sunny), Ui { hands: Hands::PlayStation, ..at(Page::Sky, Card::Rain) }),
             ("keyboard", Some(&sunny), Ui { hands: Hands::Keyboard, ..at(Page::Temperature, Card::Rain) }),
             ("not-running", None, Ui::default()),

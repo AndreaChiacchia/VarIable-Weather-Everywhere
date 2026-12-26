@@ -102,6 +102,9 @@ pub struct Report {
     pub end: i64,
     /// The days behind that.
     pub later: Vec<Later>,
+    /// The mod's weathers of the last day, as far as they are known ([`Report::remember`]): from when, to when
+    /// and what.
+    pub before: Vec<(i64, i64, Sky)>,
     /// The alerts there were, unless they are off.
     pub alerts: Option<Past>,
 }
@@ -306,11 +309,24 @@ impl Sort {
     }
 
     /// The same in fewer letters, for an alert.
-    const fn short_words(self, l: Language) -> &'static str {
+    pub const fn short_words(self, l: Language) -> &'static str {
         match self {
             Sort::Sun => l.say("sunny", "sole"),
             Sort::Hurricane => l.say("hurricane", "uragano"),
             _ => self.words(l),
+        }
+    }
+
+    pub const fn icon(self) -> Icon {
+        match self {
+            Sort::Sun => Icon::Sun,
+            Sort::Clouds => Icon::SunCloud,
+            Sort::Overcast => Icon::Overcast,
+            Sort::Mist => Icon::Mist,
+            Sort::Drizzle => Icon::CloudRain,
+            Sort::Rain => Icon::Rain,
+            Sort::Storms => Icon::Storm,
+            Sort::Hurricane => Icon::Hurricane,
         }
     }
 
@@ -392,6 +408,26 @@ impl Report {
             let same = |o: &&Span| o.sky == span.sky && (o.from - span.from).abs() <= SAME;
             if let Some(o) = old.spans.iter().find(same).filter(|o| after < o.from && o.from < before) {
                 span.from = o.from;
+            }
+        }
+    }
+
+    /// What there was until now, from `old`, which was told some time ago: what it had until its own now, and
+    /// what it told for the time since. (That is sure, so it holds however long ago it was.)
+    pub fn remember(&mut self, old: &Report) {
+        let mut before = old.before.clone();
+        if old.whose == Whose::Mod {
+            before.extend(old.within(old.now, self.now).map(|(a, b, sky)| (a, b, sky.clone())));
+        }
+        // (The clock may have gone back, too: another save.)
+        before.retain(|&(from, to, _)| from < self.now && to > self.now - DAY);
+        self.before.clear();
+        for (from, to, sky) in before {
+            let to = to.min(self.now);
+            match self.before.last_mut() {
+                // (The shares of a mix wander while it lasts.)
+                Some(last) if last.1 == from && last.2.kind == sky.kind && last.2.mix.map(|m| m.0) == sky.mix.map(|m| m.0) => (last.1, last.2) = (to, sky),
+                _ => self.before.push((from, to, sky)),
             }
         }
     }
@@ -528,6 +564,14 @@ impl Report {
         Some(before + (now - before) * part * part * (3.0 - 2.0 * part))
     }
 
+    /// How warm it is at a time to come, or was before.
+    pub fn warmth_then(&self, min: i64) -> Option<f32> {
+        if min >= self.now {
+            return self.warmth(min);
+        }
+        self.before.iter().find(|(from, to, _)| (*from..*to).contains(&min))?.2.heat.map(|h| h.exact(min))
+    }
+
     /// The warmth of the next 24 hours, every few minutes. Empty where it isn't known.
     pub fn warmths(&self) -> Vec<(i64, f32)> {
         const EVERY: i64 = 10;
@@ -645,6 +689,7 @@ pub mod tests {
             spans: spans.to_vec(),
             end: NOW + 2 * DAY,
             later: Vec::new(),
+            before: Vec::new(),
             alerts: None,
         }
     }

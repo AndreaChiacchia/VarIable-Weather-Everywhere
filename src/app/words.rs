@@ -219,11 +219,37 @@ impl Language {
 
     /// "Today, 24° to 31°".
     pub fn today(self, degrees: Option<(i32, i32)>) -> String {
-        let today = self.say("Today", "Oggi");
+        self.day_of(self.say("Today", "Oggi"), degrees)
+    }
+
+    pub fn tomorrow(self, degrees: Option<(i32, i32)>) -> String {
+        self.day_of(self.say("Tomorrow", "Domani"), degrees)
+    }
+
+    fn day_of(self, day: &str, degrees: Option<(i32, i32)>) -> String {
         match degrees {
-            None => today.into(),
-            Some((low, high)) if low == high => format!("{today}, {low}°"),
-            Some((low, high)) => format!("{today}, {low}° {} {high}°", self.say("to", "a")),
+            None => day.into(),
+            Some((low, high)) if low == high => format!("{day}, {low}°"),
+            Some((low, high)) => format!("{day}, {low}° {} {high}°", self.say("to", "a")),
+        }
+    }
+
+    /// How likely something is on a day: "Friday, 60% likely".
+    pub fn likely(self, day: &str, chance: f32) -> String {
+        match (self, self.percent(chance)) {
+            (English, percent) => format!("{day}, {percent} likely"),
+            (Italian, percent) if percent.starts_with('>') => format!("{day}, oltre il {}", &percent[1..]),
+            (Italian, percent) => format!("{day}, al {percent}"),
+        }
+    }
+
+    /// What a day has become: "Friday: now rain".
+    pub fn is_now(self, day: &str, sort: Sort) -> String {
+        match (self, sort) {
+            (English, _) => format!("{day}: now {}", sort.short_words(self)),
+            // (There is no room for "pioviggine" behind "mercoledì".)
+            (Italian, Sort::Drizzle) => format!("{day}: ora pioggia"),
+            (Italian, _) => format!("{day}: ora {}", sort.short_words(self)),
         }
     }
 
@@ -389,6 +415,14 @@ impl Language {
         match self {
             English => format!("{what} from {t}"),
             Italian => format!("{what} {}", How::From.with(t)),
+        }
+    }
+
+    /// The evening's degrees, and the day's: "26° after a day of 34°".
+    pub fn cooler(self, now: i32, day: i32) -> String {
+        match self {
+            English => format!("{now}° after a day of {day}°"),
+            Italian => format!("{now}° dopo un giorno a {day}°"),
         }
     }
 

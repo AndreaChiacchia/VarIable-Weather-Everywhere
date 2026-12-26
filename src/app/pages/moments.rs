@@ -1,9 +1,11 @@
 //! The best moments of today and tomorrow, each with its picture, when it is and why.
 
 use super::*;
-use crate::app::moments::{GLOW, Moment, What, open};
+use crate::app::moments::{GLOW, Moment, What, best, open};
 
 const EACH: f32 = 116.0;
+/// More on one day than this are left out, the most ordinary ones first.
+const MOST: usize = 6;
 /// The times stand out.
 const WHEN: Ink = ([0xFF, 0xD5, 0x8F], 1.0);
 
@@ -19,7 +21,7 @@ pub(super) fn moments_page(r: &Report) -> Layout<'_> {
     let days = [(Day::Today, l.say("Today", "Oggi")), (Day::Tonight, l.say("After midnight", "Dopo mezzanotte")), (Day::Tomorrow, l.say("Tomorrow", "Domani"))];
     let hidden = hidden(r, &all);
     for (day, title) in days {
-        let of_day: Vec<Moment> = all.iter().filter(|m| r.day(m.from) == day).cloned().collect();
+        let of_day = best(all.iter().filter(|m| r.day(m.from) == day).cloned().collect(), MOST);
         let mut gap = 12.0;
         if !of_day.is_empty() {
             page.add(16.0, 32.0, None, move |c, y| {
@@ -52,7 +54,7 @@ pub(super) fn moments_page(r: &Report) -> Layout<'_> {
 fn hidden(r: &Report, all: &[Moment]) -> Vec<(String, Icon)> {
     let (l, today) = (r.language, r.now.div_euclid(DAY) * DAY);
     let sunset = today + r.sun.1;
-    let missing = |what, by: i64| !all.iter().any(|m| m.what == what && m.from < by);
+    let missing = |what, by: i64| !all.iter().any(|m| (m.what == what || what == What::Stars && m.what == What::FullMoon) && m.from < by);
     let mut hidden = Vec::new();
     if sunset > r.now {
         // (Or it is hidden just before, while it has its colours.)

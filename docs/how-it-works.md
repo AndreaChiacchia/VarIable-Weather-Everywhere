@@ -244,7 +244,9 @@ sky has.
 
 **The best moments** (`src/app/moments.rs`) are the longest stretches of the plan with weather that suits
 them, at the hours that suit them, if they are long enough: two hours for the beach or the stars, four for a
-drive.
+drive. Some go by what was before: the sky after a storm, or the evening of a hot day. The plan has only what
+is to come, so the mod remembers the weather of the last day while the game runs. After a start there is none of
+it, and such a moment may be missing until the next one.
 
 **The settings** that the app changes are in `src/settings.rs`: their keys, the values to choose from, and the
 writing. Changes count 0.4 seconds after the last press, or when the app closes, on a tick: the engine goes on
@@ -270,6 +272,11 @@ told (`src/app/alerts.rs`). It keeps from when to when it has told of weather th
 that a weather moved by a few minutes, or one that goes on from another, isn't told again. The best moments
 and their words are the page's own (`src/app/moments.rs`), so both say the same. In a mission, by
 the game's flag for it, and while the phone is out, it only takes note of what the weather is.
+
+Of the days ahead it keeps what each was like when the player last knew of it: fine (sunny or cloudy) or bad
+(rain or worse). Overcast and misty days are neither, and no change. After a midnight, once the chances are worked
+out again, it looks for a storm that has become likely, and then for a day that went from one to the other. The
+days that the player's own settings have changed are taken in without a word.
 
 How one is shown is in `src/app/notice.rs`. There are three ways, each where the one before can't be had:
 

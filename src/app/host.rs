@@ -17,7 +17,8 @@ use super::words::Language;
 use super::{App, Hands, NAME, Page, press};
 use crate::pengvin::{self, HostApi, Utf8};
 use crate::config::Config;
-use crate::{config, dlog, log, os, runtime, settings};
+use crate::settings::{self, Setting};
+use crate::{dlog, log, os, runtime};
 
 /// The app's own name for its place on the phone, the same from run to run.
 const KEY: &str = "weather";
@@ -156,7 +157,7 @@ pub fn add(h: &HostApi, cfg: &Config, file: PathBuf) -> bool {
     if id != 0 {
         APP.have(cfg);
         *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some((file, *cfg));
-        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(cfg.alerts));
+        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(cfg));
     }
     id != 0
 }
@@ -397,6 +398,12 @@ fn grant(now: u64) {
     if let Some(watch) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         watch.alerts.set(cfg.alerts);
         watch.notices.look(cfg.alerts.cards);
+        let weather = Setting::WEATHER.map(|s| s.value(&cfg));
+        if watch.weather != weather {
+            // (The days that aren't sure go by them from now on: that is no news.)
+            watch.weather = weather;
+            watch.alerts.forget_draft();
+        }
         if redraw {
             // (Those on the page are of weather that doesn't come any more.)
             watch.alerts.forget();
@@ -465,13 +472,17 @@ struct Watch {
     notices: Notices,
     looked: Option<u64>,
     past: Past,
+    /// The settings of the weather, as the file has them.
+    weather: [String; Setting::WEATHER.len()],
     /// How many of the kinds the player has had a look at.
     samples: usize,
 }
 
 impl Watch {
-    fn new(settings: config::Alerts) -> Watch {
-        Watch { alerts: Alerts::new(settings), notices: Notices::new(settings.cards), looked: None, past: Past::default(), samples: 0 }
+    fn new(cfg: &Config) -> Watch {
+        let (alerts, notices) = (Alerts::new(cfg.alerts), Notices::new(cfg.alerts.cards));
+        let weather = Setting::WEATHER.map(|s| s.value(cfg));
+        Watch { alerts, notices, looked: None, past: Past::default(), weather, samples: 0 }
     }
 
     /// Each tick.

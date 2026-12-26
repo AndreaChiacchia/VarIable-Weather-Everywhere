@@ -38,6 +38,9 @@ pub enum Setting {
     TellRainEnding,
     TellTemperature,
     TellLongSpells,
+    TellTomorrow,
+    TellStormAhead,
+    TellChanged,
 }
 
 /// What a press goes through where any percentage can be had: 33 is what the file comes with.
@@ -60,7 +63,7 @@ impl Setting {
         Setting::Seasonal,
         Setting::Sleep,
     ];
-    pub const ALERTS: [Setting; 17] = [
+    pub const ALERTS: [Setting; 20] = [
         Setting::Alerts,
         Setting::Look,
         Setting::TellHurricanes,
@@ -76,8 +79,11 @@ impl Setting {
         Setting::TellClearing,
         Setting::TellRainEnding,
         Setting::TellMorning,
-        Setting::TellTemperature,
+        Setting::TellTomorrow,
+        Setting::TellStormAhead,
+        Setting::TellChanged,
         Setting::TellLongSpells,
+        Setting::TellTemperature,
     ];
 
     pub fn all() -> impl Iterator<Item = Setting> {
@@ -114,6 +120,9 @@ impl Setting {
             Setting::TellRainEnding => "alert_rain_ending",
             Setting::TellTemperature => "alert_temperature",
             Setting::TellLongSpells => "alert_long_spells",
+            Setting::TellTomorrow => "alert_tomorrow",
+            Setting::TellStormAhead => "alert_storm_ahead",
+            Setting::TellChanged => "alert_forecast_changed",
         }
     }
 
@@ -139,6 +148,9 @@ impl Setting {
             Setting::TellRainEnding => a.rain_ending,
             Setting::TellTemperature => a.temperature,
             Setting::TellLongSpells => a.long_spells,
+            Setting::TellTomorrow => a.tomorrow,
+            Setting::TellStormAhead => a.storm_ahead,
+            Setting::TellChanged => a.changed,
             _ => return None,
         })
     }
@@ -341,7 +353,7 @@ mod tests {
         let mut keys: Vec<_> = Setting::all().map(Setting::key).collect();
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), 27);
+        assert_eq!(keys.len(), 30);
     }
 
     #[test]

@@ -5,17 +5,22 @@
 ### Features
 
 - Alerts of the weather to come, as notifications of the phone at the bottom right: hurricanes, thunderstorms,
-  heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning, the best moments and a
-  full moon. Sudden changes of temperature, rain that stops, clearing skies and long spells can be turned on.
-  In English and Italian, with a switch for each (`[alerts]`
+  heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning and tomorrow's in the evening,
+  the best moments, a full moon, sudden changes of temperature, rain that stops, clearing skies and long spells.
+  Of the days that aren't sure yet, they tell when a storm or a hurricane has become likely, and when a fine day
+  has turned into a rainy one, or the other way round. In English and Italian, with a switch for each (`[alerts]`
   in the settings file). The notifications need PengVIn-fixes 0.3.3-f2; without it they are cards on the
-  right (#18).
+  right (#18, #22).
 - Weather+ has a red dot after an alert until you open it, and a page with the alerts of today and
   yesterday (#18).
 - Weather+ has tabs at the bottom, changed with LB and RB (L1 and R1 on a PlayStation pad), or Q and E on a
   keyboard, which the game doesn't get while the app is open: the weather, the temperature of the next 24 hours
   as a line, the sun and moon on their ways over the sky with the game's date, the best moments of today and
   tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19, #22).
+- The best moments are of 17 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
+  sunset, mist at dawn, sun between showers, a cool evening after a hot day, a perfect day, the calm before a
+  storm, fog in the city, moonrise, the sky after a storm, and a full moon. A day has its six most special ones
+  (#19, #22).
 - The next seven days in Weather+: the card at the end of its first page has them, and opens tomorrow as before,
   and six days that may still change, each less sure than the one before it. They have what the day is mostly
   like, its degrees, how likely rain, storms or a hurricane are, and how sure that is. The chances hold: they

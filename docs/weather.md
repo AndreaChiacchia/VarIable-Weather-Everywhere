@@ -151,9 +151,8 @@ While the app is open the game doesn't get these presses, so nothing else happen
   sunrise, also in minutes of play. Under it are the moon of the night, when it rises or sets, the next new or full moon, how it looks
   for a week, and how long the day is. The moon is there only once the mod has seen that it works out as the
   game's own sky has it, so it may be missing, more so with another version of the game.
-* **Best moments** of today and tomorrow, picked from the plan: beach weather, hours without rain for a drive
-  with the top down, a clear or a colourful sunset, a night for the stars, lightning, neon on wet streets, and
-  mist at dawn. If clouds hide today's sunset or stars, it says so.
+* **Best moments** of today and tomorrow, picked from the plan ([below](#best-moments)), at most six for a day.
+  If clouds hide today's sunset or stars, it says so.
 * **Alerts**: those of today and yesterday ([Alerts](#alerts)).
 * **Settings**: see [below](#settings-on-the-phone).
 
@@ -162,6 +161,32 @@ stay dry, more so in a mix, and the app can't know that ("A few drops" is rain t
 of a mix has). In a mission it shows the mission's weather, and the plan as it would go on from there.
 Temperatures are those of the hour they stand at, and both they and times are in the units of your game
 settings. `phone_app = 0` leaves the app out.
+
+### Best moments
+
+![A day with a storm, one with showers, a hot day with a full moon, and a big moon that comes up](weather-plus-moments.jpg)
+
+There are about four on a day. Where there are more than six, the page has the most special ones: those at the
+end of this table.
+
+| Moment | When there is one |
+|---|---|
+| Top-down drive | Four hours or more without rain or fog between 8:00 and 22:00 |
+| Neon on wet streets | Rain by night |
+| Stargazing | A clear night |
+| Beach weather | Two sunny hours or more between 10:00 and 17:00 |
+| Cosy rain | Three hours or more of rain by day, without thunder |
+| Lightning show | A thunderstorm |
+| Clear or colourful sunrise, clear or colourful sunset | Open sky then, without clouds or with some |
+| Mist or fog at dawn | Either of them within two hours of sunrise |
+| Sun between showers | Open sky between two rains, or showers from a sky that isn't closed |
+| Cool evening walk | A dry evening at least 4 °C (7 °F) cooler than its day, which had 32 °C (90 °F) or more |
+| Perfect day | Dry from 8:00 to sunset, sunny for most of it, and below 32 °C (90 °F); the beach and a drive are part of it |
+| Calm before the storm | The last dry hour before a thunderstorm |
+| Moody city | Fog by night |
+| Moonrise | A big moon that comes up before midnight, with open sky |
+| After the storm, after the rain | Open sky after two hours of rain or more, with thunder or without |
+| Full moon night | A clear night with a full moon |
 
 ### Settings on the phone
 
@@ -189,8 +214,9 @@ it, and Accept goes to its next value, or turns it on and off.
 ## Alerts
 
 With Weather+ on the phone, the mod tells you of the weather to come: a picture, the kind of weather and its
-hours, for seven seconds, with the phone's sound. They come three or four times on an in-game day, which is
-about once in 35 minutes of play.
+hours, for seven seconds, with the phone's sound. With all of them on, there are about seven on an in-game day,
+one in 16 minutes of play. If that is too many for you, turn some of them off: those of the temperature, the end
+of the rain and clearing skies are two of the seven.
 
 | Setting | On | What it tells | When |
 |---|---|---|---|
@@ -200,26 +226,34 @@ about once in 35 minutes of play.
 | `alert_heat` | yes | A day that gets to `alert_heat_from` (32 °C, 90 °F) or more | Two in-game hours before, with the peak |
 | `alert_fog` | yes | Fog | An in-game hour before |
 | `alert_morning` | yes | The day in a line: its temperatures and weather | When you wake up, or from 7:00 |
-| `alert_moments` | yes | The best moments, as on their page: beach weather, a sunset, stars, lightning, neon on wet streets, mist at dawn | 45 in-game minutes before, two on a day at most |
+| `alert_moments` | yes | The [best moments](#best-moments), but for a drive | 45 in-game minutes before, only the two most special ones of a day |
 | `alert_full_moon` | yes | A full moon in a clear sky | 45 in-game minutes before |
-| `alert_temperature` | no | A weather that makes it 4 °C (7 °F) warmer or cooler at once | 45 in-game minutes before |
-| `alert_rain_ending` | no | The end of rain | 45 in-game minutes before |
-| `alert_clearing` | no | Open sky after at least five in-game hours without | 45 in-game minutes before |
-| `alert_long_spells` | no | A long spell | An in-game hour before |
+| `alert_temperature` | yes | A weather that makes it 4 °C (7 °F) warmer or cooler at once | 45 in-game minutes before |
+| `alert_rain_ending` | yes | The end of rain | 45 in-game minutes before |
+| `alert_clearing` | yes | Open sky after at least five in-game hours without | 45 in-game minutes before |
+| `alert_long_spells` | yes | A long spell | An in-game hour before |
+| `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather | From 20:00 |
+| `alert_storm_ahead` | yes | A thunderstorm that has become likely (55% or more) on one of the days that aren't sure yet, or a hurricane that is possible (25% or more) | From 8:00, once for a day |
+| `alert_forecast_changed` | yes | One of the next four days that was told as fine and is rainy now, or the other way round | From 8:00 |
 
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
-  same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning is only
-  told as one of the best moments when the storm wasn't, and a dry stretch for a drive is on the page alone: it
-  comes on most days.
+  same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning, and
+  the calm before it, are only told as best moments when you have turned the alert of storms off, and a dry
+  stretch for a drive is on the page alone: it comes on most days. The end of the rain, a sky that clears and a
+  best moment that begins with it are one alert. A storm that you were told is on the way isn't told as a changed
+  forecast as well, and there is one alert a day at most of the days ahead.
 * **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
 * **They go by today and tomorrow**, which are sure, so they come true unless a mission takes the sky or
-  something sets the clock.
+  something sets the clock. Only two of them are about the days that may still change, and say so: a storm on
+  the way has its chance ("Friday, 60% likely"), and a changed forecast may change again.
 * **A red dot** is on Weather+ after an alert until you open it. Its Alerts page has those of today and
   yesterday, since you started the game.
 * **How they look**: as the phone's own notifications at the bottom right with PengVIn-fixes 0.3.3-f2 or
   newer, else as a card of the game's on the right, or in the worst case as a line of PengVIn's.
   `alert_look = card` always takes the card. `alerts = 0` turns all of it off.
+* **A settings file of an earlier 1.2.0** has the four that used to be off as `0`, and they stay off with it.
+  Turn them on with their switches on the phone, or in the file.
 * **On the phone** each of these has a switch too, in the [settings of Weather+](#settings-on-the-phone).
 
 ## How often each weather comes

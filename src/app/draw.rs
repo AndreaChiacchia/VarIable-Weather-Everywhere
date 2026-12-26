@@ -166,7 +166,7 @@ pub enum Icon {
     Storm,
     Hurricane,
     /// The best moments: a parasol, a car without a roof, wet streets by night, the sun going down, a sky
-    /// full of stars, and the sun behind mist.
+    /// full of stars, the sun behind mist, and so on.
     Beach,
     Car,
     Neon,
@@ -174,6 +174,16 @@ pub enum Icon {
     Stars,
     Dawn,
     FullMoon,
+    PerfectDay,
+    Sunrise,
+    Moonrise,
+    /// Sun yet, and a cloud with lightning.
+    Calm,
+    Rainbow,
+    Umbrella,
+    /// A palm under the evening's moon.
+    Palm,
+    FoggyCity,
 }
 
 /// The small signs beside a heading, with their width and height.
@@ -232,6 +242,13 @@ const HALF_SUN_IN: &str = "M17 40 C17 31.72 23.72 25 32 25 C40.28 25 47 31.72 47
 const GLOW: &str = "M14 48 L50 48 M22 56 L42 56";
 const GLOW_RAYS: &str = "M32 8 L32 13 M9 18 L13 21.5 M55 18 L51 21.5";
 const STARS: &str = "M24 8 L28 19 L39 23 L28 27 L24 38 L20 27 L9 23 L20 19 Z M46 30 L48.5 37 L55.5 39.5 L48.5 42 L46 49 L43.5 42 L36.5 39.5 L43.5 37 Z";
+const SPARKLE: &str = "M53 3 L55.5 9.5 L62 12 L55.5 14.5 L53 21 L50.5 14.5 L44 12 L50.5 9.5 Z";
+const DAY_RAYS: &str = "M32 7 L32 13 M10.5 17 L15 21.5 M53.5 17 L49 21.5 M3 34 L7 35 M61 34 L57 35";
+const HALF_MOON_SPOTS: [(f32, f32, f32); 3] = [(25.0, 30.0, 3.4), (37.0, 25.0, 2.4), (41.0, 35.0, 3.0)];
+const SHELTER: &str = "M7 37 C7 23 18 13 32 13 C46 13 57 23 57 37 C53 33 45 33 41 37 C37 33 27 33 23 37 C19 33 11 33 7 37 Z";
+const HANDLE: &str = "M32 9 L32 14 M32 36 L32 53 C32 59.5 42 59.5 42 53";
+const TRUNK: &str = "M27 60 C31 48 32 38 29 25";
+const LEAVES: &str = "M29 25 C22 15 12 16 7 24 C15 21 23 22 29 25 Z M29 25 C31 13 23 6 14 7 C21 11 26 17 29 25 Z M29 25 C34 13 45 13 51 21 C43 19 35 20 29 25 Z M29 25 C39 22 47 29 47 38 C42 31 36 27 29 25 Z M29 25 C20 24 13 31 13 40 C18 33 23 28 29 25 Z";
 /// The dark spots of the moon: across, down and how big, on a face of 100.
 const SPOTS: [(f32, f32, f32); 4] = [(36.0, 36.0, 9.0), (58.0, 28.0, 6.0), (62.0, 58.0, 11.0), (38.0, 66.0, 7.0)];
 
@@ -692,6 +709,62 @@ impl<'a> Canvas<'a> {
                 self.stroke(shape("M6 45 L18 45 M26 45 L58 45"), glass(0.75), 4.0, at);
                 self.stroke(shape("M14 54 L48 54"), glass(0.55), 4.0, at);
             }
+            Icon::PerfectDay => {
+                self.sun(29.0, 35.0, 14.5, at);
+                self.fill(shape(SPARKLE), &solid(WHITE), at);
+            }
+            Icon::Sunrise => {
+                self.fill(shape(HALF_SUN), &solid((hex(0xFFC24A), 1.0)), at);
+                self.fill(shape(HALF_SUN_IN), &solid((hex(0xFFDD73), 1.0)), at);
+                self.stroke(shape("M4 40 L60 40"), WHITE, 3.0, at);
+                self.stroke(shape(GLOW), (RAIN, 1.0), 4.0, at);
+                self.stroke(shape(DAY_RAYS), (hex(0xFFC24A), 1.0), 3.0, at);
+            }
+            Icon::Moonrise => {
+                self.fill(shape(HALF_SUN), &solid((hex(0xF1F2F0), 1.0)), at);
+                for (x, y, r) in HALF_MOON_SPOTS {
+                    self.fill(circle(x, y, r), &solid((hex(0xB9BFC9), 0.6)), at);
+                }
+                self.stroke(shape("M4 40 L60 40"), WHITE, 3.0, at);
+                self.stroke(shape(GLOW), (hex(0xA9B8E8), 1.0), 4.0, at);
+                for (x, y, r) in [(9.0, 14.0, 2.2), (52.0, 9.0, 2.5), (59.0, 25.0, 1.8)] {
+                    self.fill(circle(x, y, r), &solid(WHITE), at);
+                }
+            }
+            Icon::Calm => {
+                self.sun(19.0, 18.0, 9.0, at);
+                self.cloud(false, on(6.0, -4.0, 1.0));
+                self.fill(shape(BOLT), &solid((hex(0xFFE03D), 1.0)), at.pre_translate(5.0, 1.0));
+            }
+            Icon::Rainbow => {
+                for (r, color) in [(27.0, 0xFF7A59), (21.0, 0xFFD15C), (15.0, 0x5CC8FF)] {
+                    let mut b = PathBuilder::new();
+                    let k = r * 0.5523;
+                    b.move_to(34.0 - r, 48.0);
+                    b.cubic_to(34.0 - r, 48.0 - k, 34.0 - k, 48.0 - r, 34.0, 48.0 - r);
+                    b.cubic_to(34.0 + k, 48.0 - r, 34.0 + r, 48.0 - k, 34.0 + r, 48.0);
+                    self.stroke(b.finish(), (hex(color), 1.0), 5.0, at);
+                }
+                self.cloud(true, on(-3.0, 25.0, 0.64));
+            }
+            Icon::Umbrella => {
+                self.fill(shape(SHELTER), &solid((hex(0xFFB547), 1.0)), at);
+                self.stroke(shape(HANDLE), WHITE, 3.0, at);
+                self.drops(&[8.0, 19.0, 47.0, 58.0], 5.0, 5.0, at);
+            }
+            Icon::Palm => {
+                self.moon_beside(52.0, 14.0, 9.0, at);
+                self.stroke(shape(TRUNK), (hex(0xB98A5E), 1.0), 4.5, at);
+                self.fill(shape(LEAVES), &solid((hex(0x43C59E), 1.0)), at);
+                self.stroke(shape("M8 60 L56 60"), WHITE, 3.0, at);
+            }
+            Icon::FoggyCity => {
+                self.fill(shape(HOUSES), &solid((hex(0x3B4F78), 1.0)), at);
+                self.stroke(shape(WINDOWS), (hex(0xFFD15C), 1.0), 3.0, at);
+                self.stroke(shape("M4 33 L30 33 M38 33 L60 33"), (hex(0xDCE4E8), 0.85), 4.0, at);
+                self.stroke(shape("M8 43 L48 43 M56 43 L58 43"), (hex(0xDCE4E8), 0.95), 4.0, at);
+                self.stroke(shape("M4 53 L16 53 M24 53 L56 53"), (hex(0xDCE4E8), 0.75), 4.0, at);
+            }
             Icon::Hurricane => {
                 let at = on(32.0, 32.0, 1.0);
                 self.fill(circle(0.0, 0.0, 14.0), &solid(WHITE), at);
@@ -785,10 +858,11 @@ mod tests {
     #[test]
     fn every_shape_can_be_read() {
         let signs = [MOON, BOLT, ARMS, PIN, DROP, WARNING, BELL, CLOUD_LINE, THERMOMETER, SUNRISE, STAR];
-        let moments = [SHADE, SHADE_WHITE, WAVES, CAR, HOUSES, WINDOWS, PINK, BLUE, HALF_SUN, HALF_SUN_IN, GLOW, GLOW_RAYS, STARS];
+        let moments = [SHADE, SHADE_WHITE, WAVES, CAR, HOUSES, WINDOWS, PINK, BLUE, HALF_SUN, HALF_SUN_IN, GLOW, GLOW_RAYS, STARS, SPARKLE, DAY_RAYS, SHELTER, HANDLE, LEAVES];
         for d in signs.into_iter().chain(moments) {
             assert!(shape(d).is_some_and(|p| p.len() >= 4), "{d}");
         }
+        assert!(shape(TRUNK).is_some());
     }
 
     #[test]

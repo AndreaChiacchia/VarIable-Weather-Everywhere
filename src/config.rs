@@ -26,6 +26,11 @@ pub struct Alerts {
     pub rain_ending: bool,
     pub clearing: bool,
     pub long_spells: bool,
+    /// Tomorrow in a line, in the evening.
+    pub tomorrow: bool,
+    /// Storms that have become likely on a day to come, and days that aren't what they were.
+    pub storm_ahead: bool,
+    pub changed: bool,
     /// The game's card instead of its phone's notification.
     pub cards: bool,
 }
@@ -45,10 +50,13 @@ impl Default for Alerts {
             morning: true,
             moments: true,
             full_moon: true,
-            temperature: false,
-            rain_ending: false,
-            clearing: false,
-            long_spells: false,
+            temperature: true,
+            rain_ending: true,
+            clearing: true,
+            long_spells: true,
+            tomorrow: true,
+            storm_ahead: true,
+            changed: true,
             cards: false,
         }
     }
@@ -284,15 +292,22 @@ alert_heat_from = 32
 alert_fog = 1
 ; The day's weather in a line, when you wake up or in the morning:
 alert_morning = 1
-; The best moments, as on their page of Weather+: a clear sunset, stars, beach weather. At most two a day:
+; The best moments, as on their page of Weather+: a clear sunset, a perfect day, the calm before a storm.
+; The two most special ones of a day at most:
 alert_moments = 1
 ; A full moon in a clear sky:
 alert_full_moon = 1
 ; Sudden changes of temperature, rain that stops, the sun after half a day without, and long spells:
-alert_temperature = 0
-alert_rain_ending = 0
-alert_clearing = 0
-alert_long_spells = 0
+alert_temperature = 1
+alert_rain_ending = 1
+alert_clearing = 1
+alert_long_spells = 1
+; Tomorrow's weather in a line, in the evening:
+alert_tomorrow = 1
+; A storm or a hurricane that has become likely on one of the days that aren't sure yet:
+alert_storm_ahead = 1
+; One of the next four days that was fine and is rainy now, or the other way round:
+alert_forecast_changed = 1
 
 ; How they look:
 ;   phone = as the game's phone shows a message. Needs PengVIn-fixes 0.3.3-f2 or newer; with any other
@@ -440,6 +455,9 @@ pub fn set(c: &mut Config, key: &str, v: &str) -> Option<bool> {
         "alert_rain_ending" => flag(v).map(|b| c.alerts.rain_ending = b).is_some(),
         "alert_clearing" => flag(v).map(|b| c.alerts.clearing = b).is_some(),
         "alert_long_spells" => flag(v).map(|b| c.alerts.long_spells = b).is_some(),
+        "alert_tomorrow" => flag(v).map(|b| c.alerts.tomorrow = b).is_some(),
+        "alert_storm_ahead" => flag(v).map(|b| c.alerts.storm_ahead = b).is_some(),
+        "alert_forecast_changed" => flag(v).map(|b| c.alerts.changed = b).is_some(),
         "alert_look" => match v.to_ascii_lowercase().as_str() {
             "phone" => Some(false),
             "card" => Some(true),
@@ -592,8 +610,8 @@ mod tests {
 
     #[test]
     fn each_alert_has_its_switch() {
-        let off = "alert_hurricanes = 0\nalert_storms = 0\nalert_heavy_rain = 0\nalert_rain = 0\nalert_light_rain = 0\nalert_heat = 0\nalert_fog = 0\nalert_morning = 0\nalert_moments = 0\nalert_full_moon = 0\n";
-        let on = "alert_temperature = 1\nalert_rain_ending = 1\nalert_clearing = 1\nalert_long_spells = 1\nalert_look = Card\nalert_heat_from = 29\n";
+        let off = "alert_hurricanes = 0\nalert_storms = 0\nalert_heavy_rain = 0\nalert_rain = 0\nalert_light_rain = 0\nalert_heat = 0\nalert_fog = 0\nalert_morning = 0\nalert_moments = 0\nalert_full_moon = 0\nalert_temperature = 0\nalert_rain_ending = 0\nalert_clearing = 0\nalert_long_spells = 0\nalert_tomorrow = 0\nalert_storm_ahead = 0\nalert_forecast_changed = 0\n";
+        let on = "alert_look = Card\nalert_heat_from = 29\n";
         let mut p = Vec::new();
         let c = parse(&format!("[alerts]\nalerts = 0\n{off}{on}"), &mut p).alerts;
         let want = Alerts {
@@ -609,10 +627,13 @@ mod tests {
             morning: false,
             moments: false,
             full_moon: false,
-            temperature: true,
-            rain_ending: true,
-            clearing: true,
-            long_spells: true,
+            temperature: false,
+            rain_ending: false,
+            clearing: false,
+            long_spells: false,
+            tomorrow: false,
+            storm_ahead: false,
+            changed: false,
             cards: true,
         };
         assert_eq!((c, p.len()), (want, 0), "{p:?}");

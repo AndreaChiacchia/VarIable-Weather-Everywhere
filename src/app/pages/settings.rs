@@ -30,7 +30,8 @@ fn groups(page: Page, l: Language) -> Vec<(&'static str, usize)> {
             ("", 2),
             (l.say("Rough weather", "Maltempo"), 8),
             (l.say("Nice weather", "Bel tempo"), 4),
-            (l.say("More", "Altro"), 3),
+            (l.say("Day by day", "Giorno per giorno"), 4),
+            (l.say("More", "Altro"), 2),
         ],
     }
 }
@@ -64,6 +65,9 @@ const fn name(s: Setting, l: Language) -> &'static str {
         Setting::TellRainEnding => l.say("End of the rain", "Fine della pioggia"),
         Setting::TellTemperature => l.say("Temperature jumps", "Sbalzi di temperatura"),
         Setting::TellLongSpells => l.say("Long spells", "Periodi lunghi"),
+        Setting::TellTomorrow => l.say("Tomorrow's weather", "Il tempo di domani"),
+        Setting::TellStormAhead => l.say("Storm on the way", "Temporale in arrivo"),
+        Setting::TellChanged => l.say("Forecast changed", "Previsione cambiata"),
     }
 }
 
@@ -104,11 +108,14 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::HeatFrom, _) => one("How hot a day has to get for that alert.", "Quanto deve fare caldo per quell'avviso."),
         (Setting::TellFog, _) => one("Shortly before it comes.", "Poco prima che arrivi."),
         (Setting::TellMorning, _) => one("The day in a line, when you wake up or in the morning.", "La giornata in una riga, al risveglio o al mattino."),
-        (Setting::TellMoments, _) => one("A clear sunset, stars, beach weather. Two a day at most.", "Un bel tramonto, le stelle, tempo da spiaggia. Al massimo due al giorno."),
+        (Setting::TellMoments, _) => one("A clear sunset, a perfect day and more. The two best of a day at most.", "Un bel tramonto, una giornata perfetta e altro. Al massimo i due migliori del giorno."),
         (Setting::TellFullMoon, _) => one("On a clear night with a full moon.", "Nelle notti serene con la luna piena."),
         (Setting::TellClearing, _) => one("The sun or the stars, after half a day without.", "Il sole o le stelle, dopo mezza giornata senza."),
         (Setting::TellRainEnding, _) => one("The rain stops for two hours or more.", "La pioggia si ferma per due ore o più."),
         (Setting::TellTemperature, _) => one("It gets much warmer or colder at once.", "All'improvviso fa molto più caldo o più freddo."),
+        (Setting::TellTomorrow, _) => one("Tomorrow in a line, in the evening.", "La giornata di domani in una riga, la sera."),
+        (Setting::TellStormAhead, _) => one("A storm or a hurricane has become likely on a day that isn't sure yet.", "Un temporale o un uragano è diventato probabile in un giorno ancora incerto."),
+        (Setting::TellChanged, _) => one("A fine day of the next four is rainy now, or the other way round.", "Uno dei prossimi quattro giorni era bello e ora è piovoso, o viceversa."),
         (Setting::TellLongSpells, _) => one("Rain, grey skies or sun that stay for a day or so.", "Pioggia, grigio o sole che durano circa un giorno."),
     }
 }

@@ -189,6 +189,9 @@ pub struct Runtime {
     /// The chances of the days that aren't sure.
     #[cfg(target_os = "linux")]
     outlook: crate::app::outlook::Outlook,
+    /// What the app was last told: the weathers it had since are what there was ([`Report::remember`]).
+    #[cfg(target_os = "linux")]
+    reported: Option<Report>,
     /// The log has the phone's own words for the weathers.
     #[cfg(target_os = "linux")]
     words_logged: bool,
@@ -380,6 +383,8 @@ impl Runtime {
             place: Default::default(),
             #[cfg(target_os = "linux")]
             outlook: Default::default(),
+            #[cfg(target_os = "linux")]
+            reported: None,
             #[cfg(target_os = "linux")]
             sounds: Default::default(),
             #[cfg(target_os = "linux")]
@@ -604,6 +609,8 @@ impl Runtime {
     /// The player wants a new forecast.
     #[cfg(target_os = "linux")]
     fn redraw(&mut self) {
+        // (What there was until now goes by the old forecast.)
+        self.report();
         let Some(engine) = &mut self.weather else { return };
         engine.redraw();
         // (A save from before it doesn't bring the old one back.)
@@ -1298,11 +1305,16 @@ impl Runtime {
             spans,
             end,
             later: Vec::new(),
+            before: Vec::new(),
             alerts: None,
         };
         report.name_nights();
         let sure = self.weather.as_ref().and_then(brain::Engine::sure_to).unwrap_or(report.tomorrow() + (brain::SURE_DAYS - 1) * report::DAY);
         report.draw_the_line(sure, self.outlook.chances().as_ref().map(|all| &all[..]));
+        if let Some(old) = &self.reported {
+            report.remember(old);
+        }
+        self.reported = Some(report.clone());
         Some(report)
     }
 

@@ -1,12 +1,13 @@
 //! Plays the weather for some in-game days, awake all the time, and shows which alerts there would be:
 //! how many a day of each kind, and the first of them as the phone would have them.
 //!
-//! `cargo run --release --example alerts -- [variance] [in-game days] [seed] [how many to show] [every kind: 1] [heat from]`
+//! `cargo run --release --example alerts -- [variance] [in-game days] [seed] [how many to show] [what is off by comma: rain_ending,…] [heat from]`
 
 use std::collections::HashMap;
 
 use VarIableWeather::app::alerts::{Alerts, Topic};
-use VarIableWeather::app::report::{Report, Sky, Span, Whose};
+use VarIableWeather::app::outlook::Outlook;
+use VarIableWeather::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
 use VarIableWeather::app::words::Language;
 use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
 use VarIableWeather::clock::Hours;
@@ -23,7 +24,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let variance = args.get(1).and_then(|v| Variance::parse(v)).unwrap_or(Variance::Medium);
     let number = |i: usize, usual: u64| args.get(i).and_then(|v| v.parse().ok()).unwrap_or(usual);
-    let (days, seed, show, every) = (number(2, 60) as i64, number(3, 42), number(4, 40), number(5, 0) == 1);
+    let (days, seed, show) = (number(2, 60) as i64, number(3, 42), number(4, 40));
     let speed = WEATHER_MINUTES_PER_REAL_MINUTE;
     let tuning = Tuning::new(variance, true, 25, (20 * speed, 180 * speed), false)
         .with_sun(20, SunnyBreaks::Normal)
@@ -34,7 +35,9 @@ fn main() {
     e.seasonal = Weather::seasonal().collect();
     let step_ms = 60_000 / speed;
     e.minute_ms = Some(step_ms);
-    let settings = config::Alerts { temperature: every, rain_ending: every, clearing: every, long_spells: every, heat_from: number(6, 32) as i32, ..Default::default() };
+    let off = args.get(5).map_or("", |v| v.as_str()).split(',').filter(|k| !k.is_empty());
+    let ini: String = off.map(|k| format!("alert_{k} = 0\n")).collect();
+    let settings = config::Alerts { heat_from: number(6, 32) as i32, ..config::parse(&ini, &mut Vec::new()).alerts };
     let mut alerts = Alerts::new(settings);
     let start = 1_000 * 1_440 + 8 * 60;
     let by_hour = [MINUTE_MS as u32; 24];
@@ -45,6 +48,11 @@ fn main() {
     let mut counts: HashMap<Topic, u64> = HashMap::new();
     let mut moments: HashMap<String, u64> = HashMap::new();
     let mut a_day: HashMap<i64, u64> = HashMap::new();
+    // What the page of the best moments has for each day, as it is at its beginning.
+    let mut paged: HashMap<&str, u64> = HashMap::new();
+    let mut a_page: Vec<usize> = Vec::new();
+    let mut last: Option<Report> = None;
+    let mut outlook = Outlook::default();
     let mut shown = 0;
     e.snap_next();
     let mut now = 0;
@@ -57,6 +65,7 @@ fn main() {
         let l = Look { now_ms: now, clock_min, busy: false, quiet: false, from, to, blend, holder, hour: hour(game_min) };
         e.tick(&l);
         e.plan_days(&l);
+        outlook.work(&e, &l);
         if now % LOOK_MS != 0 {
             continue;
         }
@@ -65,8 +74,7 @@ fn main() {
             let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share)));
             Some(Sky { kind: Kind::of_sky(w)?, mix, heat })
         };
-        // By the hour as far as it is sure.
-        let end = e.sure_to().unwrap_or(game_min);
+        let end = (game_min.div_euclid(DAY) + 1 + DAYS) * DAY;
         let coming = e.ahead(&l, hours.minutes((end - game_min) as f32 / 60.0), step_ms, |m| hours.hour(clock_min + m));
         let spans: Vec<Span> = coming
             .iter()
@@ -85,10 +93,21 @@ fn main() {
             spans,
             end,
             later: Vec::new(),
+            before: Vec::new(),
             alerts: None,
             moon: Some(moon),
         };
         r.name_nights();
+        r.draw_the_line(e.sure_to().unwrap_or(game_min), outlook.chances().as_ref().map(|all| &all[..]));
+        if let Some(old) = &last {
+            r.remember(old);
+        }
+        if last.as_ref().is_some_and(|old| old.tomorrow() != r.tomorrow()) {
+            let today: Vec<_> = r.moments().into_iter().filter(|m| r.now < m.from && m.from < r.tomorrow()).collect();
+            a_page.push(today.len());
+            today.iter().for_each(|m| *paged.entry(m.title(&Report { language: Language::English, ..r.clone() })).or_default() += 1);
+        }
+        last = Some(r.clone());
         let Some(a) = alerts.look(&r, now, true) else { continue };
         *counts.entry(a.topic).or_default() += 1;
         if a.topic == Topic::Moment {
@@ -108,6 +127,14 @@ fn main() {
     }
     for (title, times) in moments {
         println!("    {title}: {:.2} a day", times as f64 / days as f64);
+    }
+    a_page.sort_unstable();
+    let part = |of: usize| a_page.get(a_page.len() * of / 100).copied().unwrap_or(0);
+    println!("  on the page of a day: {} in the middle, {} or more on one day in ten, {} at most", part(50), part(90), part(99).max(a_page.last().copied().unwrap_or(0)));
+    let mut paged: Vec<_> = paged.into_iter().collect();
+    paged.sort_by_key(|(_, times)| std::cmp::Reverse(*times));
+    for (title, times) in paged {
+        println!("    {title}: on {:.0}% of the days", times as f64 * 100.0 / days as f64);
     }
     let mut most: Vec<u64> = a_day.into_values().collect();
     most.sort_unstable();
