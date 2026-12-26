@@ -9,6 +9,7 @@
 pub mod alerts;
 pub mod draw;
 pub mod host;
+pub mod notice;
 pub mod pages;
 pub mod place;
 pub mod report;

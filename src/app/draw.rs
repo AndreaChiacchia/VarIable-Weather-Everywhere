@@ -568,11 +568,17 @@ impl<'a> Canvas<'a> {
 
 /// The app's icon on the phone's home screen: `size` a side, red, green, blue and alpha.
 pub fn tile(font: &Font, size: u32) -> Option<Vec<u8>> {
+    badge(font, Icon::Storm, false, size)
+}
+
+/// A weather on the round ground of the app's icon, or on a red one for danger.
+pub fn badge(font: &Font, icon: Icon, danger: bool, size: u32) -> Option<Vec<u8>> {
     let mut c = Canvas::new(font, size, size)?;
     let s = size as f32;
-    let paint = shaded(down(0.0, s, (hex(0x0D5560), 1.0), (hex(0x19A5A8), 1.0)), (hex(0x138088), 1.0));
+    let [top, bottom, middle] = if danger { [0x7E1E12, 0xE2553A, 0xB03A26] } else { [0x0D5560, 0x19A5A8, 0x138088] };
+    let paint = shaded(down(0.0, s, (hex(top), 1.0), (hex(bottom), 1.0)), (hex(middle), 1.0));
     c.fill(circle(s / 2.0, s / 2.0, s / 2.0), &paint, Transform::identity());
-    c.icon(Icon::Storm, s * 0.144, s * 0.152, s * 0.712);
+    c.icon(icon, s * 0.144, s * 0.152, s * 0.712);
     Some(c.see_through())
 }
 

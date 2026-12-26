@@ -115,7 +115,7 @@ pub struct Runtime {
     last_status: u64,
     last_idle: Option<brain::Idle>,
     last_spell: Option<(SpellKind, i64)>,
-    keys_down: [bool; 5],
+    keys_down: [bool; 6],
     ticks: u64,
     first_tick_logged: bool,
     last_weather_logged: (u32, u32),
@@ -303,7 +303,7 @@ impl Runtime {
             last_status: 0,
             last_idle: None,
             last_spell: None,
-            keys_down: [false; 5],
+            keys_down: [false; 6],
             ticks: 0,
             first_tick_logged: false,
             last_weather_logged: (0, 0),
@@ -1784,7 +1784,7 @@ impl Runtime {
     fn keys(&mut self, look: &Look) {
         // Only while the game is in front.
         let front = os::game_in_front();
-        let codes = [self.cfg.key_next, self.cfg.key_storm, self.cfg.key_spell, self.cfg.key_toggle, self.cfg.key_status];
+        let codes = [self.cfg.key_next, self.cfg.key_storm, self.cfg.key_spell, self.cfg.key_toggle, self.cfg.key_status, self.cfg.key_alert];
         for (i, &vk) in codes.iter().enumerate() {
             let down = front && os::key_down(vk);
             let pressed = down && !self.keys_down[i];
@@ -1795,6 +1795,11 @@ impl Runtime {
             os::key_taken();
             if i == 4 {
                 self.status(look);
+                continue;
+            }
+            if i == 5 {
+                #[cfg(target_os = "linux")]
+                crate::app::host::show_a_sample();
                 continue;
             }
             if self.tour.is_some() {

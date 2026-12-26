@@ -432,7 +432,9 @@ fn degrees(r: &Report, from: i64, to: i64) -> impl Iterator<Item = (i64, f32)> {
         Heat::ByHour(by) => Some((min, by.at(min))),
         Heat::Now(_) => None,
     };
-    (0..=(to - from).max(0) / ROUND).filter_map(move |i| known(from + i * ROUND))
+    // (At the same times whenever it is asked, or its peak would come and go by a few minutes.)
+    let next = (from + ROUND - 1).div_euclid(ROUND);
+    std::iter::once(from).chain((next..=to.div_euclid(ROUND)).map(|i| i * ROUND)).filter_map(known)
 }
 
 /// When it comes and goes: "From 17:00 to 19:30". Where the end is far, or not known, "Around 17:00".
@@ -632,10 +634,10 @@ mod tests {
             }
         }
         let [c, f] = &told[..] else { panic!("{told:?}") };
-        assert_eq!((c.1.as_str(), f.1.as_str(), c.2), ("34° around 15:10", "93° around 15:10", Icon::Sun));
+        assert_eq!((c.1.as_str(), f.1.as_str(), c.2), ("34° around 15:20", "93° around 15:20", Icon::Sun));
         assert_eq!(c.0, f.0);
         let from = (NOW + c.0 + HEAT_BEFORE).rem_euclid(DAY);
-        assert!((10 * 60..11 * 60 + 30).contains(&from), "{from}");
+        assert!((11 * 60..12 * 60 + 30).contains(&from), "{from}");
     }
 
     #[test]
