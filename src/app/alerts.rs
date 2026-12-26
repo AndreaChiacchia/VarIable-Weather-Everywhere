@@ -69,6 +69,39 @@ pub struct Alert {
     pub icon: Icon,
 }
 
+/// One that was shown, and the in-game minute it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    pub at: i64,
+    pub alert: Alert,
+}
+
+/// Those that were shown since the game started, the newest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Past {
+    pub told: Vec<Told>,
+    /// One came since the player last looked at them.
+    pub unseen: bool,
+}
+
+impl Past {
+    /// More than there are in two days.
+    const MOST: usize = 16;
+
+    pub fn add(&mut self, at: i64, alert: Alert) {
+        self.told.insert(0, Told { at, alert });
+        self.told.truncate(Self::MOST);
+        self.unseen = true;
+    }
+
+    /// What there is of them at `now`. (The clock went back with another save: those after it never were.)
+    pub fn at(&mut self, now: i64) -> Past {
+        self.told.retain(|t| t.at <= now + WENT_BACK);
+        self.unseen &= !self.told.is_empty();
+        self.clone()
+    }
+}
+
 /// How rough weather is that is told as it comes, the least first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Grade {
@@ -724,5 +757,18 @@ mod tests {
         let alert = a.look(&r, SETTLED_MS, true).unwrap();
         assert_eq!((alert.title.as_str(), alert.words.as_str()), ("Uragano", "Dalle 18:50 alle 00:40"));
         assert!(alert.topic.is_danger() && alert.icon == Icon::Hurricane);
+    }
+
+    #[test]
+    fn those_that_were_shown_are_kept_until_the_clock_goes_back() {
+        let alert = Alerts::samples(&at(&[(0, Clouds)], 0)).swap_remove(0);
+        let mut past = Past::default();
+        for i in 0..20 {
+            past.add(NOW + i, alert.clone());
+        }
+        let there = past.at(NOW + 20);
+        assert!(there.unseen && there.told.len() == Past::MOST && there.told[0].at == NOW + 19);
+        // Another save, from before them.
+        assert_eq!(past.at(NOW - DAY), Past::default());
     }
 }

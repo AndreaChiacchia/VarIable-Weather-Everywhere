@@ -13,6 +13,7 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use VarIableWeather::app::alerts::{Alerts, Past, Told};
     use VarIableWeather::app::draw::{Font, HEIGHT, WIDTH, tile};
     use VarIableWeather::app::pages::{self, Art};
     use VarIableWeather::app::report::{DAY, HOURS, Report, Sky, Span, Whose};
@@ -42,6 +43,7 @@ mod linux {
             sky: spans[0].sky.clone(),
             spans,
             end: now + (HOURS * 60.0) as i64,
+            alerts: None,
         }
     }
 
@@ -85,8 +87,16 @@ mod linux {
         let half = Report { clock24: false, metric: false, place: None, ..report(18 * 60 + 3, &evening) };
         let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)) }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
 
+        // Every kind, and two that came the day before.
+        let samples = Alerts::samples(&storm);
+        let told = |i: usize, ago: i64| Told { at: storm.now - ago, alert: samples[i].clone() };
+        let past = |told: Vec<Told>| Some(Past { told, unseen: true });
+        let alerts = Report { alerts: past(vec![told(0, 25), told(3, 190), told(7, 300), told(9, 660), told(6, 1_300), told(9, 660 + DAY)]), ..storm.clone() };
+        let all = Report { alerts: past((0..samples.len()).map(|i| told(i, i as i64 * 41)).collect()), ..half.clone() };
+        let no_alerts = Report { alerts: past(Vec::new()), ..storm.clone() };
+
         let at = |page, card| Ui { page, card, ..Ui::default() };
-        let pages: [(&str, Option<&Report>, Ui); 20] = [
+        let pages: [(&str, Option<&Report>, Ui); 25] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -106,6 +116,11 @@ mod linux {
             ("half-day-clock-hours", Some(&half), at(Page::Now, Card::Hours)),
             ("half-day-clock-rain", Some(&half), at(Page::Rain, Card::Rain)),
             ("mission", Some(&mission), at(Page::Now, Card::Rain)),
+            ("alerts", Some(&alerts), at(Page::Alerts, Card::Rain)),
+            ("alerts-all", Some(&all), at(Page::Alerts, Card::Rain)),
+            ("alerts-all-end", Some(&all), Ui { scroll: 9_999.0, ..at(Page::Alerts, Card::Rain) }),
+            ("alerts-none", Some(&no_alerts), at(Page::Alerts, Card::Rain)),
+            ("alerts-off", Some(&storm), at(Page::Alerts, Card::Rain)),
             ("not-running", None, Ui::default()),
         ];
         let mut art = Art::new().expect("the font");

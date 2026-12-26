@@ -6,13 +6,13 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread::JoinHandle;
 
-use super::alerts::{Alert, Alerts};
+use super::alerts::{Alert, Alerts, Past};
 use super::draw::{Font, Icon, badge, tile};
 use super::notice::{Notice, Notices};
 use super::pages::Art;
 use super::sound::Sound;
 use super::words::Language;
-use super::{App, NAME};
+use super::{App, NAME, Page};
 use crate::pengvin::{self, HostApi, Utf8};
 use crate::{config, dlog, log, os, runtime};
 
@@ -315,8 +315,12 @@ pub fn feed() {
     let now = os::ticks_ms();
     guarded("the weather it tells", || {
         if APP.wants_report(now)
-            && let Some(report) = runtime::report()
+            && let Some(mut report) = runtime::report()
         {
+            if let (Some(report), Some(watch)) = (&mut report, WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut()) {
+                watch.past.unseen &= !APP.is_on(Page::Alerts);
+                report.alerts = Some(watch.past.at(report.now));
+            }
             APP.tell(report, now);
         }
         if !crate::hook::stopped()
@@ -356,13 +360,14 @@ struct Watch {
     alerts: Alerts,
     notices: Notices,
     looked: Option<u64>,
+    past: Past,
     /// How many of the kinds the player has had a look at.
     samples: usize,
 }
 
 impl Watch {
     fn new(settings: config::Alerts) -> Watch {
-        Watch { alerts: Alerts::new(settings), notices: Notices::new(settings.cards), looked: None, samples: 0 }
+        Watch { alerts: Alerts::new(settings), notices: Notices::new(settings.cards), looked: None, past: Past::default(), samples: 0 }
     }
 
     /// Each tick.
@@ -396,6 +401,7 @@ impl Watch {
         let Some(alert) = alert else { return };
         OPENS.store(true, Ordering::Relaxed);
         log!("alert at {}: {} | {}", report.time(report.now), alert.title, alert.words);
+        self.past.add(report.now, alert.clone());
         let notice = Notice { picture: picture(&alert).unwrap_or_default(), side: ICON, title: alert.title, words: alert.words };
         if self.notices.show(notice, now) {
             came_up();

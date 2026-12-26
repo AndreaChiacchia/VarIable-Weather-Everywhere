@@ -45,6 +45,7 @@ pub enum Page {
     Rain,
     Hours,
     Tomorrow,
+    Alerts,
 }
 
 /// A card of the first page that can be chosen, in the order they are in.
@@ -183,6 +184,12 @@ impl App {
             true
         });
         went.1
+    }
+
+    /// Whether the player looks at this page now.
+    pub fn is_on(&self, page: Page) -> bool {
+        let state = self.state();
+        state.open && state.ui.page == page
     }
 
     /// Whether it is time to tell it about the weather again: at once when it was opened, then each

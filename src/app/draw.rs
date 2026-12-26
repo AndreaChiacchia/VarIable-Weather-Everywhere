@@ -175,6 +175,7 @@ pub enum Sign {
     Clock,
     Calendar,
     Warning,
+    Bell,
 }
 
 impl Sign {
@@ -184,6 +185,7 @@ impl Sign {
             Sign::Drop => (24.0, 34.0),
             Sign::Clock | Sign::Calendar => (30.0, 30.0),
             Sign::Warning => (32.0, 30.0),
+            Sign::Bell => (30.0, 34.0),
         }
     }
 }
@@ -194,6 +196,7 @@ const ARMS: &str = "M-14 -2 C-16 -16 -4 -25 14 -27 C5 -23 3 -19 2 -13 Z M14 2 C1
 const PIN: &str = "M13 1 C6.4 1 1 6.3 1 12.8 C1 21 13 33 13 33 C13 33 25 21 25 12.8 C25 6.3 19.6 1 13 1 Z M13 17.5 C11.21 17.5 9.56 16.55 8.67 15 C7.78 13.45 7.78 11.55 8.67 10 C9.56 8.45 11.21 7.5 13 7.5 C14.79 7.5 16.44 8.45 17.33 10 C18.22 11.55 18.22 13.45 17.33 15 C16.44 16.55 14.79 17.5 13 17.5 Z";
 const DROP: &str = "M12 2 C12 2 2 14 2 21.5 C2 25.07 3.91 28.37 7 30.16 C10.09 31.95 13.91 31.95 17 30.16 C20.09 28.37 22 25.07 22 21.5 C22 14 12 2 12 2 Z";
 const WARNING: &str = "M16 2 L31 28 L1 28 Z";
+const BELL: &str = "M15 2 C13.6 2 12.5 3.1 12.5 4.6 C8.4 5.7 6 9.2 6 14 C6 20.5 3 22.3 3 25.5 L27 25.5 C27 22.3 24 20.5 24 14 C24 9.2 21.6 5.7 17.5 4.6 C17.5 3.1 16.4 2 15 2 Z M11 28 L19 28 C19 30.4 17.3 32 15 32 C12.7 32 11 30.4 11 28 Z";
 
 /// A path written as SVG has it: M, L and C with absolute numbers, and Z.
 fn shape(d: &str) -> Option<Path> {
@@ -422,6 +425,7 @@ impl<'a> Canvas<'a> {
         match sign {
             Sign::Pin => self.fill(shape(PIN), &solid(WHITE), at),
             Sign::Drop => self.fill(shape(DROP), &solid(WHITE), at),
+            Sign::Bell => self.fill(shape(BELL), &solid(WHITE), at),
             Sign::Clock => {
                 self.stroke(circle(15.0, 15.0, 12.5), WHITE, 3.0, at);
                 self.stroke(shape("M15 8 L15 15 L20 18"), WHITE, 3.0, at);
@@ -588,7 +592,7 @@ mod tests {
 
     #[test]
     fn every_shape_can_be_read() {
-        for d in [MOON, BOLT, ARMS, PIN, DROP, WARNING] {
+        for d in [MOON, BOLT, ARMS, PIN, DROP, WARNING, BELL] {
             assert!(shape(d).is_some_and(|p| p.len() >= 4), "{d}");
         }
     }

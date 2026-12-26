@@ -4,6 +4,8 @@
 // (Where a text goes takes that many.)
 #![allow(clippy::too_many_arguments)]
 
+mod alerts;
+
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
@@ -11,7 +13,7 @@ use tiny_skia::{IntSize, Pixmap};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 
-use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, Sign, WIDTH, Weight, glass};
+use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WIDTH, Weight, glass};
 use super::report::{DAY, Report, Sky, Time, Warning, Wet};
 use super::words::{Day, Language, capital};
 use super::{Card, Page, Ui};
@@ -163,6 +165,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         (Some(r), Page::Rain) => rain_page(r),
         (Some(r), Page::Hours) => hours_page(r),
         (Some(r), Page::Tomorrow) => tomorrow_page(r),
+        (Some(r), Page::Alerts) => alerts::alerts_page(r),
     };
     let first = report.is_some() && ui.page == Page::Now;
     ui.most = layout.most();
@@ -705,7 +708,7 @@ mod tests {
     use super::super::report::{HOURS, Whose};
     use super::*;
 
-    fn shown(report: &Report, ui: Ui) -> (Vec<u8>, Ui) {
+    pub(super) fn shown(report: &Report, ui: Ui) -> (Vec<u8>, Ui) {
         let mut art = Art::new().unwrap();
         let mut ui = ui;
         let picture = draw(&mut art, Some(report), &mut ui).unwrap().bytes().to_vec();
@@ -750,7 +753,7 @@ mod tests {
             (report.clock24, report.metric) = (i % 2 == 0, i % 2 == 0);
             report.now += i as i64 * 61;
             report.whose = [Whose::Mod, Whose::Mission, Whose::Game][i % 3];
-            for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow] {
+            for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow, Page::Alerts] {
                 let picture = draw(&mut art, Some(&report), &mut Ui { page, ..Ui::default() }).unwrap();
                 // All of it is painted.
                 assert!(picture.bytes().as_chunks::<4>().0.iter().all(|p| p[3] == 255), "{k:?} {page:?}");
@@ -758,7 +761,7 @@ mod tests {
         }
         // Without anything known.
         let report = Report { place: None, sky: None, spans: Vec::new(), wind: None, ..stormy() };
-        for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow] {
+        for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow, Page::Alerts] {
             draw(&mut art, Some(&report), &mut Ui { page, ..Ui::default() }).unwrap();
         }
         draw(&mut art, None, &mut Ui::default()).unwrap();
@@ -812,7 +815,7 @@ mod tests {
         let list: Vec<(i64, Kind)> = (0..(HOURS * 4.0) as i64).map(|i| (i * 15, Kind::ALL[i as usize % Kind::ALL.len()])).collect();
         let report = Report { place: Some("A County With Quite A Long Name Of Its Own".into()), ..with(&list) };
         assert_eq!(report.now, NOW);
-        for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow] {
+        for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow, Page::Alerts] {
             shown(&report, Ui { page, scroll: 500.0, ..Ui::default() });
         }
     }

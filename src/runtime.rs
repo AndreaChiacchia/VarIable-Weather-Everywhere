@@ -1200,6 +1200,7 @@ impl Runtime {
             sky,
             spans,
             end: game_min + (report::HOURS * 60.0) as i64,
+            alerts: None,
         };
         report.name_nights();
         Some(report)

@@ -1,6 +1,7 @@
 //! What the app tells: the weather now, the plan ahead, and what follows from both, such as when the
 //! rain stops. No game and no drawing here, so it is tested.
 
+use super::alerts::Past;
 use super::draw::Icon;
 use super::words::{Day, Language, capital};
 use crate::brain::{Kind, SpellKind};
@@ -69,6 +70,8 @@ pub struct Report {
     pub spans: Vec<Span>,
     /// The in-game minute the last one ends, as far as is known.
     pub end: i64,
+    /// The alerts there were, unless they are off.
+    pub alerts: Option<Past>,
 }
 
 /// Whether it rains.
@@ -506,6 +509,7 @@ pub mod tests {
             sky: spans[0].sky.clone(),
             spans: spans.to_vec(),
             end: NOW + 2 * DAY,
+            alerts: None,
         }
     }
 
