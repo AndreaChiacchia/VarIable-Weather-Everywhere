@@ -139,7 +139,10 @@ impl Notices {
                 Ok(()) => return,
                 Err(why) => {
                     log!("alerts: the game's cards can't be had ({why}): they are lines of PengVIn's");
-                    self.way = Way::Line;
+                    // (One that the phone had no time for says nothing of the next.)
+                    if self.way == Way::Card {
+                        self.way = Way::Line;
+                    }
                 }
             }
         }
