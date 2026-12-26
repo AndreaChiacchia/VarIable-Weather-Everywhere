@@ -3191,6 +3191,33 @@ impl Engine {
         self.move_on(sky, at, dry);
         self.blend_in(l)
     }
+
+    /// Other settings, while it runs: as after a restart with them ([`Engine::restore`]), the weather now
+    /// and the plan stay. Only what is turned off goes. If that is the weather now, a new spell begins.
+    pub fn retune(&mut self, tuning: Tuning, seasonal: Vec<Weather>, seasonal_only: Vec<Kind>, clock_min: i64) {
+        let was = self.saved();
+        (self.tuning, self.seasonal, self.seasonal_only) = (tuning, seasonal, seasonal_only);
+        let (Some(spell), Some(now)) = (self.spell, self.current) else { return };
+        if self.forced.is_some() {
+            return;
+        }
+        let mut then = self.clone();
+        if then.restore(was, clock_min) {
+            // (The sky stays what it is until that weather is over: its version, and what it is mixed with.)
+            (then.current, then.partner, then.last_clock) = (self.current, self.partner, self.last_clock);
+            *self = then;
+        } else if !self.lets(spell.kind, now.kind) {
+            self.redraw();
+            self.current_end_min = self.current_end_min.min(clock_min);
+            self.spell = Some(Spell { end_min: self.current_end_min, ..spell });
+        }
+    }
+
+    /// Draws all of it anew that comes after the weather now, and the spell with it.
+    pub fn redraw(&mut self) {
+        self.planned.clear();
+        self.spell = self.spell.map(|s| Spell { end_min: self.current_end_min.min(s.end_min), ..s });
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -3560,6 +3587,63 @@ mod tests {
                 assert_eq!((new.spell, &new.planned), (e.spell, &e.planned), "{kind:?}");
             }
         }
+    }
+
+    #[test]
+    fn other_settings_leave_the_plan_as_it_is_but_for_what_they_turn_off() {
+        for seed in 0..60 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let was = e.clone();
+            let (seasonal, only) = (e.seasonal.clone(), e.seasonal_only.clone());
+            e.retune(Tuning { fair_share: 60, ..e.tuning }.with_mixes(90), seasonal.clone(), only.clone(), l.clock_min);
+            assert_eq!((e.spell, e.current, e.partner, &e.planned), (was.spell, was.current, was.partner, &was.planned));
+            assert_eq!((e.held, e.mixing, e.tuning.mixes), (was.held, was.mixing, 90));
+            // No mixes: the hours and the weathers stay, and the sky as well until it is over.
+            e.retune(e.tuning.with_mixes(0), seasonal, only.clone(), l.clock_min);
+            assert!(e.planned.iter().all(|p| p.partner.is_none()) && e.partner == was.partner);
+            assert!(e.planned.iter().zip(&was.planned).all(|(p, w)| (p.weather, p.start_min, p.end_min) == (w.weather, w.start_min, w.end_min)));
+            // No seasonal versions, and the plan goes on.
+            e.retune(e.tuning, Vec::new(), only, l.clock_min);
+            assert!(e.planned.iter().all(|p| p.weather == p.weather.kind.into()) && e.planned.len() == was.planned.len());
+            e.plan(&l, PLANNED + 600, |m| hour_at(l.clock_min + m));
+            assert!(e.planned.len() >= was.planned.len() && e.planned.back().unwrap().end_min > l.clock_min + PLANNED + 600);
+        }
+    }
+
+    #[test]
+    fn a_weather_that_is_turned_off_is_over() {
+        let (mut e, mut l) = midway(3);
+        let spell = Spell { kind: SpellKind::StormSystem, start_min: l.clock_min - 50, end_min: l.clock_min + 900 };
+        (e.spell, e.current, e.partner, e.current_end_min) = (Some(spell), Some(Kind::Hurricane.into()), None, l.clock_min + 300);
+        (e.held, e.mixing, e.blend) = (e.current, None, None);
+        (l.from, l.to, l.blend, l.holder) = (e.current.unwrap().hash, e.current.unwrap().hash, 0.0, Holder::Us);
+        e.planned.clear();
+        let mix = Mix { hurricanes: false, ..e.tuning.mix };
+        e.retune(Tuning { mix, ..e.tuning }, e.seasonal.clone(), Vec::new(), l.clock_min);
+        assert_eq!((e.current_end_min, e.spell.unwrap().end_min), (l.clock_min, l.clock_min));
+        // Another one comes in, with a change like any other.
+        let act = e.tick(&l);
+        assert!(e.blend.is_some() && e.current.is_some_and(|w| w.kind != Kind::Hurricane), "{act:?}");
+        assert!(e.spell.unwrap().end_min > l.clock_min);
+    }
+
+    #[test]
+    fn a_new_forecast_begins_after_the_weather_now() {
+        let mut others = 0;
+        for seed in 0..30 {
+            let (mut e, l) = midway(seed);
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            let was = e.clone();
+            e.redraw();
+            e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            assert_eq!((e.current, e.partner, e.current_end_min), (was.current, was.partner, was.current_end_min));
+            let first = e.planned[0];
+            assert!((first.start_min, first.spell.start_min) == (e.current_end_min, e.current_end_min));
+            assert!(e.planned.back().unwrap().end_min > l.clock_min + PLANNED);
+            others += (e.planned != was.planned) as usize;
+        }
+        assert_eq!(others, 30);
     }
 
     #[test]
