@@ -79,6 +79,7 @@ fn main() {
             spans,
             end: game_min + 2 * 1_440,
             alerts: None,
+            moon: None,
         };
         r.name_nights();
         let Some(a) = alerts.look(&r, now, true) else { continue };
