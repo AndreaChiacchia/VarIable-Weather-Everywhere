@@ -230,6 +230,12 @@ sky has.
 them, at the hours that suit them, if they are long enough: two hours for the beach or the stars, four for a
 drive.
 
+**The settings** that the app changes are in `src/settings.rs`: their keys, the values to choose from, and the
+writing. Changes count 0.4 seconds after the last press, or when the app closes, on a tick: the engine goes on
+with them as after a restart (the plan stays, but for what is turned off), and the alerts look at the new
+switches. Then the file is read again and written with only those values replaced, through a second file that
+takes its place, so there is never half of one. The log has a line for each change.
+
 The pages are drawn on a thread of the mod's own, only when something on them changes, which takes about
 10 ms, and handed to PengVIn as a picture. A panic in the app takes it off the phone and leaves the
 weather running.

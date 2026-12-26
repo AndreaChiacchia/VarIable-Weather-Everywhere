@@ -30,6 +30,7 @@ pub mod phone;
 pub mod rain;
 pub mod runtime;
 pub mod schedule;
+pub mod settings;
 pub mod skip;
 pub mod state;
 
@@ -39,10 +40,17 @@ use std::path::PathBuf;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const NAME: &str = "VarIableWeather";
 
+/// The settings file in `dir`.
+fn settings_file(dir: &std::path::Path) -> PathBuf {
+    dir.join(format!("{NAME}.ini"))
+}
+
 fn load_config(dir: &std::path::Path) -> config::Config {
-    let path = dir.join(format!("{NAME}.ini"));
-    match std::fs::read_to_string(&path) {
+    let path = settings_file(dir);
+    match std::fs::read(&path) {
         Ok(text) => {
+            // (A note in another encoding keeps nothing from being read.)
+            let text = String::from_utf8_lossy(&text);
             let mut problems = Vec::new();
             let c = config::parse(&text, &mut problems);
             for p in problems {
@@ -50,9 +58,13 @@ fn load_config(dir: &std::path::Path) -> config::Config {
             }
             c
         }
-        Err(_) => {
-            let _ = std::fs::write(&path, config::DEFAULT_INI);
-            log!("{NAME}.ini was missing: written with the defaults");
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                let _ = std::fs::write(&path, config::DEFAULT_INI);
+                log!("{NAME}.ini was missing: written with the defaults");
+            } else {
+                log!("{NAME}.ini can't be read ({e}): the defaults count");
+            }
             config::Config::default()
         }
     }

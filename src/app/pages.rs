@@ -7,6 +7,7 @@
 mod alerts;
 mod bar;
 mod moments;
+mod settings;
 mod sky;
 mod temperature;
 
@@ -127,11 +128,15 @@ struct Layout<'a> {
     shade: f32,
     blocks: Vec<Block<'a>>,
     end: f32,
+    /// The chosen row: how far down it begins, and how high it is.
+    chosen: Option<(f32, f32)>,
+    /// What stands at the bottom, over the page.
+    foot: Option<String>,
 }
 
 impl<'a> Layout<'a> {
     fn new(sign: Option<Sign>, title: &str) -> Layout<'a> {
-        Layout { sign, title: title.into(), shade: 0.0, blocks: Vec::new(), end: HEADER }
+        Layout { sign, title: title.into(), shade: 0.0, blocks: Vec::new(), end: HEADER, chosen: None, foot: None }
     }
 
     /// Adds a part `gap` under the last one.
@@ -141,9 +146,30 @@ impl<'a> Layout<'a> {
         self.end = top + height;
     }
 
+    /// Has this part be the chosen row.
+    fn choose(&mut self, part: usize) {
+        self.chosen = self.blocks.get(part).map(|b| (b.top, b.height));
+    }
+
+    /// Down to where the page is seen.
+    fn floor(&self) -> f32 {
+        FLOOR - if self.foot.is_some() { settings::FOOT } else { 0.0 }
+    }
+
     /// How far down the page can go.
     fn most(&self) -> f32 {
-        (self.end + 16.0 - FLOOR).max(0.0)
+        (self.end + 16.0 - self.floor()).max(0.0)
+    }
+
+    /// How far down the page is, from `scroll`: no further than it goes, and with the chosen row in sight,
+    /// and a little of what is before and after it.
+    fn scroll_from(&self, scroll: f32) -> f32 {
+        const AROUND: f32 = 76.0;
+        let scroll = match self.chosen {
+            Some((top, high)) => scroll.clamp(top + high + AROUND - self.floor(), top - HEADER - AROUND),
+            None => scroll,
+        };
+        scroll.clamp(0.0, self.most())
     }
 
     /// How far down the page is for the chosen card to show, with what is under the last one.
@@ -175,10 +201,12 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         (Some(r), Page::Sky) => sky::sky_page(r),
         (Some(r), Page::Moments) => moments::moments_page(r),
         (Some(r), Page::Alerts) => alerts::alerts_page(r),
+        (Some(r), Page::Settings) => settings::settings_page(r, *ui),
+        (Some(r), Page::WeatherSettings | Page::AlertSettings) => settings::list_page(r, *ui),
     };
     let first = report.is_some() && ui.page == Page::Now;
     ui.most = layout.most();
-    ui.scroll = if first { layout.scroll_to(ui.card) } else { ui.scroll.clamp(0.0, ui.most) };
+    ui.scroll = if first { layout.scroll_to(ui.card) } else { layout.scroll_from(ui.scroll) };
 
     let now = match (report, ui.page) {
         (Some(r), Page::Tomorrow) => (r.at(r.tomorrow() + AFTERNOON), false),
@@ -203,17 +231,24 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
             }
         }
     }
+    if let Some((top, high)) = layout.chosen {
+        c.chosen(LEFT, top - ui.scroll, WIDE, high, ROUND);
+    }
     // What has gone up under the heading.
     c.cover_top(behind, HEADER as u32);
     c.rect(0.0, 0.0, WIDTH as f32, HEADER, ([8, 18, 26], 0.26));
     heading(&mut c, layout.sign, &layout.title);
     if ui.most > 0.0 {
-        let (room, whole) = (FLOOR - HEADER - 20.0, FLOOR + ui.most);
-        let long = room * (FLOOR / whole);
+        let floor = layout.floor();
+        let (room, whole) = (floor - HEADER - 20.0, floor + ui.most);
+        let long = room * (floor / whole);
         c.card(WIDTH as f32 - 10.0, HEADER + 10.0 + (room - long) * ui.scroll / ui.most, 5.0, long, 2.5, glass(0.55));
     }
+    if let Some(words) = &layout.foot {
+        settings::foot(&mut c, words);
+    }
     if let Some(r) = report {
-        bar::paint(&mut c, r, Tab::of(ui.page));
+        bar::paint(&mut c, r, Tab::of(ui.page), ui.page.settings().is_empty());
     }
     Some(c)
 }
@@ -717,7 +752,19 @@ mod tests {
     use super::super::report::{HOURS, Whose};
     use super::*;
 
-    const PAGES: [Page; 8] = [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow, Page::Temperature, Page::Sky, Page::Moments, Page::Alerts];
+    const PAGES: [Page; 11] = [
+        Page::Now,
+        Page::Rain,
+        Page::Hours,
+        Page::Tomorrow,
+        Page::Temperature,
+        Page::Sky,
+        Page::Moments,
+        Page::Alerts,
+        Page::Settings,
+        Page::WeatherSettings,
+        Page::AlertSettings,
+    ];
 
     pub(super) fn shown(report: &Report, ui: Ui) -> (Vec<u8>, Ui) {
         let mut art = Art::new().unwrap();

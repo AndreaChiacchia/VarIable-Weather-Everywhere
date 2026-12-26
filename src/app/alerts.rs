@@ -247,6 +247,20 @@ impl Alerts {
         Alerts { settings, ..Default::default() }
     }
 
+    /// Whether there are any.
+    pub fn on(&self) -> bool {
+        self.settings.on
+    }
+
+    /// The player has changed which ones there are.
+    pub fn set(&mut self, settings: config::Alerts) {
+        if settings.on && !self.settings.on {
+            // (It hasn't looked for a while: the clock has gone on, and nobody has slept.)
+            *self = Alerts { last: self.last, ..Alerts::new(settings) };
+        }
+        self.settings = settings;
+    }
+
     /// Looks at what comes: the alert to show now, if any. `free`: one can be shown now. It is told then,
     /// so it isn't an alert again.
     pub fn look(&mut self, r: &Report, now_ms: u64, free: bool) -> Option<Alert> {

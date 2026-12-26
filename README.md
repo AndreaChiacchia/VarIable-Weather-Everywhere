@@ -37,7 +37,7 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 * **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
   a mix of, when it rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a
   hurricane. It has tabs for the temperature, the sun and moon, the best moments of the day (beach, sunset,
-  stars) and the alerts. In English, and in Italian as Meteo+.
+  stars), the alerts and the settings. In English, and in Italian as Meteo+.
 * **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
   hurricane, and just before a good sunset or a night for the stars. Each kind has a switch.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
@@ -74,14 +74,16 @@ for it is still here, but this version hasn't been built or tried there:
 
 ## Settings
 
-They are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value, save, and
-restart the game.
+The last tab of Weather+ has those that change how it plays, and they count at once
+([more](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#settings-on-the-phone)).
+All of them are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value there, save,
+and restart the game.
 
 The weather is planned about an in-game day ahead, and that plan stays when you change the settings or
 update the mod: new spell, weather and mix settings count for the weathers planned after it. What you
 turn off (hurricanes, sunny breaks, a kind of spell) doesn't come any more: the plan is drawn anew from
-the first such weather on. To have all of it drawn anew, delete `VarIableWeather.state`
-([where it is](#files)) while the game is closed.
+the first such weather on. To have all of it drawn anew, choose New forecast in the settings of Weather+, or
+delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.
 
 | Setting | Default | |
 |---|---|---|

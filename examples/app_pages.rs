@@ -21,6 +21,7 @@ mod linux {
     use VarIableWeather::app::{Card, Page, Ui};
     use VarIableWeather::brain::Kind::{self, *};
     use VarIableWeather::brain::{clock_minutes, joaat};
+    use VarIableWeather::config::Config;
     use VarIableWeather::heat::{ByHour, Heat};
     use VarIableWeather::moon::Moon;
 
@@ -137,7 +138,9 @@ mod linux {
         let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)];
         let no_moon = Report { moon: None, ..storm.clone() };
         let at = |page, card| Ui { page, card, ..Ui::default() };
-        let pages: [(&str, Option<&Report>, Ui); 46] = [
+        let mut off = Config::default();
+        off.alerts.on = false;
+        let pages: [(&str, Option<&Report>, Ui); 55] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -183,6 +186,15 @@ mod linux {
             ("moments-grey", Some(&warm[3]), at(Page::Moments, Card::Rain)),
             ("moments-night", Some(&half), at(Page::Moments, Card::Rain)),
             ("moments-none", Some(&mission), at(Page::Moments, Card::Rain)),
+            ("settings", Some(&storm), at(Page::Settings, Card::Rain)),
+            ("settings-new", Some(&sunny), Ui { row: 2, redrawn: true, ..at(Page::Settings, Card::Rain) }),
+            ("settings-weather", Some(&storm), Ui { row: 5, ..at(Page::WeatherSettings, Card::Rain) }),
+            ("settings-weather-end", Some(&sunny), Ui { row: 9, ..at(Page::WeatherSettings, Card::Rain) }),
+            ("settings-weather-first", Some(&night), at(Page::WeatherSettings, Card::Rain)),
+            ("settings-alerts", Some(&storm), Ui { row: 2, ..at(Page::AlertSettings, Card::Rain) }),
+            ("settings-alerts-middle", Some(&half), Ui { row: 9, ..at(Page::AlertSettings, Card::Rain) }),
+            ("settings-alerts-off", Some(&sunny), Ui { settings: off, ..at(Page::AlertSettings, Card::Rain) }),
+            ("settings-unsaved", Some(&night), Ui { row: 16, unsaved: true, ..at(Page::AlertSettings, Card::Rain) }),
             ("not-running", None, Ui::default()),
         ];
         let mut art = Art::new().expect("the font");
