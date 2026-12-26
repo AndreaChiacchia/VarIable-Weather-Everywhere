@@ -3,14 +3,15 @@
 
 use super::alerts::Past;
 use super::draw::Icon;
+use super::outlook::Chances;
 use super::words::{Day, Language, capital};
-use crate::brain::{Kind, SpellKind};
+use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
 
-/// How far ahead the app looks, in in-game hours: to the end of tomorrow, whatever the hour is.
-/// Beyond the mod's own plan of a day it is as the plan would go on now.
-pub const HOURS: f32 = 48.0;
+/// The days after this one that the app tells of: tomorrow and the one after it by the hour, the others as
+/// the draft has them ([`Later`]).
+pub const DAYS: i64 = SURE_DAYS - 1 + DRAFT_DAYS;
 const HOUR: i64 = 60;
 pub const DAY: i64 = 24 * HOUR;
 /// The part of a day that is told of it as a whole: while most people are up.
@@ -39,6 +40,28 @@ pub struct Span {
     pub sky: Option<Sky>,
     /// The spell it is part of.
     pub spell: Option<SpellKind>,
+}
+
+/// A day that isn't sure yet, as the draft has it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Later {
+    /// The midnight it begins at.
+    pub from: i64,
+    /// The sort of weather there is most of, and the one of that sort.
+    pub sort: Sort,
+    pub kind: Kind,
+    /// The least and the most degrees.
+    pub heat: Option<(i32, i32)>,
+    /// `None` until they are worked out, a few seconds after midnight.
+    pub chances: Option<Chances>,
+}
+
+/// How sure what is told of a day is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Faith {
+    Sure,
+    Likely,
+    Uncertain,
 }
 
 /// Whose weather there is now.
@@ -75,6 +98,8 @@ pub struct Report {
     pub spans: Vec<Span>,
     /// The in-game minute the last one ends, as far as is known.
     pub end: i64,
+    /// The days behind that.
+    pub later: Vec<Later>,
     /// The alerts there were, unless they are off.
     pub alerts: Option<Past>,
 }
@@ -252,9 +277,6 @@ pub enum Sort {
 }
 
 impl Sort {
-    /// How many there are.
-    pub const ALL: usize = Sort::Hurricane as usize + 1;
-
     pub fn of(k: Kind) -> Sort {
         match k {
             Kind::Sunny | Kind::Clear | Kind::HighPressure | Kind::Haze => Sort::Sun,
@@ -301,7 +323,59 @@ impl Sort {
     }
 }
 
+impl Sort {
+    /// The sort there is most of in weathers that last so long each, by what they count for a day, and the
+    /// weather there is most of among those.
+    pub fn most(weathers: impl Iterator<Item = (Kind, i64)>) -> Option<(Sort, Kind)> {
+        let mut long = [0; Kind::ALL.len()];
+        weathers.for_each(|(k, minutes)| long[k as usize] += minutes);
+        let all = || Kind::ALL.into_iter().filter(|&k| long[k as usize] > 0).map(|k| (Sort::of(k), k));
+        let of = |sort: Sort| all().filter(|a| a.0 == sort).map(|a| long[a.1 as usize]).sum::<i64>() * sort.counts();
+        // (Of two as long, the rougher one.)
+        all().max_by_key(|&(sort, k)| (of(sort), sort as usize, long[k as usize]))
+    }
+}
+
+impl Later {
+    /// How sure it is that the day comes out much as it is told.
+    pub fn faith(&self) -> Option<Faith> {
+        const LIKELY: f32 = 0.7;
+        self.chances.map(|c| if c.same >= LIKELY { Faith::Likely } else { Faith::Uncertain })
+    }
+
+    pub fn icon(&self) -> Icon {
+        Sky { kind: self.kind, mix: None, heat: None }.icon(false)
+    }
+}
+
 impl Report {
+    /// Keeps the hours of the days that are sure, up to midnight at `sure`, and of those behind it what the
+    /// draft has for each as a whole. With the `chances` of those, if they are known.
+    pub fn draw_the_line(&mut self, sure: i64, chances: Option<&[Chances]>) {
+        let days = (sure..self.end).step_by(DAY as usize).enumerate();
+        self.later = days
+            .filter_map(|(i, day)| {
+                let (sort, kind) = Sort::most(self.within(day + UP.0, day + UP.1).map(|(a, b, sky)| (sky.kind, b - a)))?;
+                let chances = chances.and_then(|all| all.get(i)).copied();
+                Some(Later { from: day, sort, kind, heat: self.least_and_most(day, day + DAY), chances })
+            })
+            .collect();
+        self.end = self.end.min(sure);
+        self.spans.retain(|s| s.from < sure);
+    }
+
+    /// The least and the most degrees between two minutes.
+    pub fn least_and_most(&self, from: i64, to: i64) -> Option<(i32, i32)> {
+        const EVERY: usize = 30;
+        let all = (from..to).step_by(EVERY).filter_map(|min| Some(self.warmth(min)?.round() as i32));
+        all.fold(None, |most, t| Some(most.map_or((t, t), |(a, b): (i32, i32)| (a.min(t), b.max(t)))))
+    }
+
+    /// What the day of this minute is called: "Thursday".
+    pub fn weekday(&self, min: i64) -> String {
+        capital(self.language.weekday(calendar(min).2))
+    }
+
     /// Where the times of `old`, told a moment ago, are all but the same, keeps them: a time worked out
     /// anew every second goes back and forth by a minute.
     pub fn steady(&mut self, old: &Report) {
@@ -564,6 +638,7 @@ pub mod tests {
             sky: spans[0].sky.clone(),
             spans: spans.to_vec(),
             end: NOW + 2 * DAY,
+            later: Vec::new(),
             alerts: None,
         }
     }
@@ -573,6 +648,57 @@ pub mod tests {
         let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)), spell: None });
         let spans: Vec<Span> = spans.collect();
         Report { sky: spans.first().and_then(|s| s.sky.clone()), spans, ..stormy() }
+    }
+
+    /// The plan of the mockups, with these weathers after tomorrow, each from so many in-game minutes after its
+    /// end on: a day by the hour, and three that may still change.
+    pub fn with_days(list: &[(i64, Kind)], chances: Chances) -> Report {
+        let mut r = stormy();
+        let over = r.tomorrow() + DAY;
+        r.spans.retain(|s| s.from < over);
+        r.spans.extend(list.iter().map(|&(min, k)| Span { from: over + min, play: min / 10, sky: Some(sky(k, None, 25 + min as i32 / 1_000)), spell: None }));
+        r.end = over + (DAYS - 1) * DAY;
+        r.draw_the_line(over + DAY, Some(&[chances; 3]));
+        r
+    }
+
+    #[test]
+    fn the_days_that_may_change_are_told_as_a_whole() {
+        use Kind::*;
+        let list = [(0, Clear), (700, Sunny), (1_500, Rain), (1_900, Clouds), (2_880, Overcast), (3_300, Shower), (3_400, Thunder), (3_800, Overcast), (4_330, Hurricane), (4_600, Clouds)];
+        let chances = Chances { rain: 0.6, storm: 0.2, hurricane: 0.0, same: 0.8 };
+        let r = with_days(&list, chances);
+        let over = r.tomorrow() + DAY;
+        // By the hour to the end of the day after tomorrow.
+        assert_eq!((r.end, r.spans.last().unwrap().from), (over + DAY, over + 700));
+        assert!(r.at(over + DAY - 1).is_some() && r.at(over + DAY).is_none());
+        // Rain from 1:00 to 7:40, and clouds; overcast, and six hours of thunder; a hurricane by night, that
+        // leaves four hours of clouds before six o'clock.
+        let days: Vec<_> = r.later.iter().map(|d| (d.from, d.sort, d.kind)).collect();
+        assert_eq!(days, [(over + DAY, Sort::Clouds, Clouds), (over + 2 * DAY, Sort::Storms, Thunder), (over + 3 * DAY, Sort::Clouds, Clouds)]);
+        assert_eq!(r.later.iter().map(|d| d.icon()).collect::<Vec<_>>(), [Icon::Clouds, Icon::Storm, Icon::Clouds]);
+        assert_eq!((r.later[0].heat, r.later[2].heat), (Some((25, 26)), Some((28, 29))));
+        assert_eq!(r.weekday(r.later[0].from), Language::English.weekday(calendar(r.now).2 + 3));
+        // How sure they are, once that is worked out.
+        assert!(r.later.iter().all(|d| d.faith() == Some(Faith::Likely)));
+        assert_eq!(with_days(&list, Chances { same: 0.6, ..chances }).later[0].faith(), Some(Faith::Uncertain));
+        let mut unknown = Report { end: over + DAY, ..with_days(&list, chances) };
+        unknown.draw_the_line(over, None);
+        assert_eq!((unknown.later.len(), unknown.later[0].faith(), unknown.later[0].sort), (1, None, Sort::Sun));
+        // Without a plan there are none.
+        let mut none = with(&[]);
+        none.draw_the_line(over, None);
+        assert!(none.later.is_empty());
+    }
+
+    #[test]
+    fn chances_are_told_in_tens() {
+        let l = Language::English;
+        assert_eq!([0.0, 0.04, 0.06, 0.44, 0.94, 0.96, 1.0].map(|c| l.percent(c)), ["<5%", "<5%", "10%", "40%", "90%", ">95%", ">95%"]);
+        let of = |rain, storm, hurricane| Chances { rain, storm, hurricane, same: 1.0 };
+        assert_eq!(l.chances(&of(0.3, 0.02, 0.0))[0], "Rain 30%");
+        assert_eq!(l.chances(&of(0.6, 0.22, 0.01))[0], "Rain 60%, storms 20%");
+        assert_eq!(Language::Italian.chances(&of(0.9, 0.8, 0.6)), ["Pioggia 90%, uragano 60%", "Pioggia 90%, uragano 60%"]);
     }
 
     #[test]

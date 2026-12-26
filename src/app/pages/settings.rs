@@ -174,8 +174,8 @@ pub(super) fn settings_page(r: &Report, ui: Ui) -> Layout<'_> {
     page.add(16.0, tall, None, move |c, y| card(c, y, tall, Sign::Calendar, l.say("New forecast", "Nuova previsione"), lines));
     page.add(20.0, 3.0 * 29.0, None, move |c, y| {
         let words = l.say(
-            "Weather settings count after the current forecast. A new forecast brings them in at once.",
-            "Le impostazioni del meteo valgono dopo la previsione attuale. Una nuova previsione le applica subito.",
+            "Today and the next two days keep their forecast. The days after, or a new forecast, go by your settings.",
+            "Oggi e i prossimi due giorni restano come previsti. I giorni dopo, o una nuova previsione, seguono le tue impostazioni.",
         );
         note(c, y, words, 0.85);
     });

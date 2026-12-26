@@ -186,6 +186,9 @@ pub struct Runtime {
     place: crate::app::place::Place,
     #[cfg(target_os = "linux")]
     sounds: crate::app::sound::Sounds,
+    /// The chances of the days that aren't sure.
+    #[cfg(target_os = "linux")]
+    outlook: crate::app::outlook::Outlook,
     /// The log has the phone's own words for the weathers.
     #[cfg(target_os = "linux")]
     words_logged: bool,
@@ -369,6 +372,8 @@ impl Runtime {
             heat_looked: None,
             #[cfg(target_os = "linux")]
             place: Default::default(),
+            #[cfg(target_os = "linux")]
+            outlook: Default::default(),
             #[cfg(target_os = "linux")]
             sounds: Default::default(),
             #[cfg(target_os = "linux")]
@@ -708,6 +713,7 @@ impl Runtime {
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 let (planned, changed) = (saved.planned.len(), saved.settings != engine.settings());
+                let sure = saved.sure_min.map_or(planned, |min| saved.planned.iter().filter(|p| p.start_min < min).count());
                 if engine.restore(saved, clock_min) {
                     let spell = engine.spell.unwrap();
                     log!(
@@ -721,9 +727,13 @@ impl Runtime {
                     );
                     let kept = engine.planned.len();
                     log!(
-                        "the weathers planned stay: {kept}{}{}",
-                        if kept < planned { format!(" of {planned}, the next one can't come any more (turned off?) and new ones follow") } else { String::new() },
-                        if changed { ". The settings have changed (or the mod has): that counts for the weathers planned after them" } else { "" }
+                        "the weathers planned stay: {kept}{}",
+                        match (kept < planned, changed) {
+                            (false, false) => "",
+                            (false, true) => ". The settings have changed (or the mod has): that counts for the weathers planned after them",
+                            (true, true) if kept >= sure => ", those that are sure. The settings have changed (or the mod has): the draft of the days after them is drawn anew",
+                            (true, _) => ". The next one can't come any more (turned off?), and new ones follow",
+                        }
                     );
                 } else {
                     log!("the saved weather is over or can't come any more (turned off?): a new spell starts");
@@ -1028,10 +1038,36 @@ impl Runtime {
 
     /// Plans the days ahead.
     fn plan(&mut self, look: &Look) {
-        if let Some(w) = self.weather.as_mut() {
-            w.plan_days(look);
-        }
         self.last_plan = Some(look.clock_min);
+        let Some(w) = self.weather.as_mut() else { return };
+        let before = w.sure_min;
+        w.plan_days(look);
+        if w.sure_min == before {
+            return;
+        }
+        let day = |min: i64| (min - look.clock_min).div_euclid(w.hours.minutes(24.0)) + 1;
+        let draft = match w.redrawn.filter(|_| before.is_some()) {
+            Some(min) => format!("drawn anew from day {} on", day(min)),
+            None if before.is_some() => "as they were".into(),
+            None => "new".into(),
+        };
+        log!("the forecast: today, tomorrow and the day after are sure, days {} to {} a draft, {draft}", brain::SURE_DAYS, brain::SURE_DAYS + brain::DRAFT_DAYS - 1);
+    }
+
+    /// How likely what is on the days that aren't sure, for the app.
+    #[cfg(target_os = "linux")]
+    fn look_out(&mut self, look: &Look) {
+        let Some(w) = self.weather.as_ref() else { return };
+        if !self.outlook.work(w, look) {
+            return;
+        }
+        let (Some(from), Some(all)) = (w.sure_to(), self.outlook.chances()) else { return };
+        let told = all.iter().enumerate().map(|(i, c)| {
+            let day = Language::English.date(brain::calendar(from + i as i64 * report::DAY));
+            let [rain, storm, hurricane, same] = [c.rain, c.storm, c.hurricane, c.same].map(|c| (c * 100.0).round());
+            format!("{day}: rain {rain}%, storms {storm}%, a hurricane {hurricane}%, mostly as planned now {same}%")
+        });
+        log!("the days that aren't sure yet, from 6:00 to 22:00: {}", told.collect::<Vec<_>>().join("; "));
     }
 
     /// The game's weather: from, to, how far. In the mod's names.
@@ -1192,7 +1228,9 @@ impl Runtime {
             Whose::Mission => report::Whose::Mission,
             Whose::Game => report::Whose::Game,
         };
-        let coming = self.ahead(report::HOURS).unwrap_or_default();
+        // The days it tells of, to their end.
+        let end = (game_min.div_euclid(report::DAY) + 1 + report::DAYS) * report::DAY;
+        let coming = self.ahead((end - game_min) as f32 / 60.0).unwrap_or_default();
         let mut spans = Vec::with_capacity(coming.len());
         for c in &coming {
             spans.push(report::Span {
@@ -1251,10 +1289,13 @@ impl Runtime {
             whose,
             sky,
             spans,
-            end: game_min + (report::HOURS * 60.0) as i64,
+            end,
+            later: Vec::new(),
             alerts: None,
         };
         report.name_nights();
+        let sure = self.weather.as_ref().and_then(brain::Engine::sure_to).unwrap_or(report.tomorrow() + (brain::SURE_DAYS - 1) * report::DAY);
+        report.draw_the_line(sure, self.outlook.chances().as_ref().map(|all| &all[..]));
         Some(report)
     }
 
@@ -2106,6 +2147,10 @@ impl Runtime {
         // (A dark screen may hide a clock that is not the save's yet.)
         if !quiet && self.jumped.is_none() && (changed || self.last_plan != Some(clock_min)) {
             self.plan(&look);
+        }
+        #[cfg(target_os = "linux")]
+        if !quiet {
+            self.look_out(&look);
         }
         self.apply(act);
         if self.weather.as_ref().is_some_and(|w| w.blend.is_none() && w.mixing.is_none()) {

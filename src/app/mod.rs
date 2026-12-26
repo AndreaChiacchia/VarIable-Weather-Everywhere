@@ -54,7 +54,8 @@ pub enum Page {
     Now,
     Rain,
     Hours,
-    Tomorrow,
+    /// Tomorrow, and the days after it.
+    Days,
     Temperature,
     /// The sun and the moon.
     Sky,
@@ -105,7 +106,7 @@ impl Tab {
     /// The one that a page is in: what a card opens is in the first.
     pub const fn of(page: Page) -> Tab {
         match page {
-            Page::Now | Page::Rain | Page::Hours | Page::Tomorrow => Tab::Weather,
+            Page::Now | Page::Rain | Page::Hours | Page::Days => Tab::Weather,
             Page::Temperature => Tab::Temperature,
             Page::Sky => Tab::Sky,
             Page::Moments => Tab::Moments,
@@ -141,7 +142,7 @@ impl Card {
         match self {
             Card::Warning | Card::Hours => Page::Hours,
             Card::Rain => Page::Rain,
-            Card::Days => Page::Tomorrow,
+            Card::Days => Page::Days,
         }
     }
 }
@@ -449,7 +450,7 @@ mod tests {
         let mut ui = Ui::default();
         assert!(ui.press(UP, &ALL) && ui.card == Card::Rain);
         assert!(ui.press(DOWN, &ALL) && ui.press(DOWN, &ALL) && ui.press(DOWN, &ALL) && ui.card == Card::Days);
-        assert!(ui.press(ACCEPT, &ALL) && ui.page == Page::Tomorrow);
+        assert!(ui.press(ACCEPT, &ALL) && ui.page == Page::Days);
         ui.most = 200.0;
         assert!(ui.press(DOWN, &ALL) && ui.press(DOWN, &ALL) && ui.scroll == 200.0);
         assert!(ui.press(BACK, &ALL) && (ui.page, ui.card) == (Page::Now, Card::Days));

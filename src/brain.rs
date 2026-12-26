@@ -2458,6 +2458,11 @@ impl Engine {
         self.drafts += (last(self) != before) as u32;
     }
 
+    /// The in-game minute up to which the plan is sure: a midnight.
+    pub fn sure_to(&self) -> Option<i64> {
+        self.sure_min.map(|min| (self.hours.game_min(min) + DAY / 2).div_euclid(DAY) * DAY)
+    }
+
     /// A new day of the game's: the plan is sure for one day more, the one that begins at `start`. With the
     /// odds of [`REDRAWN`] the draft first changes, from the start of one of its days (of `day` weather
     /// minutes) on. The weather that goes on over that midnight stays, and so does the spell. What comes

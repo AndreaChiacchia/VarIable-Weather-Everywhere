@@ -6,6 +6,7 @@
 
 mod alerts;
 mod bar;
+mod days;
 mod moments;
 mod settings;
 mod sky;
@@ -196,7 +197,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         (Some(r), Page::Now) => first_page(r),
         (Some(r), Page::Rain) => rain_page(r),
         (Some(r), Page::Hours) => hours_page(r),
-        (Some(r), Page::Tomorrow) => tomorrow_page(r),
+        (Some(r), Page::Days) => days::days_page(r),
         (Some(r), Page::Temperature) => temperature::temperature_page(r),
         (Some(r), Page::Sky) => sky::sky_page(r),
         (Some(r), Page::Moments) => moments::moments_page(r),
@@ -209,7 +210,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
     ui.scroll = if first { layout.scroll_to(ui.card) } else { layout.scroll_from(ui.scroll) };
 
     let now = match (report, ui.page) {
-        (Some(r), Page::Tomorrow) => (r.at(r.tomorrow() + AFTERNOON), false),
+        (Some(r), Page::Days) => (r.at(r.tomorrow() + days::AFTERNOON), false),
         (Some(r), _) => (r.sky.as_ref(), r.night(r.now)),
         (None, _) => (None, false),
     };
@@ -448,9 +449,6 @@ impl Bars<'_> {
 
 // --- Pages ----------------------------------------------------------------------------------------
 
-/// The afternoon that stands for tomorrow, in minutes of the day.
-const AFTERNOON: i64 = 14 * 60;
-
 fn first_page(r: &Report) -> Layout<'_> {
     let (l, place) = (r.language, r.place.as_deref());
     let mut page = Layout::new(place.map(|_| Sign::Pin), place.unwrap_or(l.app()));
@@ -505,21 +503,7 @@ fn first_page(r: &Report) -> Layout<'_> {
             c.text(l.say("This weather stays", "Il tempo non cambia"), 256.0, y + TITLE, ROW, 25.0, Weight::Medium, Align::Middle);
         }
     });
-    let tall = TITLE + 58.0 * 2.0;
-    page.add(16.0, tall, Some(Card::Days), move |c, y| {
-        panel(c, y, tall, Some((l.say("2 Day Forecast", "Previsioni a 2 giorni"), HEAD)));
-        let then = r.tomorrow() + AFTERNOON;
-        let days = [(l.say("Today", "Oggi"), r.sky.as_ref(), r.now), (l.say("Tomorrow", "Domani"), r.at(then), then)];
-        for (i, (name, sky, min)) in days.into_iter().enumerate() {
-            let y = y + TITLE + 58.0 * i as f32;
-            if i > 0 {
-                line_over(c, y);
-            }
-            row(c, y, 58.0, name, sky.map(|s| s.icon(r.night(min))), |c, right| {
-                c.text(&degrees(sky, min), right, y, 58.0, 26.0, Weight::Bold, Align::Right);
-            });
-        }
-    });
+    page.add(16.0, days::card_height(r), Some(Card::Days), |c, y| days::card(c, y, r));
     with_wind(page, r)
 }
 
@@ -705,35 +689,6 @@ fn no_forecast(page: &mut Layout, l: Language) {
     });
 }
 
-fn tomorrow_page(r: &Report) -> Layout<'_> {
-    let l = r.language;
-    let mut page = Layout::new(Some(Sign::Calendar), l.say("Tomorrow", "Domani"));
-    let day = r.tomorrow();
-    let (words, line) = r.tomorrow_words();
-    let hero = Hero { label: l.say("Afternoon", "Pomeriggio"), sky: r.at(day + AFTERNOON), at: day + AFTERNOON, night: false, words: vec![words], line };
-    page.add(0.0, 294.0, None, move |c, y| hero.paint(c, y, 294.0));
-    page.add(28.0, TIMES, None, move |c, y| {
-        let names = [("Night", "Notte", 3), ("Morning", "Mattina", 9), ("Midday", "Mezzodì", 13), ("Evening", "Sera", 19)];
-        let parts = names.map(|(english, italian, hour)| {
-            let min = day + hour * 60;
-            (Time { text: l.say(english, italian).into(), half: None }, min, r.at(min))
-        });
-        times(c, y, r, &parts);
-    });
-    // From when people get up; the weather then may have come before.
-    let up = day + 6 * 60;
-    let spans = r.until(day + DAY).filter(|(_, to, ..)| *to > up);
-    let list: Vec<(i64, &Sky)> = spans.map(|(from, .., sky)| (from.max(up), sky)).collect();
-    if !list.is_empty() {
-        let tall = TITLE + ROW * list.len() as f32;
-        page.add(14.0, tall, None, move |c, y| {
-            panel(c, y, tall, Some((l.say("Through the day", "Durante il giorno"), HEAD)));
-            coming(c, y + TITLE, r, &list);
-        });
-    }
-    page
-}
-
 /// Before the mod's weather runs, or where it can't.
 fn no_weather<'a>() -> Layout<'a> {
     let l = Language::kept();
@@ -748,15 +703,16 @@ fn no_weather<'a>() -> Layout<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::report::tests::{NOW, stormy, with};
-    use super::super::report::{HOURS, Whose};
+    use super::super::outlook::Chances;
+    use super::super::report::tests::{NOW, stormy, with, with_days};
+    use super::super::report::{DAYS, Whose};
     use super::*;
 
     const PAGES: [Page; 11] = [
         Page::Now,
         Page::Rain,
         Page::Hours,
-        Page::Tomorrow,
+        Page::Days,
         Page::Temperature,
         Page::Sky,
         Page::Moments,
@@ -817,6 +773,18 @@ mod tests {
                 assert!(picture.bytes().as_chunks::<4>().0.iter().all(|p| p[3] == 255), "{k:?} {page:?}");
             }
         }
+        // The days that may change, of each weather, with all chances and before those are known.
+        for (i, k) in Kind::ALL.into_iter().enumerate() {
+            let chance = i as f32 / 23.0;
+            let mut report = with_days(&[(0, k)], Chances { rain: chance, storm: chance, hurricane: chance / 9.0, same: chance });
+            report.language = [Language::English, Language::Italian][i % 2];
+            assert_eq!(report.later.len(), 3);
+            report.later[2].chances = None;
+            (report.later[1].heat, report.clock24) = (None, i % 3 == 0);
+            let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) });
+            assert_eq!(ui.scroll, ui.most);
+            shown(&report, at(Page::Now, Card::Days));
+        }
         // Without anything known.
         let report = Report { place: None, sky: None, spans: Vec::new(), wind: None, ..stormy() };
         for page in PAGES {
@@ -835,6 +803,21 @@ mod tests {
             assert!(c.fitting(text, room, size, w).is_some(), "{text} in {room}");
         };
         for l in [Language::English, Language::Italian] {
+            // A day that may change, beside how sure it is, and its chances; a day's row on the first page.
+            use super::super::report::Sort;
+            for k in Kind::ALL {
+                let wide = c.font.width(l.say("Uncertain", "Probabile"), 19.0, Weight::Bold) + 22.0;
+                fits(l.mostly(Sort::of(k)), 334.0 - wide - 10.0, 23.0, Weight::Medium);
+            }
+            for (storm, hurricane) in [(0.0, 0.0), (0.99, 0.0), (0.99, 0.99)] {
+                fits(&l.chances(&Chances { rain: 0.99, storm, hurricane, same: 1.0 })[1], 334.0, 22.0, Weight::Bold);
+            }
+            for day in 0..7 {
+                let wide = c.font.width(&capital(l.weekday(day)), 26.0, Weight::Medium) + c.font.width(">95%", 22.0, Weight::Bold);
+                assert!(LEFT + 20.0 + wide + 12.0 < RIGHT - 142.0, "{}", l.weekday(day));
+                // In the heading, beside the mark.
+                assert!(c.font.width(&capital(l.weekday(day)), 27.0, Weight::Bold) / 2.0 + 120.0 < WIDE / 2.0);
+            }
             for (clock24, half) in [(true, 0.0), (false, 26.0)] {
                 // The rows of the coming weathers, and those of the page of hours.
                 let (row, hour) = (222.0 - half, 200.0 - half);
@@ -870,7 +853,7 @@ mod tests {
     #[test]
     fn a_long_plan_and_a_long_place_fit() {
         // A new weather each quarter of an hour.
-        let list: Vec<(i64, Kind)> = (0..(HOURS * 4.0) as i64).map(|i| (i * 15, Kind::ALL[i as usize % Kind::ALL.len()])).collect();
+        let list: Vec<(i64, Kind)> = (0..(DAYS - 2) * 96).map(|i| (i * 15, Kind::ALL[i as usize % Kind::ALL.len()])).collect();
         let report = Report { place: Some("A County With Quite A Long Name Of Its Own".into()), ..with(&list) };
         assert_eq!(report.now, NOW);
         for page in PAGES {
