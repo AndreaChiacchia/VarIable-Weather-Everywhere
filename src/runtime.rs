@@ -233,6 +233,12 @@ impl There {
         let general = |k: &Kind| !self.seasonal_only.contains(k);
         There { kinds: self.kinds.iter().copied().filter(general).collect(), ..There::default() }
     }
+
+    /// Each of them in every version, the general ones first.
+    fn all(&self) -> Vec<Weather> {
+        let general = self.kinds.iter().filter(|k| !self.seasonal_only.contains(k));
+        general.map(|&k| k.into()).chain(self.seasonal.iter().copied()).collect()
+    }
 }
 
 /// The plan at some time, with the weather clock and its hours then.
@@ -591,7 +597,7 @@ impl Runtime {
         let (tuning, there) = (self.tuning(), self.there.that_come(cfg.seasonal));
         let Some(engine) = &mut self.weather else { return };
         engine.available = there.kinds;
-        engine.retune(tuning, there.seasonal, there.seasonal_only, self.clock.min());
+        engine.retune(tuning, there.seasonal, there.seasonal_only);
         self.last_plan = None;
     }
 
@@ -710,6 +716,7 @@ impl Runtime {
         if available.iter().filter(|k| !k.is_fair()).count() >= 3 {
             let mut engine = brain::Engine::new(self.tuning(), self.seed, available);
             (engine.seasonal, engine.seasonal_only, engine.hours) = (seasonal, seasonal_only, self.hours);
+            engine.in_game = self.there.all();
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
                 let (planned, changed) = (saved.planned.len(), saved.settings != engine.settings());
@@ -732,11 +739,11 @@ impl Runtime {
                             (false, false) => "",
                             (false, true) => ". The settings have changed (or the mod has): that counts for the weathers planned after them",
                             (true, true) if kept >= sure => ", those that are sure. The settings have changed (or the mod has): the draft of the days after them is drawn anew",
-                            (true, _) => ". The next one can't come any more (turned off?), and new ones follow",
+                            (true, _) => ". This game doesn't have the next one, and new ones follow",
                         }
                     );
                 } else {
-                    log!("the saved weather is over or can't come any more (turned off?): a new spell starts");
+                    log!("the saved weather is over, or this game doesn't have it: a new spell starts");
                 }
             }
             // Coming in: the weather is there at once (a new spell starts partway through).

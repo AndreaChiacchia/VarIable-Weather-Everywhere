@@ -178,7 +178,7 @@ mod linux {
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 58] = [
+        let pages: [(&str, Option<&Report>, Ui); 59] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -228,6 +228,7 @@ mod linux {
             ("moments-night", Some(&half), at(Page::Moments, Card::Rain)),
             ("moments-none", Some(&mission), at(Page::Moments, Card::Rain)),
             ("settings", Some(&storm), at(Page::Settings, Card::Rain)),
+            ("settings-ask", Some(&storm), Ui { row: 2, asks: true, ..at(Page::Settings, Card::Rain) }),
             ("settings-new", Some(&sunny), Ui { row: 2, redrawn: true, ..at(Page::Settings, Card::Rain) }),
             ("settings-weather", Some(&storm), Ui { row: 5, ..at(Page::WeatherSettings, Card::Rain) }),
             ("settings-weather-end", Some(&sunny), Ui { row: 9, ..at(Page::WeatherSettings, Card::Rain) }),

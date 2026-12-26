@@ -85,14 +85,12 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   before (a save from then, a mission tried again), the plan is the one from then. Only a jump on by over two
   days, or back by over three hours to a time it hasn't been at since the game was started, leaves out the
   dates: then the weathers planned come at their times of day from there on.
-* **The plan outlasts updates and new settings.** What is sure stays, and they count for the days after it: the
-  draft is drawn anew with them. Only what
-  you turn off is gone at once: hurricanes, sunny breaks, a share of 0 or long spells. The plan stays up
-  to the first weather that can't come any more, and is new from there on (if that is the weather there
-  is now, a new spell starts). Without `seasonal` the planned weathers come in their general version, and
-  without `mixes` unmixed. A planned fade that the `fades` setting has no more gets another length. With
-  `force`, or with `enabled = 0`, the plan waits. To have it all drawn anew, choose New forecast in the
-  [settings of Weather+](#settings-on-the-phone), or delete `VarIableWeather.state` while the game is closed.
+* **The plan outlasts updates and new settings.** What is sure stays as it was told, with its mixes, its versions
+  and its fades, and so does the weather there is now. New settings count for the days after it: the draft is
+  drawn anew with them. That goes for what you turn off as well: a hurricane that is told for tomorrow
+  still comes. With `force`, or with `enabled = 0`, the plan waits. To have it all drawn anew at once, choose
+  New forecast in the [settings of Weather+](#settings-on-the-phone), or delete `VarIableWeather.state` while the
+  game is closed.
 * **The weather carries on.** Loading a save, a mission setting the time, or restarting the game
   doesn't start it over: it picks up where it was. When you load in, the weather is there straight
   away. The very first time, it starts partway through a spell, so you may load straight into a storm.
@@ -176,9 +174,10 @@ it, and Accept goes to its next value, or turns it on and off.
 | Weather | The time in sunny spells and in sun and clouds, sunny breaks, long spells, hurricanes, how often the weather changes, mixes, how fast it changes, the versions of all seasons, and whether it moves on while you sleep |
 | Alerts | All of them on or off, how they look, a switch for each kind, and from how many degrees on heat is told |
 
-* **They count at once**, without a restart. For the weather that means the days that may still change: today and
-  the next two days stay as they are told, but for what you turn off. **New forecast** on the first page of the
-  settings draws all of it anew after the weather now, so that new settings show there too.
+* **They count without a restart.** For the weather that means the days that may still change: today and
+  the next two days stay as they are told, also what you turn off. **New forecast** on the first page of the
+  settings draws all of it anew after the weather now, so that new settings show there too. It asks for a second
+  press first, because the old forecast is gone then.
 * **They are kept** in your own `VarIableWeather.ini`: the mod changes the value in its line, and leaves your
   notes, your other settings and their order as they are. A setting that an older file doesn't have is added
   with its note. If the file can't be written, the page says so, and what you changed lasts until you close

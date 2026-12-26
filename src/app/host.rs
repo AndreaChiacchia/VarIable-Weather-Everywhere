@@ -353,6 +353,12 @@ fn grant(now: u64) {
     if let Some(watch) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         watch.alerts.set(cfg.alerts);
         watch.notices.look(cfg.alerts.cards);
+        if redraw {
+            // (Those on the page are of weather that doesn't come any more.)
+            watch.alerts.forget();
+            watch.past = Past::default();
+            mark(false);
+        }
     }
     APP.granted(save(&cfg));
 }

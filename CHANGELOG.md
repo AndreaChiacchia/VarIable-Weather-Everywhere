@@ -21,8 +21,8 @@
   days ahead over and over (#22).
 - The weather is planned further ahead: today and the next two in-game days for sure (it was about a day), and three
   more as a draft, some of which may change at midnight. How often each weather and each spell comes stays the same.
-  New settings now show after the days that are sure, or at once with "New forecast". The plan of an older version is
-  taken over as it is (#22).
+  New settings now show after the days that are sure, also what they turn off (it was gone at once), or right away
+  with "New forecast". The plan of an older version is taken over as it is (#22).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather

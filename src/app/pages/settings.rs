@@ -164,14 +164,17 @@ pub(super) fn settings_page(r: &Report, ui: Ui) -> Layout<'_> {
             c.line(&[(x - 8.0, y - 10.0), (x + 2.0, y), (x - 8.0, y + 10.0)], glass(0.7), 3.0);
         });
     }
-    let lines: &[&str] = match (ui.redrawn, l) {
-        (true, Language::English) => &["Done. You find it in the first tab."],
-        (true, Language::Italian) => &["Fatto. La trovi nella prima scheda."],
-        (false, Language::English) => &["Draws the coming weather anew,", "with your settings."],
-        (false, Language::Italian) => &["Rifà tutto il tempo in arrivo,", "con le tue impostazioni."],
+    let title = if ui.asks { l.say("New forecast?", "Nuova previsione?") } else { l.say("New forecast", "Nuova previsione") };
+    let lines: &[&str] = match (ui.asks, ui.redrawn, l) {
+        (true, _, Language::English) => &["Press again: all of it changes,", "today and the sure days too."],
+        (true, _, Language::Italian) => &["Premi ancora: cambia tutta,", "anche oggi e i giorni sicuri."],
+        (_, true, Language::English) => &["Done. You find it in the first tab."],
+        (_, true, Language::Italian) => &["Fatto. La trovi nella prima scheda."],
+        (_, false, Language::English) => &["Draws the coming weather anew,", "with your settings."],
+        (_, false, Language::Italian) => &["Rifà tutto il tempo in arrivo,", "con le tue impostazioni."],
     };
     let tall = TALL + 26.0;
-    page.add(16.0, tall, None, move |c, y| card(c, y, tall, Sign::Calendar, l.say("New forecast", "Nuova previsione"), lines));
+    page.add(16.0, tall, None, move |c, y| card(c, y, tall, Sign::Calendar, title, lines));
     page.add(20.0, 3.0 * 29.0, None, move |c, y| {
         let words = l.say(
             "Today and the next two days keep their forecast. The days after, or a new forecast, go by your settings.",
@@ -356,7 +359,8 @@ mod tests {
             }
         }
         let hub = Ui { page: Page::Settings, row: 2, ..Ui::default() };
-        assert_ne!(shown(&r, hub).0, shown(&r, Ui { redrawn: true, ..hub }).0);
+        let (asks, done) = (Ui { asks: true, ..hub }, Ui { redrawn: true, ..hub });
+        assert!(shown(&r, hub).0 != shown(&r, asks).0 && shown(&r, asks).0 != shown(&r, done).0 && shown(&r, hub).0 != shown(&r, done).0);
         assert_eq!(shown(&r, hub).1.most, 0.0);
     }
 }

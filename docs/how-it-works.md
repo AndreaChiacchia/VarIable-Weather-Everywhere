@@ -246,8 +246,8 @@ drive.
 
 **The settings** that the app changes are in `src/settings.rs`: their keys, the values to choose from, and the
 writing. Changes count 0.4 seconds after the last press, or when the app closes, on a tick: the engine goes on
-with them as after a restart (what is sure stays, but for what is turned off), and the alerts look at the new
-switches. Then the file is read again and written with only those values replaced, through a second file that
+with them as after a restart (all that is sure stays, and the draft goes), and the alerts look at the new
+switches. After a new forecast they also forget what they have told, as that weather doesn't come any more. Then the file is read again and written with only those values replaced, through a second file that
 takes its place, so there is never half of one. The log has a line for each change.
 
 The pages are drawn on a thread of the mod's own, only when something on them changes, which takes about

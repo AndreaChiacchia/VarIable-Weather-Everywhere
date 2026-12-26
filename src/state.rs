@@ -356,6 +356,7 @@ next = long_rainy 1606 6555 Drizzle 2277 126309
         let tuning = Tuning::new(Variance::Low, false, 40, (600, 3_000), false).with_sun(10, SunnyBreaks::Few);
         let mut e = Engine::new(tuning.with_long(LongSpells::Rare).with_fades(Fades::Varied).with_mixes(20), 1, Kind::ALL.to_vec());
         e.seasonal = Weather::seasonal().collect();
+        e.in_game.extend(&e.seasonal);
         assert!(e.restore(s.saved.clone(), clock_min));
         assert_ne!(e.settings(), s.saved.settings);
         let words = |w: Weather, end_min, p: Option<Partner>| (w.name(), end_min, p.map(|p| p.weather.name()));

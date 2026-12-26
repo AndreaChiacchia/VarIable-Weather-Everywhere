@@ -160,7 +160,8 @@ pub struct Ui {
     pub most: f32,
     /// The settings as the player has them now.
     pub settings: Config,
-    /// The settings' page says that there is a new forecast.
+    /// The settings' page asks for a second press before it draws a new forecast, or says that there is one.
+    pub asks: bool,
     pub redrawn: bool,
     /// The settings file couldn't be written.
     pub unsaved: bool,
@@ -209,6 +210,8 @@ impl Ui {
 
     /// One press. Whether the app used it: a Back it didn't use closes the app.
     fn press(&mut self, press: u32, cards: &[Card]) -> bool {
+        // (Any other press is a no.)
+        let asked = std::mem::take(&mut self.asks);
         match press {
             press::UP => self.go(-1, cards),
             press::DOWN => self.go(1, cards),
@@ -223,7 +226,8 @@ impl Ui {
             press::ACCEPT if self.page == Page::Settings => match self.row {
                 0 => self.open(Page::WeatherSettings),
                 1 => self.open(Page::AlertSettings),
-                _ => self.redrawn = true,
+                _ if self.redrawn => {}
+                _ => (self.asks, self.redrawn) = (!asked, asked),
             },
             press::BACK => match self.page {
                 Page::Now => return false,
@@ -241,7 +245,7 @@ impl Ui {
 
     /// What the player should hear of a press that brought them here from `was`.
     fn sound(&self, was: &Ui, press: u32) -> Option<Sound> {
-        if self.page != was.page || self.settings != was.settings || self.redrawn && !was.redrawn {
+        if self.page != was.page || self.settings != was.settings || self.asks && !was.asks || self.redrawn && !was.redrawn {
             return Some(match press {
                 press::LEFT => Sound::Previous,
                 press::RIGHT => Sound::Next,
@@ -535,9 +539,17 @@ mod tests {
         assert_eq!([UP, ACCEPT, RIGHT].map(|p| heard(&mut ui, p)), [Some(Sound::Previous), Some(Sound::Open), Some(Sound::Next)]);
         assert_eq!((ui.page, ui.settings.fair_share), (Page::WeatherSettings, 30));
         heard(&mut ui, BACK);
-        // A new forecast is asked for once.
-        assert_eq!([DOWN, DOWN, ACCEPT, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Next), Some(Sound::Next), Some(Sound::Open), None]);
-        assert!(ui.redrawn && heard(&mut ui, RIGHT).is_some() && ui.page == Page::Now && !ui.redrawn);
+        // A new forecast takes a second press, and any other one is a no.
+        assert_eq!([DOWN, DOWN, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Next), Some(Sound::Next), Some(Sound::Open)]);
+        assert!(ui.asks && !ui.redrawn);
+        for (no, back) in [(UP, DOWN), (LEFT, RIGHT), (BACK, LEFT)] {
+            assert!(heard(&mut ui, no).is_some() && !ui.asks && !ui.redrawn);
+            heard(&mut ui, back);
+            ui.row = 2;
+            assert!(ui.page == Page::Settings && heard(&mut ui, ACCEPT).is_some() && ui.asks);
+        }
+        assert_eq!([ACCEPT, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Open), None]);
+        assert!(!ui.asks && ui.redrawn && heard(&mut ui, RIGHT).is_some() && ui.page == Page::Now && !ui.redrawn);
         assert_eq!((heard(&mut ui, LEFT), heard(&mut ui, BACK), ui.page), (Some(Sound::Previous), Some(Sound::Back), Page::Now));
     }
 
@@ -574,6 +586,8 @@ mod tests {
         for press in [LEFT, DOWN, DOWN, ACCEPT] {
             app.press(press);
         }
+        assert_eq!(app.wishes(3_990), None);
+        app.press(ACCEPT);
         assert_eq!(app.wishes(4_000), Some((new, true)));
         app.granted(true);
         assert!(app.wishes(9_000).is_none() && ui().redrawn && !ui().unsaved);

@@ -75,16 +75,15 @@ for it is still here, but this version hasn't been built or tried there:
 
 ## Settings
 
-The last tab of Weather+ has those that change how it plays, and they count at once
+The last tab of Weather+ has those that change how it plays, and they count without a restart
 ([more](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#settings-on-the-phone)).
 All of them are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value there, save,
 and restart the game.
 
 Today and the next two in-game days are planned for sure, and that plan stays when you change the settings or
-update the mod: new spell, weather and mix settings count for the days after it. What you
-turn off (hurricanes, sunny breaks, a kind of spell) doesn't come any more: the plan is drawn anew from
-the first such weather on. To have all of it drawn anew, choose New forecast in the settings of Weather+, or
-delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.
+update the mod. New spell, weather and mix settings count for the days after it, also those that turn something
+off (hurricanes, sunny breaks, a kind of spell, mixes). To have all of it drawn anew at once, choose New forecast
+in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.
 
 | Setting | Default | |
 |---|---|---|
