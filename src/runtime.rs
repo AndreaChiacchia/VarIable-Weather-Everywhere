@@ -1153,6 +1153,7 @@ impl Runtime {
                 from: self.hours.game_min(c.from_min).max(game_min),
                 play: (self.hours.play_min(look.clock_min, c.from_min) / self.speed()) as i64,
                 sky: c.weather.and_then(|w| self.app_sky(w, c.mix)),
+                spell: c.spell,
             });
         }
         // The mod's weather as it is planned, else the one the game shows; as warm as the game has it now.

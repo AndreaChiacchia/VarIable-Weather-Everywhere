@@ -2,6 +2,50 @@
 
 use crate::brain::{Fades, Kind, LongSpells, MOST_SPELL_MINUTES, Partner, SunnyBreaks, Variance, Weather};
 
+/// Which alerts the phone shows of the weather to come (PengVIn), and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Alerts {
+    /// Any at all.
+    pub on: bool,
+    pub hurricanes: bool,
+    pub storms: bool,
+    pub heavy_rain: bool,
+    pub rain: bool,
+    pub light_rain: bool,
+    pub heat: bool,
+    /// The heat that is told of, in degrees Celsius.
+    pub heat_from: i32,
+    pub fog: bool,
+    /// The day in a line.
+    pub morning: bool,
+    pub rain_ending: bool,
+    pub clearing: bool,
+    pub long_spells: bool,
+    /// The game's card instead of its phone's notification.
+    pub cards: bool,
+}
+
+impl Default for Alerts {
+    fn default() -> Self {
+        Alerts {
+            on: true,
+            hurricanes: true,
+            storms: true,
+            heavy_rain: true,
+            rain: true,
+            light_rain: true,
+            heat: true,
+            heat_from: 32,
+            fog: true,
+            morning: true,
+            rain_ending: false,
+            clearing: false,
+            long_spells: false,
+            cards: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// The whole mod.
@@ -31,6 +75,7 @@ pub struct Config {
     pub phone_forecast: bool,
     /// The mod's own weather app on the phone (PengVIn).
     pub phone_app: bool,
+    pub alerts: Alerts,
     /// Time skipped by sleeping goes by for the mod's weather too (PengVIn).
     pub sleep: bool,
     /// A file with the weather to come and what the phone was told, for people to read.
@@ -49,6 +94,7 @@ pub struct Config {
     pub key_spell: u32,
     pub key_toggle: u32,
     pub key_status: u32,
+    pub key_alert: u32,
     /// What `key_storm` starts with.
     pub storm_kind: Kind,
 }
@@ -71,6 +117,7 @@ impl Default for Config {
             rain_fix: false,
             phone_forecast: true,
             phone_app: true,
+            alerts: Alerts::default(),
             sleep: true,
             schedule: true,
             force: None,
@@ -82,6 +129,7 @@ impl Default for Config {
             key_spell: 0x24,  // Home
             key_toggle: 0x23, // End
             key_status: 0x2E, // Delete
+            key_alert: 0x2D,  // Insert
             storm_kind: Kind::TropicalStorm,
         }
     }
@@ -206,6 +254,38 @@ schedule = 1
 ; Story missions still get their own weather. none = the spells as usual, from where they were.
 force = none
 
+[alerts]
+; Alerts of the weather to come, on the phone: a small notification at the bottom right, in the game's
+; language, and a red dot on Weather+ until you open it. They need phone_app = 1. Missions have none.
+; 1 = on, 0 = none at all.
+alerts = 1
+
+; Which ones there are. 1 = on, 0 = off.
+; Hurricanes and tropical storms, hours before and again just before:
+alert_hurricanes = 1
+; Thunderstorms, heavy rain, rain and showers, and light rain, about an hour of the game's before:
+alert_storms = 1
+alert_heavy_rain = 1
+alert_rain = 1
+alert_light_rain = 1
+; Heat, on days that get as hot as alert_heat_from, in degrees Celsius (32 is 90 Fahrenheit):
+alert_heat = 1
+alert_heat_from = 32
+; Fog:
+alert_fog = 1
+; The day's weather in a line, when you wake up or in the morning:
+alert_morning = 1
+; Rain that stops, the sun after half a day without, and long spells:
+alert_rain_ending = 0
+alert_clearing = 0
+alert_long_spells = 0
+
+; How they look:
+;   phone = as the game's phone shows a message. Needs PengVIn-fixes 0.3.3-f2 or newer; with any other
+;           PengVIn they are cards.
+;   card  = a card on the right, as the game has them for its tips
+alert_look = phone
+
 [dev]
 ; 1 = development mode: the keys below work, VarIableWeather.log says everything the mod sees
 ; and does, and (with fast = 1) the mod's timing runs on a fast clock. Turn it off for normal play.
@@ -225,11 +305,13 @@ tour = 0
 ; new spell:    end the spell now (fair or light <-> changeable or a storm system)
 ; toggle:       the mod off / on
 ; status:       a status line in the log
+; alert:        each kind of alert in turn
 key_next_weather = PageUp
 key_storm = PageDown
 key_new_spell = Home
 key_toggle = End
 key_status = Delete
+key_alert = Insert
 
 ; What the storm key starts with: Scattered clouds, Clouds, Mixed sky, Light overcast, Overcast,
 ; Heavy mixed sky, Dark overcast, Drizzle, Clear-sky shower, Mixed-sky shower, Shower, Rain,
@@ -338,6 +420,26 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
             "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
             "phone_app" => flag(v).map(|b| c.phone_app = b).is_some(),
+            "alerts" => flag(v).map(|b| c.alerts.on = b).is_some(),
+            "alert_hurricanes" => flag(v).map(|b| c.alerts.hurricanes = b).is_some(),
+            "alert_storms" => flag(v).map(|b| c.alerts.storms = b).is_some(),
+            "alert_heavy_rain" => flag(v).map(|b| c.alerts.heavy_rain = b).is_some(),
+            "alert_rain" => flag(v).map(|b| c.alerts.rain = b).is_some(),
+            "alert_light_rain" => flag(v).map(|b| c.alerts.light_rain = b).is_some(),
+            "alert_heat" => flag(v).map(|b| c.alerts.heat = b).is_some(),
+            "alert_heat_from" => v.parse::<i32>().ok().filter(|t| (15..=50).contains(t)).map(|t| c.alerts.heat_from = t).is_some(),
+            "alert_fog" => flag(v).map(|b| c.alerts.fog = b).is_some(),
+            "alert_morning" => flag(v).map(|b| c.alerts.morning = b).is_some(),
+            "alert_rain_ending" => flag(v).map(|b| c.alerts.rain_ending = b).is_some(),
+            "alert_clearing" => flag(v).map(|b| c.alerts.clearing = b).is_some(),
+            "alert_long_spells" => flag(v).map(|b| c.alerts.long_spells = b).is_some(),
+            "alert_look" => match v.to_ascii_lowercase().as_str() {
+                "phone" => Some(false),
+                "card" => Some(true),
+                _ => None,
+            }
+            .map(|b| c.alerts.cards = b)
+            .is_some(),
             "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
             "schedule" => flag(v).map(|b| c.schedule = b).is_some(),
             "force" => {
@@ -356,6 +458,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "key_new_spell" => key_code(v).map(|x| c.key_spell = x).is_some(),
             "key_toggle" => key_code(v).map(|x| c.key_toggle = x).is_some(),
             "key_status" => key_code(v).map(|x| c.key_status = x).is_some(),
+            "key_alert" => key_code(v).map(|x| c.key_alert = x).is_some(),
             "storm" => Kind::parse(v).filter(|k| !k.is_fair()).map(|x| c.storm_kind = x).is_some(),
             _ => {
                 problems.push(format!("line {}: unknown setting \"{k}\"", n + 1));
@@ -463,6 +566,33 @@ mod tests {
         assert_eq!(c.key_storm, 0x76);
         assert_eq!(c.storm_kind, Kind::Rain);
         assert_eq!(c.key_next, 0x6B);
+    }
+
+    #[test]
+    fn each_alert_has_its_switch() {
+        let off = "alert_hurricanes = 0\nalert_storms = 0\nalert_heavy_rain = 0\nalert_rain = 0\nalert_light_rain = 0\nalert_heat = 0\nalert_fog = 0\nalert_morning = 0\n";
+        let on = "alert_rain_ending = 1\nalert_clearing = 1\nalert_long_spells = 1\nalert_look = Card\nalert_heat_from = 29\n";
+        let mut p = Vec::new();
+        let c = parse(&format!("[alerts]\nalerts = 0\n{off}{on}"), &mut p).alerts;
+        let want = Alerts {
+            on: false,
+            hurricanes: false,
+            storms: false,
+            heavy_rain: false,
+            rain: false,
+            light_rain: false,
+            heat: false,
+            heat_from: 29,
+            fog: false,
+            morning: false,
+            rain_ending: true,
+            clearing: true,
+            long_spells: true,
+            cards: true,
+        };
+        assert_eq!((c, p.len()), (want, 0), "{p:?}");
+        assert_eq!(parse("alert_heat_from = 88\nalert_look = big\n", &mut p).alerts, Alerts::default());
+        assert_eq!(p.len(), 2, "{p:?}");
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! some milliseconds, so it is done on a thread of the app's own ([`App::paint_until_ended`]). What
 //! touches PengVIn is in [`host`].
 
+pub mod alerts;
 pub mod draw;
 pub mod host;
 pub mod pages;

@@ -3,7 +3,7 @@
 
 use super::draw::Icon;
 use super::words::{Day, Language, capital};
-use crate::brain::Kind;
+use crate::brain::{Kind, SpellKind};
 use crate::heat::Heat;
 
 /// How far ahead the app looks, in in-game hours: to the end of tomorrow, whatever the hour is.
@@ -33,6 +33,8 @@ pub struct Span {
     pub play: i64,
     /// `None` where it isn't known.
     pub sky: Option<Sky>,
+    /// The spell it is part of.
+    pub spell: Option<SpellKind>,
 }
 
 /// Whose weather there is now.
@@ -115,7 +117,7 @@ impl Sky {
         }
     }
 
-    fn rains(&self) -> bool {
+    pub fn rains(&self) -> bool {
         matches!(self.wet(), Wet::Rain(_))
     }
 
@@ -268,6 +270,15 @@ impl Sort {
         }
     }
 
+    /// The same in fewer letters, for an alert.
+    const fn short_words(self, l: Language) -> &'static str {
+        match self {
+            Sort::Sun => l.say("sunny", "sole"),
+            Sort::Hurricane => l.say("hurricane", "uragano"),
+            _ => self.words(l),
+        }
+    }
+
     /// Rough weather says more about a day than its length.
     const fn counts(self) -> i64 {
         match self {
@@ -397,33 +408,45 @@ impl Report {
         Some(Warning { from: within[first].0, to: within[last].1, storms: before.map(|(from, ..)| *from) })
     }
 
-    /// Tomorrow in a few words, and when it rains then.
-    pub fn tomorrow_words(&self) -> (String, String) {
-        let day = self.tomorrow();
-        let within = |from: i64, to: i64| {
-            let all = self.until(to).map(move |(a, b, _, sky)| (a.max(from), b.min(to), sky));
-            all.filter(|(a, b, _)| b > a)
-        };
-        // The day as most people are up for it: how long there is each sort, and where in the day the
-        // middle of it is (as a sum, to be divided by how long).
+    /// The weathers from one minute to another: from when, to when, and what.
+    fn within(&self, from: i64, to: i64) -> impl Iterator<Item = (i64, i64, &Sky)> {
+        self.until(to).map(move |(a, b, _, sky)| (a.max(from), b.min(to), sky)).filter(|(a, b, _)| b > a)
+    }
+
+    /// The two sorts of weather there is most of between these minutes, in the order they come.
+    fn sorts(&self, from: i64, to: i64) -> Vec<Sort> {
+        // How long there is each sort, and how far on the middle of it is (as a sum, to be divided by how
+        // long).
         let mut sorts: Vec<(Sort, i64, i64)> = Vec::new();
-        for (a, b, sky) in within(day + 6 * HOUR, day + 22 * HOUR) {
+        for (a, b, sky) in self.within(from, to) {
             let sort = Sort::of(sky.kind);
-            let (long, middle) = (b - a, (b - a) * ((a + b) / 2 - day));
+            let (long, middle) = (b - a, (b - a) * ((a + b) / 2 - from));
             match sorts.iter_mut().find(|(s, ..)| *s == sort) {
                 Some(s) => (s.1, s.2) = (s.1 + long, s.2 + middle),
                 None => sorts.push((sort, long, middle)),
             }
         }
-        // The two there is most of, in the order they come.
         sorts.sort_by_key(|(sort, long, _)| -long * sort.counts());
         sorts.truncate(2);
         sorts.sort_by_key(|(_, long, middle)| middle / long);
+        sorts.into_iter().map(|(sort, ..)| sort).collect()
+    }
+
+    /// The weather between these minutes in a few words: "Drizzle, then sunny". Empty where none is known.
+    pub fn short_words(&self, from: i64, to: i64) -> String {
         let l = self.language;
-        let words = sorts.iter().map(|(s, ..)| s.words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi "));
+        capital(&self.sorts(from, to).iter().map(|s| s.short_words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi ")))
+    }
+
+    /// Tomorrow in a few words, and when it rains then.
+    pub fn tomorrow_words(&self) -> (String, String) {
+        let (day, l) = (self.tomorrow(), self.language);
+        // The day as most people are up for it.
+        let sorts = self.sorts(day + 6 * HOUR, day + 22 * HOUR);
+        let words = sorts.iter().map(|s| s.words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi "));
 
         let mut rain: Vec<(i64, i64)> = Vec::new();
-        for (a, b, _) in within(day, day + DAY).filter(|(.., sky)| sky.rains()) {
+        for (a, b, _) in self.within(day, day + DAY).filter(|(.., sky)| sky.rains()) {
             match rain.last_mut() {
                 Some(last) if last.1 == a => last.1 = b,
                 _ => rain.push((a, b)),
@@ -470,7 +493,7 @@ pub mod tests {
             (1_489, Sunny, None, 30),
             (1_700, Clear, None, 26),
         ];
-        let spans = list.map(|(min, kind, mix, t)| Span { from: NOW + min, play: min / 10, sky: Some(sky(kind, mix, t)) });
+        let spans = list.map(|(min, kind, mix, t)| Span { from: NOW + min, play: min / 10, sky: Some(sky(kind, mix, t)), spell: None });
         Report {
             language: Language::English,
             place: Some("Vice-Dale County".into()),
@@ -488,7 +511,7 @@ pub mod tests {
 
     /// The same with these weathers instead, each from so many in-game minutes on.
     pub fn with(list: &[(i64, Kind)]) -> Report {
-        let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)) });
+        let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)), spell: None });
         let spans: Vec<Span> = spans.collect();
         Report { sky: spans.first().and_then(|s| s.sky.clone()), spans, ..stormy() }
     }

@@ -172,6 +172,66 @@ impl Language {
         }
     }
 
+    /// "Around 17:00".
+    pub fn around(self, t: &Time) -> String {
+        match self {
+            English => format!("Around {t}"),
+            Italian => capital(&How::Toward.with(t)),
+        }
+    }
+
+    /// "Until 19:30".
+    pub fn until(self, t: &Time) -> String {
+        match self {
+            English => format!("Until {t}"),
+            Italian => capital(&How::Until.with(t)),
+        }
+    }
+
+    /// "From 17:00 to 19:30".
+    pub fn from_until(self, from: &Time, to: &Time) -> String {
+        match self {
+            English => format!("From {}", self.from_to(from, to)),
+            Italian => capital(&self.from_to(from, to)),
+        }
+    }
+
+    /// "Take cover by 19:00".
+    pub fn take_cover(self, by: &Time) -> String {
+        match self {
+            English => format!("Take cover by {by}"),
+            Italian => format!("Al riparo {}", How::By.with(by)),
+        }
+    }
+
+    /// "38° around 15:00", or now.
+    pub fn degrees(self, degrees: i32, around: Option<&Time>) -> String {
+        match (self, around) {
+            (_, None) => format!("{degrees}° {}", self.say("now", "adesso")),
+            (English, Some(t)) => format!("{degrees}° around {t}"),
+            (Italian, Some(t)) => format!("{degrees}° {}", How::Toward.with(t)),
+        }
+    }
+
+    /// "Today, 24° to 31°".
+    pub fn today(self, degrees: Option<(i32, i32)>) -> String {
+        let today = self.say("Today", "Oggi");
+        match degrees {
+            None => today.into(),
+            Some((low, high)) if low == high => format!("{today}, {low}°"),
+            Some((low, high)) => format!("{today}, {low}° {} {high}°", self.say("to", "a")),
+        }
+    }
+
+    /// "Sun from 15:00".
+    pub fn sky_from(self, night: bool, t: &Time) -> String {
+        let what = if night { self.say("Clear", "Sereno") } else { self.say("Sun", "Sole") };
+        match self {
+            English => format!("{what} from {t}"),
+            Italian => format!("{what} {}", How::From.with(t)),
+        }
+    }
+
     /// "10:14 to 12:55".
     pub fn from_to(self, from: &Time, to: &Time) -> String {
         match self {
@@ -208,6 +268,8 @@ enum How {
     At,
     From,
     Until,
+    Toward,
+    By,
 }
 
 impl How {
@@ -221,6 +283,10 @@ impl How {
             (How::From, true) => "dall'",
             (How::Until, false) => "fino alle ",
             (How::Until, true) => "fino all'",
+            (How::Toward, false) => "verso le ",
+            (How::Toward, true) => "verso l'",
+            (How::By, false) => "entro le ",
+            (How::By, true) => "entro l'",
         };
         format!("{word}{t}")
     }
@@ -308,6 +374,8 @@ mod tests {
         assert_eq!(How::From.with(&t("1:11", Some("PM"))), "dall'1:11 PM");
         assert_eq!(How::Until.with(&t("11:01", None)), "fino alle 11:01");
         assert_eq!(How::From.with(&t("21:01", None)), "dalle 21:01");
+        assert_eq!(Italian.around(&t("01:10", None)), "Verso l'01:10");
+        assert_eq!(Italian.take_cover(&t("1:00", Some("AM"))), "Al riparo entro l'1:00 AM");
     }
 
     #[test]

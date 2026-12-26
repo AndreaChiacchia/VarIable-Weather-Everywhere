@@ -28,7 +28,7 @@ mod linux {
         let now = 750_000 * DAY + now;
         let spans: Vec<Span> = parts
             .iter()
-            .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }) })
+            .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }), spell: None })
             .collect();
         Report {
             language: Language::kept(),
