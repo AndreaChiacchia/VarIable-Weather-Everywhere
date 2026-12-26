@@ -21,10 +21,12 @@ pub enum Sound {
     Open,
     /// Back, and an app closing by it.
     Back,
+    /// A notification comes up.
+    Alert,
 }
 
 impl Sound {
-    const ALL: [Sound; 4] = [Sound::Previous, Sound::Next, Sound::Open, Sound::Back];
+    const ALL: [Sound; 5] = [Sound::Previous, Sound::Next, Sound::Open, Sound::Back, Sound::Alert];
 
     const fn name(self) -> &'static str {
         match self {
@@ -32,6 +34,7 @@ impl Sound {
             Sound::Next => "nav_down",
             Sound::Open => "accept",
             Sound::Back => "back",
+            Sound::Alert => "notification",
         }
     }
 
@@ -40,6 +43,7 @@ impl Sound {
     const fn sets(self) -> [Set; 2] {
         match self {
             Sound::Back => [Set::Weather, Set::Home],
+            Sound::Alert => [Set::Phone; 2],
             _ => [Set::Home, Set::Weather],
         }
     }
@@ -50,15 +54,18 @@ impl Sound {
 enum Set {
     Home,
     Weather,
+    /// What the phone plays by itself.
+    Phone,
 }
 
 impl Set {
-    const ALL: [Set; 2] = [Set::Home, Set::Weather];
+    const ALL: [Set; 3] = [Set::Home, Set::Weather, Set::Phone];
 
     const fn name(self) -> &'static str {
         match self {
             Set::Home => "phone_app_soundset",
             Set::Weather => "phone_app_weather_soundset",
+            Set::Phone => "phone_soundset_default",
         }
     }
 }
@@ -86,12 +93,12 @@ const TRIES: u32 = 3;
 
 #[derive(Default)]
 pub struct Sounds {
-    /// The sets, by [`Set::ALL`], from the first time the app was opened.
-    sets: [Option<u32>; 2],
+    /// The sets, by [`Set::ALL`], from the first time the app was opened or an alert was near.
+    sets: [Option<u32>; 3],
     /// The sounds made last, the oldest first.
     made: VecDeque<u32>,
     /// Times each set was made since the game last had it.
-    tries: [u32; 2],
+    tries: [u32; 3],
     /// Where the sounds come from, as last logged.
     logged: String,
     /// Which ones the game didn't make when asked, for the log.
@@ -120,7 +127,7 @@ impl Sounds {
     pub unsafe fn ready(&mut self, n: &mut Natives) {
         // SAFETY: as the caller vouches.
         let there = self.sets.map(|kept| kept.is_some_and(|set| Sound::ALL.iter().any(|&s| unsafe { has(n, set, s) })));
-        if there == [false; 2] {
+        if there == [false; 3] {
             self.made.clear();
         }
         for (((kept, set), tries), there) in self.sets.iter_mut().zip(Set::ALL).zip(&mut self.tries).zip(there) {
@@ -206,10 +213,11 @@ mod tests {
     #[test]
     fn the_sets_and_sounds_are_the_ones_in_the_games_data() {
         // As the game hashes `PHONE_APP_SOUNDSET`, `PHONE_APP_WEATHER_SOUNDSET`, `NAV_UP`, `NAV_DOWN`,
-        // `ACCEPT` and `BACK`.
-        assert_eq!(Set::ALL.map(|s| joaat(s.name())), [0xC396_9573, 0x0C58_C644]);
-        assert_eq!(Sound::ALL.map(|s| joaat(s.name())), [0xDCC5_58BB, 0xABA6_8430, 0x5DAF_DC72, 0x3741_8674]);
-        assert_eq!(Set::ALL.map(|s| s as usize), [0, 1]);
+        // `ACCEPT` and `BACK`; and `PHONE_SOUNDSET_DEFAULT` with `NOTIFICATION`, which its scripts play for
+        // a message.
+        assert_eq!(Set::ALL.map(|s| joaat(s.name())), [0xC396_9573, 0x0C58_C644, 0x028C_8633]);
+        assert_eq!(Sound::ALL.map(|s| joaat(s.name())), [0xDCC5_58BB, 0xABA6_8430, 0x5DAF_DC72, 0x3741_8674, 0x175D_347A]);
+        assert_eq!(Set::ALL.map(|s| s as usize), [0, 1, 2]);
     }
 
     #[test]

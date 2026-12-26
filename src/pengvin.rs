@@ -167,9 +167,13 @@ pub fn write_log(line: &str) {
 }
 
 pub fn toast(text: &str) {
+    toast_for(text, 1_500);
+}
+
+pub fn toast_for(text: &str, ms: u32) {
     if let Some(h) = host() {
         // SAFETY: as above.
-        unsafe { (h.toast)(h.ctx, Utf8::new(text), 1_500) };
+        unsafe { (h.toast)(h.ctx, Utf8::new(text), ms) };
     }
 }
 
@@ -278,7 +282,7 @@ fn load(h: &HostApi) -> bool {
             log!("the weather waits while you sleep: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
         if cfg.phone_app {
-            if !app::host::add(h) {
+            if !app::host::add(h, cfg.alerts) {
                 log!("{} is not on the phone: this PengVIn takes no apps from mods (0.3.2 or newer does)", app::NAME);
             }
         }

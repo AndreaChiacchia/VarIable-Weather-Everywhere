@@ -6,20 +6,24 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread::JoinHandle;
 
-use super::draw::{Font, tile};
+use super::alerts::{Alert, Alerts, Past};
+use super::draw::{Font, Icon, badge, tile};
+use super::notice::{Notice, Notices};
 use super::pages::Art;
 use super::sound::Sound;
 use super::words::Language;
-use super::{App, NAME};
+use super::{App, NAME, Page};
 use crate::pengvin::{self, HostApi, Utf8};
-use crate::{dlog, log, os, runtime};
+use crate::{config, dlog, log, os, runtime};
 
 /// The app's own name for its place on the phone, the same from run to run.
 const KEY: &str = "weather";
 /// The game's Weather app, which ours has the place of on the phone.
 const GAMES: u32 = 0x5E18_DE2B;
-/// The side of its icon.
+/// The side of its icon, and of an alert's picture.
 const ICON: u32 = 256;
+/// How often the alerts look at the weather to come (real ms).
+const ALERTS_LOOK_MS: u64 = 10_000;
 
 /// An app, for the host to add.
 #[repr(C)]
@@ -43,6 +47,20 @@ struct PhoneApp {
     user: usize,
 }
 
+/// [`PhoneApp::flags`]: the mark of something new on its tile.
+const MARK: u32 = 2;
+
+/// What the phone is doing.
+#[repr(C)]
+struct PhoneState {
+    size: u32,
+    flags: u32,
+    _selected_slot_open: [u32; 4],
+}
+
+/// [`PhoneState::flags`]: the phone's home is up, maybe under an app.
+const HOME: u32 = 1;
+
 /// A tile of the phone, the game's or a mod's.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -62,9 +80,10 @@ struct PhoneApi {
     _prepare: usize,
     add: unsafe extern "C" fn(ctx: usize, app: *const PhoneApp) -> u32,
     remove: unsafe extern "C" fn(ctx: usize, id: u32) -> bool,
-    _mark: usize,
+    mark: unsafe extern "C" fn(ctx: usize, id: u32, flags: u32) -> bool,
     paint: unsafe extern "C" fn(ctx: usize, id: u32, rgba: *const u8, len: usize) -> bool,
-    _open_close_state: [usize; 3],
+    _open_close: [usize; 2],
+    state: unsafe extern "C" fn(ctx: usize, out: *mut PhoneState) -> bool,
     tiles: unsafe extern "C" fn(ctx: usize, out: *mut PhoneTile, stride: u32, cap: u32) -> u32,
 }
 
@@ -75,7 +94,9 @@ const _: () = {
     use std::mem::offset_of;
     assert!(size_of::<PhoneApi>() == 80);
     assert!(offset_of!(PhoneApi, add) == 16);
+    assert!(offset_of!(PhoneApi, mark) == 32);
     assert!(offset_of!(PhoneApi, paint) == 40);
+    assert!(offset_of!(PhoneApi, state) == 64);
     assert!(offset_of!(PhoneApi, tiles) == 72);
     assert!(size_of::<PhoneApp>() == 120);
     assert!(offset_of!(PhoneApp, icon) == 40);
@@ -84,6 +105,7 @@ const _: () = {
     assert!(offset_of!(PhoneApp, on_chosen) == 72);
     assert!(offset_of!(PhoneApp, user) == 112);
     assert!(size_of::<PhoneTile>() == 120);
+    assert!(size_of::<PhoneState>() == 24);
 };
 
 static APP: LazyLock<App> = LazyLock::new(App::default);
@@ -91,8 +113,16 @@ static APP: LazyLock<App> = LazyLock::new(App::default);
 static ID: AtomicU32 = AtomicU32::new(0);
 /// Whether it is there instead of the game's.
 static INSTEAD: AtomicBool = AtomicBool::new(false);
+/// Whether its tile has the mark of something new: an alert came since it was last opened.
+static MARKED: AtomicBool = AtomicBool::new(false);
+/// The alerts of the weather to come, once the mod has loaded; `None` with them off.
+static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
+/// The player asked for a look at the next kind of alert, with a development key.
+static SAMPLE: AtomicBool = AtomicBool::new(false);
 /// Wanted on the next tick: the phone's sounds made ready, and those to play.
 static OPENS: AtomicBool = AtomicBool::new(false);
+/// The same, for the schedule file: what the app tells as it opens.
+static TELLS: AtomicBool = AtomicBool::new(false);
 static SOUNDS: Mutex<Vec<Sound>> = Mutex::new(Vec::new());
 /// The language the app's name on the phone is in, and when the game's was last asked (ms).
 static NAMED: Mutex<(Language, u64)> = Mutex::new((Language::English, 0));
@@ -101,8 +131,8 @@ const BY_BACK: u32 = 0;
 /// The thread that draws it, from the first time it is opened.
 static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-/// Puts the app on the phone. Only while the mod loads. Whether it is there.
-pub fn add(h: &HostApi) -> bool {
+/// Puts the app on the phone, with the alerts. Only while the mod loads. Whether it is there.
+pub fn add(h: &HostApi, alerts: config::Alerts) -> bool {
     let Some(api) = pengvin::table::<PhoneApi>(h, PHONE) else { return false };
     // (The game isn't up yet to tell its language.)
     INSTEAD.store(true, Ordering::Relaxed);
@@ -117,7 +147,15 @@ pub fn add(h: &HostApi) -> bool {
         (_, true) => log!("{NAME} is on the phone instead of the game's Weather app, as long as the mod runs"),
         (_, false) => log!("{NAME} is on the phone beside the game's Weather app: this PengVIn can't put it in that one's place"),
     }
+    if id != 0 && alerts.on {
+        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(alerts));
+    }
     id != 0
+}
+
+/// Whether the app is on the phone.
+pub fn is_there() -> bool {
+    ID.load(Ordering::Relaxed) != 0
 }
 
 /// Adds the app under its name in this language, or changes the one that is there. Its id, 0 for none.
@@ -126,7 +164,7 @@ fn put(api: &PhoneApi, l: Language) -> u32 {
     let icon = ICON_DRAWN.as_ref();
     let app = PhoneApp {
         size: size_of::<PhoneApp>() as u32,
-        flags: 0,
+        flags: if MARKED.load(Ordering::Relaxed) { MARK } else { 0 },
         key: Utf8::new(KEY),
         name: Utf8::new(l.app()),
         // (Without an icon of its own it gets one of PengVIn's.)
@@ -184,7 +222,7 @@ fn fail(what: &str) {
     if id == 0 {
         return;
     }
-    log!("a panic in {NAME} ({what}): the app is off the phone until the game starts again; the weather carries on");
+    log!("a panic in {NAME} ({what}): the app and its alerts are off until the game starts again; the weather carries on");
     if let Some(api) = api() {
         // SAFETY: plain values. Nothing of ours is locked here.
         unsafe { (api.remove)(api.ctx, id) };
@@ -209,7 +247,9 @@ unsafe extern "C" fn chosen(_user: usize) {
 unsafe extern "C" fn opened(_user: usize) {
     guarded("opened", || {
         start_painter();
+        mark(false);
         OPENS.store(true, Ordering::Relaxed);
+        TELLS.store(true, Ordering::Relaxed);
         APP.opened();
         dlog!("{NAME} is open");
     });
@@ -283,12 +323,24 @@ pub fn feed() {
     let now = os::ticks_ms();
     guarded("the weather it tells", || {
         if APP.wants_report(now)
-            && let Some(report) = runtime::report()
+            && let Some(mut report) = runtime::report()
         {
+            if let (Some(report), Some(watch)) = (&mut report, WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut()) {
+                watch.past.unseen &= !APP.is_on(Page::Alerts);
+                report.alerts = Some(watch.past.at(report.now));
+            }
             APP.tell(report, now);
+        }
+        if !crate::hook::stopped()
+            && let Some(watch) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+        {
+            watch.turn(now);
         }
         if OPENS.load(Ordering::Relaxed) && runtime::app_opened().is_some() {
             OPENS.store(false, Ordering::Relaxed);
+        }
+        if TELLS.load(Ordering::Relaxed) && runtime::app_told().is_some() {
+            TELLS.store(false, Ordering::Relaxed);
         }
         let mut sounds = SOUNDS.lock().unwrap_or_else(|e| e.into_inner());
         if !sounds.is_empty() && runtime::play(&sounds).is_some() {
@@ -301,6 +353,103 @@ pub fn feed() {
             name(now);
         }
     });
+}
+
+/// Puts the mark of something new on the app's tile, or takes it off.
+fn mark(on: bool) {
+    if MARKED.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    if let Some(api) = api() {
+        // SAFETY: plain values.
+        unsafe { (api.mark)(api.ctx, ID.load(Ordering::Acquire), if on { MARK } else { 0 }) };
+    }
+}
+
+/// The alerts, how they are shown, and when they last looked at the weather (real ms).
+struct Watch {
+    alerts: Alerts,
+    notices: Notices,
+    looked: Option<u64>,
+    past: Past,
+    /// How many of the kinds the player has had a look at.
+    samples: usize,
+}
+
+impl Watch {
+    fn new(settings: config::Alerts) -> Watch {
+        Watch { alerts: Alerts::new(settings), notices: Notices::new(settings.cards), looked: None, past: Past::default(), samples: 0 }
+    }
+
+    /// Each tick.
+    fn turn(&mut self, now: u64) {
+        if self.notices.turn(now) {
+            came_up();
+        }
+        let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy();
+        if !sample && self.looked.is_some_and(|t| now.wrapping_sub(t) < ALERTS_LOOK_MS) {
+            return;
+        }
+        // (`None`: a tick has the mod, so on the next one.)
+        let Some(report) = runtime::report() else { return };
+        let first = self.looked.replace(now).is_none();
+        let Some(report) = report else { return };
+        if first {
+            // The phone's sounds take a moment to load.
+            OPENS.store(true, Ordering::Relaxed);
+        }
+        let alert = if sample {
+            SAMPLE.store(false, Ordering::Relaxed);
+            let mut all = Alerts::samples(&report);
+            let at = self.samples % all.len();
+            self.samples += 1;
+            Some(all.swap_remove(at))
+        } else {
+            // (Not in a mission: what is still to come once it is over is told then.)
+            let free = !self.notices.busy() && !phone_is_out() && !runtime::in_mission();
+            self.alerts.look(&report, now, free)
+        };
+        let Some(alert) = alert else { return };
+        OPENS.store(true, Ordering::Relaxed);
+        log!("alert at {}: {} | {}", report.time(report.now), alert.title, alert.words);
+        self.past.add(report.now, alert.clone());
+        let notice = Notice { picture: picture(&alert).unwrap_or_default(), side: ICON, title: alert.title, words: alert.words };
+        if self.notices.show(notice, now) {
+            came_up();
+        }
+    }
+}
+
+/// An alert is there: the phone's sound for it, and the mark on the app.
+fn came_up() {
+    hear(Some(Sound::Alert));
+    mark(true);
+}
+
+/// The player looks at the phone: the alerts wait.
+fn phone_is_out() -> bool {
+    let mut state = PhoneState { size: size_of::<PhoneState>() as u32, flags: 0, _selected_slot_open: [0; 4] };
+    // SAFETY: room for as much as its size says.
+    api().is_some_and(|api| unsafe { (api.state)(api.ctx, &mut state) }) && state.flags & HOME != 0
+}
+
+/// The picture of an alert, drawn the first time.
+fn picture(alert: &Alert) -> Option<Vec<u8>> {
+    type Drawn = Vec<((Icon, bool), Vec<u8>)>;
+    static DRAWN: Mutex<Drawn> = Mutex::new(Vec::new());
+    let of = (alert.icon, alert.topic.is_danger());
+    let mut drawn = DRAWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, picture)) = drawn.iter().find(|(o, _)| *o == of) {
+        return Some(picture.clone());
+    }
+    let picture = badge(&Font::new()?, of.0, of.1, ICON)?;
+    drawn.push((of, picture.clone()));
+    Some(picture)
+}
+
+/// Shows the next kind of alert, as if the weather were coming (a development key).
+pub fn show_a_sample() {
+    SAMPLE.store(true, Ordering::Relaxed);
 }
 
 /// The game is closing: no thread of the app's outlives this.

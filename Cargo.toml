@@ -1,6 +1,6 @@
 [package]
 name = "variable_weather"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "VarIable Weather Everywhere: more, and more varied, weather for the game (Xbox Series build 1.0.2.1) under larp and PengVIn. A plain DLL for larp's mods folder, or a native .so for PengVIn's."

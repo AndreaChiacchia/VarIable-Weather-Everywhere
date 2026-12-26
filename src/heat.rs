@@ -142,9 +142,13 @@ pub enum Heat {
 impl Heat {
     /// In whole degrees, cut as the game cuts them.
     pub fn at(&self, min: i64) -> i32 {
+        self.exact(min) as i32
+    }
+
+    pub fn exact(&self, min: i64) -> f32 {
         match self {
-            Heat::Now(t) => *t,
-            Heat::ByHour(h) => h.at(min) as i32,
+            Heat::Now(t) => *t as f32,
+            Heat::ByHour(h) => h.at(min),
         }
     }
 }

@@ -36,7 +36,10 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
   its weather a day ahead and keeps to the plan.
 * **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
   a mix of, when it rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a
-  hurricane. In English, and in Italian as Meteo+.
+  hurricane. It has tabs for the temperature, the sun and moon, the best moments of the day (beach, sunset,
+  stars) and the alerts. In English, and in Italian as Meteo+.
+* **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
+  hurricane, and just before a good sunset or a night for the stars. Each kind has a switch.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
 * **It carries on** where it was when you load a save or restart the game.
 * **Missions keep their own weather.** The mod steps aside for it, and comes back after the mission.
@@ -47,7 +50,8 @@ More about each of these, and how often each weather comes:
 ## Install
 
 You need PengVIn 0.3.2 or newer. An older one with native mods runs the mod too, but without Weather+,
-and before 0.3.1 also without the phone's forecast and the sleep.
+and before 0.3.1 also without the phone's forecast and the sleep. The alerts look like the phone's own
+notifications with PengVIn-fixes 0.3.3-f2 or newer, and are cards on the right without it.
 
 1. Unpack `VarIableWeather-<version>-pengvin.zip` and copy the `VarIableWeather` folder into your mods
    folder.
@@ -95,6 +99,7 @@ the first such weather on. To have all of it drawn anew, delete `VarIableWeather
 | `rain_fix` | `0` | `1`: for a game where rain weathers bring clouds but no rain. Under PengVIn it rains without it. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |
 | `phone_app` | `1` | The mod's own app on the phone, Weather+. `0`: no such app. |
+| `alerts` | `1` | Alerts of the weather to come, with Weather+. `0`: none. The settings under it have a switch for each kind, from how many degrees on heat is told, and how they look ([the alerts](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#alerts)). |
 | `sleep` | `1` | The weather moves on while you sleep or skip time. `0`: it waits for you. |
 | `schedule` | `1` | Keep a readable [schedule](#files) of the weather. `0`: no such file. |
 | `force` | `none` | One weather all the time, such as `Thunderstorm` or `Rain (summer)`, or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |

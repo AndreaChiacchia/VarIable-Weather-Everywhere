@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.0 (not released yet)
+
+### Features
+
+- Alerts of the weather to come, as notifications of the phone at the bottom right: hurricanes, thunderstorms,
+  heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning, the best moments and a
+  full moon. Sudden changes of temperature, rain that stops, clearing skies and long spells can be turned on.
+  In English and Italian, with a switch for each (`[alerts]`
+  in the settings file). The notifications need PengVIn-fixes 0.3.3-f2; without it they are cards on the
+  right (#18).
+- Weather+ has a red dot after an alert until you open it, and a page with the alerts of today and
+  yesterday (#18).
+- Weather+ has tabs at the bottom, changed with left and right: the weather, the temperature of the next 24
+  hours as a line, the sun and moon with the game's date, the best moments of today and tomorrow, and the
+  alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19).
+
+### Fixes
+
+- The schedule file tells what Weather+ showed and what then came. It had only the game's Weather app,
+  which is hidden while Weather+ is in its place (#18).
+
 ## 1.1.0 (26 December 2026)
 
 - The plan keeps its hours of the game's day. The game's clock runs at another speed from one hour to the

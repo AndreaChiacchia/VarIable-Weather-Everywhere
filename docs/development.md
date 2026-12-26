@@ -30,7 +30,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
 | `src/names.rs` | The two names the game has for most weathers. |
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
-| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its texts (`words.rs`), its pages (`pages.rs`), how they are drawn (`draw.rs`), its sounds (`sound.rs`), and its place on the phone (`host.rs`). |
+| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its texts (`words.rs`), its pages (`pages.rs`, `pages/`), what it picks as the best moments (`moments.rs`), how the pages are drawn (`draw.rs`), its sounds (`sound.rs`), and its place on the phone (`host.rs`). The alerts: which there are (`alerts.rs`) and how they are shown (`notice.rs`). |
+| `src/moon.rs` | The moon in the game's sky, for any night, and a check of it against what the game has. |
 | `src/heat.rs` | How warm a weather will be at an hour, from the game's own curves. |
 | `src/left_sky.rs` | The sky a mission leaves: seen to jump, put back and kept. |
 | `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
@@ -59,6 +60,18 @@ weathers and settings:
 ```sh
 cargo run --release --example app_pages -- /path/to/a/folder
 ```
+
+## Simulating the alerts
+
+`examples/alerts.rs` plays in-game days and lists the alerts, with the weather there is as they come, and
+how many of each kind there are:
+
+```sh
+cargo run --release --example alerts -- high 30 1 40 0 32
+```
+
+The values are `variance`, in-game days, a seed, how many alerts to list, `1` for every kind (`0`: those
+that are on by default), and `alert_heat_from`.
 
 ## Simulating the weather
 
@@ -97,6 +110,7 @@ Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
   | Home | End the spell now (fair or light ↔ changeable or a storm system) |
   | End | The mod off / on (off = the game's own weather) |
   | Delete | Write a status line to the log |
+  | Insert | The next kind of alert, as if its weather were coming |
 
 * With `tour = 1`, it first runs a tour of the game's rain and storm types (`am_rain`,
   `am_thunder_storm`, `am_tropical_storm`...): each is held 45 s while the log measures the rain that

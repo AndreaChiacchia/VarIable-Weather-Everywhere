@@ -13,22 +13,26 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use VarIableWeather::app::alerts::{Alerts, Past, Told};
     use VarIableWeather::app::draw::{Font, HEIGHT, WIDTH, tile};
     use VarIableWeather::app::pages::{self, Art};
     use VarIableWeather::app::report::{DAY, HOURS, Report, Sky, Span, Whose};
     use VarIableWeather::app::words::Language;
     use VarIableWeather::app::{Card, Page, Ui};
     use VarIableWeather::brain::Kind::{self, *};
-    use VarIableWeather::heat::Heat;
+    use VarIableWeather::brain::{clock_minutes, joaat};
+    use VarIableWeather::heat::{ByHour, Heat};
+    use VarIableWeather::moon::Moon;
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
 
     /// A report from `now` on (minutes of the day), with these weathers from so many minutes on.
     fn report(now: i64, parts: &[Part]) -> Report {
-        let now = 750_000 * DAY + now;
+        // 27 August 2019, a Tuesday.
+        let now = clock_minutes(2019, 7, 27, 0, 0) + now;
         let spans: Vec<Span> = parts
             .iter()
-            .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }) })
+            .map(|&(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }), spell: None })
             .collect();
         Report {
             language: Language::kept(),
@@ -42,7 +46,34 @@ mod linux {
             sky: spans[0].sky.clone(),
             spans,
             end: now + (HOURS * 60.0) as i64,
+            alerts: None,
+            // As the real one was then.
+            moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
         }
+    }
+
+    /// The same with the temperatures of summer, which go with the hours.
+    fn summer(mut r: Report, fahrenheit: bool) -> Report {
+        let of = |k: Kind| {
+            let name = match k {
+                Sunny => "am_sunny_su",
+                HighPressure => "am_highpressure_su",
+                Clear => "am_clear_su",
+                ScatteredClouds => "am_scattered_clouds_su",
+                Clouds => "am_clouds_su",
+                Haze => "am_haze_su",
+                Thunderstorm => "am_thunder_storm_su",
+                Fog => "am_fog",
+                Rain | HeavyRain | TropicalStorm | Hurricane => "am_rain",
+                _ => "am_shower_su",
+            };
+            joaat(name)
+        };
+        for sky in r.spans.iter_mut().filter_map(|s| s.sky.as_mut()) {
+            sky.heat = ByHour::new(of(sky.kind), sky.mix.map(|(k, share)| (of(k), share)), 0, fahrenheit).map(Heat::ByHour);
+        }
+        r.sky = r.spans[0].sky.clone();
+        r
     }
 
     pub fn main() {
@@ -85,8 +116,19 @@ mod linux {
         let half = Report { clock24: false, metric: false, place: None, ..report(18 * 60 + 3, &evening) };
         let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)) }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
 
+        // Every kind, and two that came the day before.
+        let samples = Alerts::samples(&storm);
+        let told = |i: usize, ago: i64| Told { at: storm.now - ago, alert: samples[i].clone() };
+        let past = |told: Vec<Told>| Some(Past { told, unseen: true });
+        let alerts = Report { alerts: past(vec![told(0, 25), told(3, 190), told(7, 300), told(9, 660), told(6, 1_300), told(9, 660 + DAY)]), ..storm.clone() };
+        let all = Report { alerts: past((0..samples.len()).map(|i| told(i, i as i64 * 41)).collect()), ..half.clone() };
+        let no_alerts = Report { alerts: past(Vec::new()), ..storm.clone() };
+
+        let warm = [&storm, &sunny, &night, &hurricane].map(|r| summer(r.clone(), false));
+        let warm_half = summer(half.clone(), true);
+        let no_moon = Report { moon: None, ..storm.clone() };
         let at = |page, card| Ui { page, card, ..Ui::default() };
-        let pages: [(&str, Option<&Report>, Ui); 20] = [
+        let pages: [(&str, Option<&Report>, Ui); 40] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -106,6 +148,26 @@ mod linux {
             ("half-day-clock-hours", Some(&half), at(Page::Now, Card::Hours)),
             ("half-day-clock-rain", Some(&half), at(Page::Rain, Card::Rain)),
             ("mission", Some(&mission), at(Page::Now, Card::Rain)),
+            ("alerts", Some(&alerts), at(Page::Alerts, Card::Rain)),
+            ("alerts-all", Some(&all), at(Page::Alerts, Card::Rain)),
+            ("alerts-all-end", Some(&all), Ui { scroll: 9_999.0, ..at(Page::Alerts, Card::Rain) }),
+            ("alerts-none", Some(&no_alerts), at(Page::Alerts, Card::Rain)),
+            ("alerts-off", Some(&storm), at(Page::Alerts, Card::Rain)),
+            ("temperature", Some(&warm[0]), at(Page::Temperature, Card::Rain)),
+            ("temperature-end", Some(&warm[0]), Ui { scroll: 9_999.0, ..at(Page::Temperature, Card::Rain) }),
+            ("temperature-sunny", Some(&warm[1]), at(Page::Temperature, Card::Rain)),
+            ("temperature-night", Some(&warm[2]), at(Page::Temperature, Card::Rain)),
+            ("half-day-clock-temperature", Some(&warm_half), at(Page::Temperature, Card::Rain)),
+            ("sky", Some(&sunny), at(Page::Sky, Card::Rain)),
+            ("sky-end", Some(&sunny), Ui { scroll: 9_999.0, ..at(Page::Sky, Card::Rain) }),
+            ("sky-night", Some(&night), at(Page::Sky, Card::Rain)),
+            ("sky-no-moon", Some(&no_moon), at(Page::Sky, Card::Rain)),
+            ("half-day-clock-sky", Some(&half), at(Page::Sky, Card::Rain)),
+            ("moments", Some(&warm[1]), at(Page::Moments, Card::Rain)),
+            ("moments-end", Some(&warm[1]), Ui { scroll: 9_999.0, ..at(Page::Moments, Card::Rain) }),
+            ("moments-grey", Some(&warm[3]), at(Page::Moments, Card::Rain)),
+            ("moments-night", Some(&half), at(Page::Moments, Card::Rain)),
+            ("moments-none", Some(&mission), at(Page::Moments, Card::Rain)),
             ("not-running", None, Ui::default()),
         ];
         let mut art = Art::new().expect("the font");

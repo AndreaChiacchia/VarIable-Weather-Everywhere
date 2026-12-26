@@ -4,6 +4,12 @@
 // (Where a text goes takes that many.)
 #![allow(clippy::too_many_arguments)]
 
+mod alerts;
+mod bar;
+mod moments;
+mod sky;
+mod temperature;
+
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
@@ -11,10 +17,10 @@ use tiny_skia::{IntSize, Pixmap};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 
-use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, Sign, WIDTH, Weight, glass};
+use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WHITE, WIDTH, Weight, glass};
 use super::report::{DAY, Report, Sky, Time, Warning, Wet};
 use super::words::{Day, Language, capital};
-use super::{Card, Page, Ui};
+use super::{Card, Page, Tab, Ui};
 use crate::brain::Kind;
 
 /// Where the cards are, and how round.
@@ -24,6 +30,8 @@ const RIGHT: f32 = LEFT + WIDE;
 const ROUND: f32 = 9.0;
 /// The strip at the top with the place.
 const HEADER: f32 = 84.0;
+/// Where the bar with the tabs begins: a page is seen down to there.
+const FLOOR: f32 = HEIGHT as f32 - bar::TALL;
 /// The heading of a card.
 const TITLE: f32 = 56.0;
 /// The rows of the coming weathers, and how many the first page has.
@@ -135,7 +143,7 @@ impl<'a> Layout<'a> {
 
     /// How far down the page can go.
     fn most(&self) -> f32 {
-        (self.end + 16.0 - HEIGHT as f32).max(0.0)
+        (self.end + 16.0 - FLOOR).max(0.0)
     }
 
     /// How far down the page is for the chosen card to show, with what is under the last one.
@@ -146,7 +154,7 @@ impl<'a> Layout<'a> {
             return self.most().min(b.top - HEADER - 16.0);
         }
         // Its end shows, or its top where it is higher than the screen.
-        (b.top + b.height + 16.0 - HEIGHT as f32).clamp(0.0, (b.top - HEADER - 16.0).max(0.0)).min(self.most())
+        (b.top + b.height + 16.0 - FLOOR).clamp(0.0, (b.top - HEADER - 16.0).max(0.0)).min(self.most())
     }
 }
 
@@ -163,6 +171,10 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         (Some(r), Page::Rain) => rain_page(r),
         (Some(r), Page::Hours) => hours_page(r),
         (Some(r), Page::Tomorrow) => tomorrow_page(r),
+        (Some(r), Page::Temperature) => temperature::temperature_page(r),
+        (Some(r), Page::Sky) => sky::sky_page(r),
+        (Some(r), Page::Moments) => moments::moments_page(r),
+        (Some(r), Page::Alerts) => alerts::alerts_page(r),
     };
     let first = report.is_some() && ui.page == Page::Now;
     ui.most = layout.most();
@@ -196,9 +208,12 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
     c.rect(0.0, 0.0, WIDTH as f32, HEADER, ([8, 18, 26], 0.26));
     heading(&mut c, layout.sign, &layout.title);
     if ui.most > 0.0 {
-        let (room, whole) = (HEIGHT as f32 - HEADER - 20.0, HEIGHT as f32 + ui.most);
-        let long = room * (HEIGHT as f32 / whole);
+        let (room, whole) = (FLOOR - HEADER - 20.0, FLOOR + ui.most);
+        let long = room * (FLOOR / whole);
         c.card(WIDTH as f32 - 10.0, HEADER + 10.0 + (room - long) * ui.scroll / ui.most, 5.0, long, 2.5, glass(0.55));
+    }
+    if let Some(r) = report {
+        bar::paint(&mut c, r, Tab::of(ui.page));
     }
     Some(c)
 }
@@ -426,7 +441,7 @@ fn first_page(r: &Report) -> Layout<'_> {
             let why = l.say("The mod isn't making the weather.", "La mod ora non gestisce il meteo.");
             c.text(why, 256.0, y + TITLE, 94.0, 25.0, Weight::Medium, Align::Middle);
         });
-        return with_sun(page, r);
+        return with_wind(page, r);
     }
 
     page.add(28.0, TIMES, None, |c, y| {
@@ -470,20 +485,12 @@ fn first_page(r: &Report) -> Layout<'_> {
             });
         }
     });
-    with_sun(page, r)
+    with_wind(page, r)
 }
 
-/// The rows at the end of the first page: sunset, sunrise and wind.
-fn with_sun<'a>(mut page: Layout<'a>, r: &'a Report) -> Layout<'a> {
+/// The row at the end of the first page.
+fn with_wind<'a>(mut page: Layout<'a>, r: &'a Report) -> Layout<'a> {
     let l = r.language;
-    for (name, min) in [(l.say("Sunset", "Tramonto"), r.sun.1), (l.say("Sunrise", "Alba"), r.sun.0)] {
-        page.add(14.0, 66.0, None, move |c, y| {
-            panel(c, y, 66.0, None);
-            row(c, y, 66.0, name, None, |c, right| {
-                time(c, &r.time(min), right, y, 66.0, 26.0, Weight::Bold, Align::Right);
-            });
-        });
-    }
     if let Some(speed) = r.wind {
         page.add(14.0, 66.0, None, move |c, y| {
             panel(c, y, 66.0, None);
@@ -650,12 +657,17 @@ fn hours_page(r: &Report) -> Layout<'_> {
         });
     }
     if page.blocks.is_empty() {
-        page.add(16.0, 74.0, None, move |c, y| {
-            panel(c, y, 74.0, None);
-            c.text(l.say("No forecast now", "Nessuna previsione"), 256.0, y, 74.0, 25.0, Weight::Medium, Align::Middle);
-        });
+        no_forecast(&mut page, l);
     }
     page
+}
+
+/// While the mod has no plan to tell from.
+fn no_forecast(page: &mut Layout, l: Language) {
+    page.add(16.0, 74.0, None, move |c, y| {
+        panel(c, y, 74.0, None);
+        c.text(l.say("No forecast now", "Nessuna previsione"), 256.0, y, 74.0, 25.0, Weight::Medium, Align::Middle);
+    });
 }
 
 fn tomorrow_page(r: &Report) -> Layout<'_> {
@@ -705,7 +717,9 @@ mod tests {
     use super::super::report::{HOURS, Whose};
     use super::*;
 
-    fn shown(report: &Report, ui: Ui) -> (Vec<u8>, Ui) {
+    const PAGES: [Page; 8] = [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow, Page::Temperature, Page::Sky, Page::Moments, Page::Alerts];
+
+    pub(super) fn shown(report: &Report, ui: Ui) -> (Vec<u8>, Ui) {
         let mut art = Art::new().unwrap();
         let mut ui = ui;
         let picture = draw(&mut art, Some(report), &mut ui).unwrap().bytes().to_vec();
@@ -750,7 +764,7 @@ mod tests {
             (report.clock24, report.metric) = (i % 2 == 0, i % 2 == 0);
             report.now += i as i64 * 61;
             report.whose = [Whose::Mod, Whose::Mission, Whose::Game][i % 3];
-            for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow] {
+            for page in PAGES {
                 let picture = draw(&mut art, Some(&report), &mut Ui { page, ..Ui::default() }).unwrap();
                 // All of it is painted.
                 assert!(picture.bytes().as_chunks::<4>().0.iter().all(|p| p[3] == 255), "{k:?} {page:?}");
@@ -758,7 +772,7 @@ mod tests {
         }
         // Without anything known.
         let report = Report { place: None, sky: None, spans: Vec::new(), wind: None, ..stormy() };
-        for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow] {
+        for page in PAGES {
             draw(&mut art, Some(&report), &mut Ui { page, ..Ui::default() }).unwrap();
         }
         draw(&mut art, None, &mut Ui::default()).unwrap();
@@ -812,7 +826,7 @@ mod tests {
         let list: Vec<(i64, Kind)> = (0..(HOURS * 4.0) as i64).map(|i| (i * 15, Kind::ALL[i as usize % Kind::ALL.len()])).collect();
         let report = Report { place: Some("A County With Quite A Long Name Of Its Own".into()), ..with(&list) };
         assert_eq!(report.now, NOW);
-        for page in [Page::Now, Page::Rain, Page::Hours, Page::Tomorrow] {
+        for page in PAGES {
             shown(&report, Ui { page, scroll: 500.0, ..Ui::default() });
         }
     }

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::report::{Change, Time};
 use crate::brain::{Kind, joaat};
+use crate::moon::Phase;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Language {
@@ -172,6 +173,68 @@ impl Language {
         }
     }
 
+    /// "Around 17:00".
+    pub fn around(self, t: &Time) -> String {
+        match self {
+            English => format!("Around {t}"),
+            Italian => capital(&How::Toward.with(t)),
+        }
+    }
+
+    /// "Until 19:30".
+    pub fn until(self, t: &Time) -> String {
+        match self {
+            English => format!("Until {t}"),
+            Italian => capital(&How::Until.with(t)),
+        }
+    }
+
+    /// "From 17:00 to 19:30".
+    pub fn from_until(self, from: &Time, to: &Time) -> String {
+        // ("From 10:30 to 11:30 AM": shorter, and it says as much.)
+        let from = &Time { half: from.half.filter(|_| from.half != to.half), ..from.clone() };
+        match self {
+            English => format!("From {}", self.from_to(from, to)),
+            Italian => capital(&self.from_to(from, to)),
+        }
+    }
+
+    /// "Take cover by 19:00".
+    pub fn take_cover(self, by: &Time) -> String {
+        match self {
+            English => format!("Take cover by {by}"),
+            Italian => format!("Al riparo {}", How::By.with(by)),
+        }
+    }
+
+    /// "38° around 15:00", or now.
+    pub fn degrees(self, degrees: i32, around: Option<&Time>) -> String {
+        match (self, around) {
+            (_, None) => format!("{degrees}° {}", self.say("now", "adesso")),
+            (English, Some(t)) => format!("{degrees}° around {t}"),
+            (Italian, Some(t)) => format!("{degrees}° {}", How::Toward.with(t)),
+        }
+    }
+
+    /// "Today, 24° to 31°".
+    pub fn today(self, degrees: Option<(i32, i32)>) -> String {
+        let today = self.say("Today", "Oggi");
+        match degrees {
+            None => today.into(),
+            Some((low, high)) if low == high => format!("{today}, {low}°"),
+            Some((low, high)) => format!("{today}, {low}° {} {high}°", self.say("to", "a")),
+        }
+    }
+
+    /// "Sun from 15:00".
+    pub fn sky_from(self, night: bool, t: &Time) -> String {
+        let what = if night { self.say("Clear", "Sereno") } else { self.say("Sun", "Sole") };
+        match self {
+            English => format!("{what} from {t}"),
+            Italian => format!("{what} {}", How::From.with(t)),
+        }
+    }
+
     /// "10:14 to 12:55".
     pub fn from_to(self, from: &Time, to: &Time) -> String {
         match self {
@@ -187,6 +250,120 @@ impl Language {
         match self {
             English => format!("In {long} of play{comma}{day}"),
             Italian => format!("Tra {long} di gioco{comma}{day}"),
+        }
+    }
+
+    /// How long until something, of play: "In about 48 minutes", and the rest of it.
+    pub fn in_play_of(self, minutes: i64) -> [String; 2] {
+        [format!("{} {}", self.say("In", "Tra"), self.play(minutes)), self.say("of play", "di gioco").into()]
+    }
+
+    /// "About 1 h 10 min of play".
+    pub fn long_play(self, minutes: i64) -> String {
+        format!("{} {}", capital(&self.play(minutes)), self.say("of play", "di gioco"))
+    }
+
+    /// "Tuesday 27 August": the weekday counts from Monday, the month from January, both from 0.
+    pub fn date(self, (month, day, weekday): (usize, i64, usize)) -> String {
+        format!("{} {day} {}", capital(self.weekday(weekday)), self.month(month))
+    }
+
+    pub fn weekday(self, i: usize) -> &'static str {
+        const ENGLISH: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        const ITALIAN: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
+        self.say(ENGLISH[i % 7], ITALIAN[i % 7])
+    }
+
+    fn month(self, i: usize) -> &'static str {
+        #[rustfmt::skip]
+        const ENGLISH: [&str; 12] =
+            ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        #[rustfmt::skip]
+        const ITALIAN: [&str; 12] =
+            ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+        self.say(ENGLISH[i % 12], ITALIAN[i % 12])
+    }
+
+    /// What the moon of a night is called: `more` of it is lit each night.
+    pub const fn moon(self, phase: Phase, more: bool) -> &'static str {
+        match (phase, more) {
+            (Phase::New, _) => self.say("New moon", "Luna nuova"),
+            (Phase::Crescent, true) => self.say("Waxing crescent", "Falce crescente"),
+            (Phase::Quarter, true) => self.say("First quarter", "Primo quarto"),
+            (Phase::Gibbous, true) => self.say("Waxing moon", "Luna crescente"),
+            (Phase::Full, _) => self.say("Full moon", "Luna piena"),
+            (Phase::Gibbous, false) => self.say("Waning moon", "Luna calante"),
+            (Phase::Quarter, false) => self.say("Last quarter", "Ultimo quarto"),
+            (Phase::Crescent, false) => self.say("Waning crescent", "Falce calante"),
+        }
+    }
+
+    /// "8% lit", "Illuminata all'8%".
+    pub fn lit(self, percent: i64) -> String {
+        match (self, percent) {
+            (English, _) => format!("{percent}% lit"),
+            (Italian, 0) => "Illuminata allo 0%".into(),
+            // (Uno, otto, undici, ottanta...)
+            (Italian, 1 | 8 | 11 | 80..=89) => format!("Illuminata all'{percent}%"),
+            (Italian, _) => format!("Illuminata al {percent}%"),
+        }
+    }
+
+    /// "Full moon on Friday", or on a date further off.
+    pub fn moon_on(self, phase: Phase, soon: bool, (month, day, weekday): (usize, i64, usize)) -> String {
+        let moon = self.moon(phase, true);
+        match (self, soon) {
+            (English, true) => format!("{moon} on {}", self.weekday(weekday)),
+            (Italian, true) => format!("{moon} {}", self.weekday(weekday)),
+            (English, false) => format!("{moon} on {day} {}", self.month(month)),
+            // "Il primo settembre", but "l'8" and "l'11".
+            (Italian, false) => match day {
+                1 => format!("{moon} il primo {}", self.month(month)),
+                8 | 11 => format!("{moon} l'{day} {}", self.month(month)),
+                _ => format!("{moon} il {day} {}", self.month(month)),
+            },
+        }
+    }
+
+    /// The moon comes up then, or goes down.
+    pub fn moon_turns(self, up: bool, t: &Time) -> String {
+        match (self, up) {
+            (English, false) => format!("Rises at {t}"),
+            (English, true) => format!("Up until {t}"),
+            (Italian, false) => format!("Sorge {}", How::At.with(t)),
+            (Italian, true) => format!("Tramonta {}", How::At.with(t)),
+        }
+    }
+
+    /// "Up to 30° around 13:15", or down to it.
+    pub fn warmest(self, up: bool, degrees: i32, t: &Time) -> String {
+        let to = if up { self.say("Up to", "Fino a") } else { self.say("Down to", "Giù fino a") };
+        match self {
+            English => format!("{to} {degrees}° around {t}"),
+            Italian => format!("{to} {degrees}° {}", How::Toward.with(t)),
+        }
+    }
+
+    /// "Cooler from 13:30".
+    pub fn warmer_from(self, warmer: bool, t: &Time) -> String {
+        let what = if warmer { self.say("Warmer", "Più caldo") } else { self.say("Cooler", "Più fresco") };
+        match self {
+            English => format!("{what} from {t}"),
+            Italian => format!("{what} {}", How::From.with(t)),
+        }
+    }
+
+    pub fn sun_rises(self, t: &Time) -> String {
+        match self {
+            English => format!("The sun rises at {t}"),
+            Italian => format!("Il sole sorge {}", How::At.with(t)),
+        }
+    }
+
+    pub fn sunset_at(self, t: &Time) -> String {
+        match self {
+            English => format!("Sunset at {t}"),
+            Italian => format!("Tramonto {}", How::At.with(t)),
         }
     }
 
@@ -208,6 +385,8 @@ enum How {
     At,
     From,
     Until,
+    Toward,
+    By,
 }
 
 impl How {
@@ -221,6 +400,10 @@ impl How {
             (How::From, true) => "dall'",
             (How::Until, false) => "fino alle ",
             (How::Until, true) => "fino all'",
+            (How::Toward, false) => "verso le ",
+            (How::Toward, true) => "verso l'",
+            (How::By, false) => "entro le ",
+            (How::By, true) => "entro l'",
         };
         format!("{word}{t}")
     }
@@ -308,6 +491,8 @@ mod tests {
         assert_eq!(How::From.with(&t("1:11", Some("PM"))), "dall'1:11 PM");
         assert_eq!(How::Until.with(&t("11:01", None)), "fino alle 11:01");
         assert_eq!(How::From.with(&t("21:01", None)), "dalle 21:01");
+        assert_eq!(Italian.around(&t("01:10", None)), "Verso l'01:10");
+        assert_eq!(Italian.take_cover(&t("1:00", Some("AM"))), "Al riparo entro l'1:00 AM");
     }
 
     #[test]
