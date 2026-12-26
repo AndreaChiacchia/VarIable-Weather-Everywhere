@@ -1,6 +1,6 @@
 //! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
 
-use crate::brain::{Fades, Kind, LongSpells, Partner, SunnyBreaks, Variance, Weather};
+use crate::brain::{Fades, Kind, LongSpells, MOST_SPELL_MINUTES, Partner, SunnyBreaks, Variance, Weather};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -29,6 +29,8 @@ pub struct Config {
     pub rain_fix: bool,
     /// The phone's Weather app forecasts the mod's weather (PengVIn).
     pub phone_forecast: bool,
+    /// The mod's own weather app on the phone (PengVIn).
+    pub phone_app: bool,
     /// Time skipped by sleeping goes by for the mod's weather too (PengVIn).
     pub sleep: bool,
     /// A file with the weather to come and what the phone was told, for people to read.
@@ -58,8 +60,8 @@ impl Default for Config {
             fair_share: 25,
             light_share: 20,
             sunny_breaks: SunnyBreaks::Normal,
-            spell_minutes_min: 10,
-            spell_minutes_max: 90,
+            spell_minutes_min: 20,
+            spell_minutes_max: 180,
             long_spells: LongSpells::Rare,
             variance: Variance::High,
             fades: Fades::Varied,
@@ -68,6 +70,7 @@ impl Default for Config {
             seasonal: true,
             rain_fix: false,
             phone_forecast: true,
+            phone_app: true,
             sleep: true,
             schedule: true,
             force: None,
@@ -99,7 +102,7 @@ pub const DEFAULT_INI: &str = "\
 ; Each next weather is drawn, so no two spells are the same; similar weathers are likelier.
 ; About one weather in three is a mix of two, such as clouds and overcast, whose shares wander while
 ; it lasts.
-; A spell lasts from spell_minutes_min to spell_minutes_max (about 35 minutes on average).
+; A spell lasts from spell_minutes_min to spell_minutes_max (about 75 minutes on average).
 ; The time of day shapes the weather: mist and fog gather before dawn and fog is gone by
 ; mid-morning, heat haze hangs over midday, thunderstorms build in the afternoon and fade
 ; overnight, and a storm never breaks straight out of a light sky (clouds or rain come first).
@@ -107,8 +110,10 @@ pub const DEFAULT_INI: &str = "\
 ; passing shower, never straight out of a storm.
 ; The weather carries on where it was after a save loads, a mission or a restart of the game
 ; (VarIableWeather.state remembers it; delete that file to start afresh).
-; It is planned about a day of the game's ahead, and the plan is kept. Changing the settings for the
-; spells, the weathers or the fades below draws a new one.
+; It is planned about a day of the game's ahead, and the plan is kept, also when you change the
+; settings below or install a new version: those count for the weathers planned after it. Only what you
+; turn off is gone at once: the plan is drawn anew from the first weather that can't come any more. To
+; have all of it drawn anew, delete VarIableWeather.state while the game is closed.
 
 [weather]
 ; 1 = on, 0 = the whole mod off.
@@ -119,13 +124,14 @@ enabled = 1
 fair_share = 25
 light_share = 20
 
-; Sunny and clear skies in changeable spells, a few minutes at a time: off, few, normal or many.
+; Sunny and clear skies in changeable spells, 8 to 16 minutes at a time: off, few, normal or many.
 ; Storm systems never have any.
 sunny_breaks = normal
 
-; How long a spell lasts, in real minutes of play.
-spell_minutes_min = 10
-spell_minutes_max = 90
+; How long a spell lasts, in real minutes of play. (10 and 90, which this file had up to 1.0.0, when
+; weathers were half as long, count as 20 and 180.)
+spell_minutes_min = 20
+spell_minutes_max = 180
 
 ; Long spells, on top of those: rainy (drizzle, showers and rain, with short breaks), grey (overcast,
 ; clouds and mist) or sunny (open skies and a few clouds), for half a day of the game's to a day, now
@@ -135,19 +141,18 @@ spell_minutes_max = 90
 ;   sometimes = one in about 4
 long_spells = rare
 
-; How restless the weather is (the game's weather drifts in over the map, so a storm
-; takes a couple of real minutes to roll over you):
-;   low     = each weather lasts 6 to 16 minutes, storm systems rare
-;   medium  = 5 to 14 minutes, a storm system now and then
-;   high    = 4 to 12 minutes, storm systems often
-;   extreme = 3 to 8 minutes, storm systems half the time
-; Now and then one weather lasts longer (up to about 45 minutes), storms most of all. In a fair
-; spell the sun stays longer (with high, 12 to 30 minutes) and the clouds pass sooner.
+; How restless the weather is:
+;   low     = each weather lasts 12 to 32 minutes, storm systems rare
+;   medium  = 10 to 28 minutes, a storm system now and then
+;   high    = 8 to 24 minutes, storm systems often
+;   extreme = 6 to 16 minutes, storm systems half the time
+; Now and then one weather lasts longer (up to about an hour and a half), storms most of all. In a
+; fair spell the sun stays longer (with high, 24 to 60 minutes) and the clouds pass sooner.
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
-;   varied = each its own: about three quarters take 1 to 3 minutes (75 seconds at the quickest), and
-;            one in eight or nine is a slow one of 5 to 12 minutes (at most about two thirds of the
+;   varied = each its own: about three quarters take 2.5 to 6 minutes, and
+;            one in eight or nine is a slow one of 10 to 24 minutes (at most about two thirds of the
 ;            time the new weather lasts)
 ;   even   = always 45 to 90 seconds
 fades = varied
@@ -179,6 +184,11 @@ rain_fix = 0
 ; PengVIn only. 0 = the game's own forecast, which knows nothing of the mod.
 phone_forecast = 1
 
+; 1 = the phone has the mod's own app too, Weather+ (Meteo+ in Italian): the weather now and what
+; it is a mix of, the hours and the day to come, when it rains and how much, tomorrow, and a warning
+; before a hurricane. Under PengVIn 0.3.2 or newer only. 0 = no such app.
+phone_app = 1
+
 ; 1 = the weather moves on while you sleep: you wake up in the weather that was coming for that
 ; hour. The same for anything else that skips time outside a mission. Under PengVIn only.
 ; 0 = the weather waits for you, as it was when you went to bed.
@@ -193,7 +203,7 @@ schedule = 1
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
 ; Thunderstorm, Rain, Rain (summer)...). It is there as soon as you load in. A mix of two works
 ; too, any two, with the shares you give it: force = Clouds 60% + Overcast 40%
-; Story missions still get their own weather. none = the spells as usual.
+; Story missions still get their own weather. none = the spells as usual, from where they were.
 force = none
 
 [dev]
@@ -287,6 +297,9 @@ fn weather_or_mix(v: &str) -> Option<(Weather, Option<Partner>)> {
     (weather != other).then_some((weather, Some(Partner { weather: other, percent: percent as u8, swing: 0, seed: 0 })))
 }
 
+/// How long spells were, least and most, in the settings file up to 1.0.0.
+const OLD_SPELL_MINUTES: (u64, u64) = (10, 90);
+
 /// Reads the settings; each line it could not use is reported in `problems`.
 pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
     let mut c = Config::default();
@@ -305,11 +318,11 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "fair_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.fair_share = p).is_some(),
             "light_share" => v.parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.light_share = p).is_some(),
             "sunny_breaks" => SunnyBreaks::parse(v).map(|x| c.sunny_breaks = x).is_some(),
-            "spell_minutes_min" => v.parse::<u64>().ok().filter(|&m| (2..=600).contains(&m)).map(|m| c.spell_minutes_min = m).is_some(),
-            "spell_minutes_max" => v.parse::<u64>().ok().filter(|&m| (2..=600).contains(&m)).map(|m| c.spell_minutes_max = m).is_some(),
+            "spell_minutes_min" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_min = m).is_some(),
+            "spell_minutes_max" => v.parse::<u64>().ok().filter(|&m| (2..=MOST_SPELL_MINUTES).contains(&m)).map(|m| c.spell_minutes_max = m).is_some(),
             // Before 0.2: in-game hours, about two real minutes each on the mod's clock now.
-            "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(600)).is_some(),
-            "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(600)).is_some(),
+            "spell_hours_min" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_min = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
+            "spell_hours_max" => v.parse::<u64>().ok().filter(|&h| (1..=240).contains(&h)).map(|h| c.spell_minutes_max = (h * 2).min(MOST_SPELL_MINUTES)).is_some(),
             "long_spells" => LongSpells::parse(v).map(|x| c.long_spells = x).is_some(),
             "variance" => Variance::parse(v).map(|x| c.variance = x).is_some(),
             "fades" => Fades::parse(v).map(|x| c.fades = x).is_some(),
@@ -324,6 +337,7 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
             "seasonal" => flag(v).map(|b| c.seasonal = b).is_some(),
             "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
             "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
+            "phone_app" => flag(v).map(|b| c.phone_app = b).is_some(),
             "sleep" => flag(v).map(|b| c.sleep = b).is_some(),
             "schedule" => flag(v).map(|b| c.schedule = b).is_some(),
             "force" => {
@@ -351,6 +365,12 @@ pub fn parse(text: &str, problems: &mut Vec<String>) -> Config {
         if !ok {
             problems.push(format!("line {}: \"{v}\" is not a value {k} takes; kept the default", n + 1));
         }
+    }
+    // A settings file from before 1.1, with the lengths it came with: weathers last twice as long now, and a
+    // spell of the old length would have room for two of them only.
+    if (c.spell_minutes_min, c.spell_minutes_max) == OLD_SPELL_MINUTES {
+        let new = Config::default();
+        (c.spell_minutes_min, c.spell_minutes_max) = (new.spell_minutes_min, new.spell_minutes_max);
     }
     if c.spell_minutes_max < c.spell_minutes_min {
         problems.push(format!(
@@ -460,6 +480,11 @@ mod tests {
         let c = parse("spell_minutes_min = 10\nspell_minutes_max = 5\n", &mut p);
         assert_eq!((c.spell_minutes_min, c.spell_minutes_max), (10, 10));
         assert_eq!(p.len(), 1);
+        // The lengths every settings file came with up to 1.0.0 are the new ones; any others are kept.
+        let old = "spell_minutes_min = 10\nspell_minutes_max = 90\n";
+        let spells = |text: &str| Some(parse(text, &mut Vec::new())).map(|c| (c.spell_minutes_min, c.spell_minutes_max));
+        assert_eq!([spells(old), spells("")], [Some((20, 180)); 2]);
+        assert_eq!([spells(&old.replace("90", "91")), spells(&old.replace("10", "15"))], [Some((10, 91)), Some((15, 90))]);
         // The old setting, in in-game hours.
         let mut p = Vec::new();
         let c = parse("spell_hours_min = 4\nspell_hours_max = 48\n", &mut p);

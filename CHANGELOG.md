@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.1.0 (26 December 2026)
+
+- The plan keeps its hours of the game's day. The game's clock runs at another speed from one hour to the
+  next (1.2 to 8 seconds a minute), and the same hour from one day to the next. The plan went by minutes of
+  play, so everything still to come moved to other hours when that speed changed. Now the hours stay, and
+  the minutes of play give way. A weather is drawn to last minutes of play by how fast its hours usually go,
+  also those not timed yet, and no change gets quicker than before (#17).
+- A loaded save or a mission that sets the game's clock leaves the plan at its hours too. With a save loaded or
+  a mission tried again, the plan is the one from that moment. And a restart of the game no longer moves some
+  of the hours by a few minutes (#17).
+- A game's clock that a mission stops, slows down or runs fast moves no planned weather. While it stands
+  still, the weather waits, and only goes on by itself after 15 minutes of play (#17).
+- After a mission the mod waits until the game's clock runs by itself again. It took over in the last part of
+  one, where the mission's flag is off already (#17).
+- When the game drops a mission's own sky as the mission ends, the mod puts it back at once, keeps it as it is,
+  and then changes to the planned weather as slowly as at any other time. Where it can't, the first change
+  takes 6 to 8 minutes of play (#17).
+- A change of the mod's no longer begins over one that a mission has just begun, or under one that it still has
+  running as it ends (#17).
+- The log has the time of day on each line, and tells of weather changes that something else lays over the
+  sky (#17).
+- Scripts that reset the weather again and again no longer turn mixes and slow changes off until the next
+  start of the game (#17).
+- The phone always has an icon and a temperature for the mod's weather. The light overcast that the mod
+  used is one the phone knows nothing about: its home screen, the game's Weather app and Weather+ showed 0
+  degrees and no icon in it. It is the game's other light overcast now, and at the start the mod leaves out
+  any weather that the phone has no icon for. The log lists the icons (#16).
+- Weather+ is in Italian when the game is, and is called "Meteo+" then. In any other language it is in
+  English (#16).
+- Weather+ is on the phone in the place of the game's Weather app, with a PengVIn that can do that (this
+  fork's). The game's app is back when the mod is off or stops, or with `phone_app = 0`. With any other
+  PengVIn both are there (#16).
+- Weather+ has the phone's own sounds: going from card to card sounds as going from app to app, opening a
+  card as opening an app, and Back as in the game's Weather app. The names are from the game's data (#16).
+- The temperatures of later hours and of tomorrow are those of that hour, as in the game's own forecast: in
+  Weather+ and in what the game's Weather app is told. They were as warm as now before (#16).
+- A mix has a temperature between those of its two weathers, as on the phone's home screen: in Weather+ and
+  in what the game's Weather app is told (#16).
+- Weather+: the other weather of a mix shows better in the icon (the sun behind clouds, haze, a storm in the
+  rain), overcast has an icon of its own, and a sunny weather is called clear by night (#16).
+- The weather planned stays when you change the settings or update the mod; they count for what is planned
+  after it. Only what you turn off ends the plan early, and `force` only holds it up (#17).
+- New: Weather+, the mod's own app on the phone (PengVIn 0.3.2 or newer). It has the weather now with
+  the shares of a mix, the next hours, when it rains and how much, the next 24 hours, tomorrow, and a
+  warning a day ahead of a hurricane. `phone_app = 0` leaves it out (#16).
+- Everything takes twice as long: the changes (2.5 to 10 minutes, the slow ones up to 24), the weathers and
+  the spells. Clouds have the time to come in, and the sky is settled as much of the time as before, with
+  the same odds. `spell_minutes_min` and `spell_minutes_max` are 20 and 180 now. A settings file that
+  still has 10 and 90 counts as those (#15).
+- The log tells how the game itself spreads the clouds of a new weather, and its own weather schedule. It is
+  only read (#15).
+- The guide and the settings file say how clouds come in as the game does it. They don't form nearby and
+  roll over you (#15).
+
 ## 1.0.0 (25 December 2026)
 
 The first version of this fork, for PengVIn. It is the original mod's 0.2.3 with its pull request 7

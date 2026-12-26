@@ -15,7 +15,7 @@ below.
 
 ## What you get
 
-The weather comes in **spells** of 10 to 90 minutes of play:
+The weather comes in **spells** of 20 minutes to 3 hours of play:
 
 | Spell | Share of the time | What it is like |
 |---|---|---|
@@ -28,12 +28,15 @@ The weather comes in **spells** of 10 to 90 minutes of play:
 * **No two are the same.** Each next weather is drawn, not taken from a list. The time of day counts:
   mist towards dawn, haze at midday, thunderstorms in the afternoon.
 * **It builds up and clears.** Clouds come before rain, and rain eases off before the sun is back.
-* **Slow, smooth changes.** The whole sky fades, over 75 seconds to 12 minutes.
+* **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes.
 * **Mixes.** About one weather in three is two at once, such as 60% clouds and 40% overcast, and the
   shares wander while it lasts.
 * **Spring, summer and autumn versions** of the weathers, at random in any chapter.
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
   its weather a day ahead and keeps to the plan.
+* **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
+  a mix of, when it rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a
+  hurricane. In English, and in Italian as Meteo+.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
 * **It carries on** where it was when you load a save or restart the game.
 * **Missions keep their own weather.** The mod steps aside for it, and comes back after the mission.
@@ -43,8 +46,8 @@ More about each of these, and how often each weather comes:
 
 ## Install
 
-You need PengVIn 0.3.1 or newer. An older one with native mods runs the mod too, but without the
-phone's forecast and the sleep.
+You need PengVIn 0.3.2 or newer. An older one with native mods runs the mod too, but without Weather+,
+and before 0.3.1 also without the phone's forecast and the sleep.
 
 1. Unpack `VarIableWeather-<version>-pengvin.zip` and copy the `VarIableWeather` folder into your mods
    folder.
@@ -56,7 +59,7 @@ phone's forecast and the sleep.
 
 **To update**, replace the files in that folder, but keep your own `VarIableWeather.ini` if you
 changed it: the one in the ZIP has the default settings. A setting your file doesn't have yet gets its
-default.
+default. The weather planned stays as it was ([when it doesn't](#settings)).
 
 **To uninstall**, delete the `VarIableWeather` folder, and `.pengvin/data/VarIableWeather/` in the
 mods folder.
@@ -70,24 +73,31 @@ for it is still here, but this version hasn't been built or tried there:
 They are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value, save, and
 restart the game.
 
+The weather is planned about an in-game day ahead, and that plan stays when you change the settings or
+update the mod: new spell, weather and mix settings count for the weathers planned after it. What you
+turn off (hurricanes, sunny breaks, a kind of spell) doesn't come any more: the plan is drawn anew from
+the first such weather on. To have all of it drawn anew, delete `VarIableWeather.state`
+([where it is](#files)) while the game is closed.
+
 | Setting | Default | |
 |---|---|---|
 | `enabled` | `1` | `0` turns the whole mod off. |
 | `fair_share` | `25` | Percent of the time in fair spells, leaving out the long spells. For more storms, lower this and `light_share`. |
 | `light_share` | `20` | Percent of the time in light spells, leaving out the long spells. `0`: none. |
 | `sunny_breaks` | `normal` | Sun in changeable spells: `off`, `few`, `normal` or `many`. |
-| `spell_minutes_min`, `spell_minutes_max` | `10`, `90` | How long a spell lasts, in real minutes of play. |
+| `spell_minutes_min`, `spell_minutes_max` | `20`, `180` | How long a spell lasts, in real minutes of play. (`10` and `90`, from a settings file up to 1.0.0, count as these.) |
 | `long_spells` | `rare` | `off`, `rare` (one in about 10 in-game days) or `sometimes` (one in about 4). |
-| `variance` | `high` | How restless the weather is: `low` (each lasts 6 to 16 minutes, few storm systems), `medium` (5 to 14), `high` (4 to 12, storm systems often) or `extreme` (3 to 8, storm systems half the time). |
-| `fades` | `varied` | How long a change takes: `varied` (75 seconds to 12 minutes, about three quarters of them 1 to 3) or `even` (always 45 to 90 seconds). |
+| `variance` | `high` | How restless the weather is: `low` (each lasts 12 to 32 minutes, few storm systems), `medium` (10 to 28), `high` (8 to 24, storm systems often) or `extreme` (6 to 16, storm systems half the time). |
+| `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, about three quarters of them up to 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
 | `seasonal` | `1` | The spring, summer and autumn versions too. `0`: the general ones only. |
 | `rain_fix` | `0` | `1`: for a game where rain weathers bring clouds but no rain. Under PengVIn it rains without it. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |
+| `phone_app` | `1` | The mod's own app on the phone, Weather+. `0`: no such app. |
 | `sleep` | `1` | The weather moves on while you sleep or skip time. `0`: it waits for you. |
 | `schedule` | `1` | Keep a readable [schedule](#files) of the weather. `0`: no such file. |
-| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Rain (summer)`, or one mix, such as `Clouds 60% + Overcast 40%`. |
+| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Rain (summer)`, or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |
 | `dev` | `0` | [Development mode](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md): keys to change the weather, and a detailed log. |
 
 ## Files
@@ -99,7 +109,7 @@ All of these are in the mods folder:
 | `VarIableWeather/VarIableWeather.ini` | The settings. |
 | `.pengvin/logs/` | The mod's log. Look there first if something seems off. |
 | `.pengvin/data/VarIableWeather/VarIableWeather.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-schedule)). |
-| `.pengvin/data/VarIableWeather/VarIableWeather.state` | Where the weather was and what is planned. Delete it to start the weather afresh. |
+| `.pengvin/data/VarIableWeather/VarIableWeather.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
 
 ## Known limits
 
@@ -107,8 +117,8 @@ All of these are in the mods folder:
   mod's next change goes over it.
 * A mission that only holds a weather, in the middle of one of the mod's fades, makes the sky cut to
   it.
-* A mission or a loaded save that sets the game's clock leaves the planned weathers as they are, at
-  other times of day. Forecasts from before that are off by as much.
+* An older save loaded, from another day than any the mod has been in since the game was started, has the
+  planned weathers at their times of day, but not on their dates.
 
 ## What is different from the original
 
@@ -159,6 +169,9 @@ The original builds on, and so does this:
 * **VODKA's Rain Fix** (GPL-3.0-or-later, github.com/skuza-oss/vodka, #2326 by kGierek, from Enlil's
   fix): the kinds it covers, and giving the game's presets back in missions.
 * **MinHook** by Tsuda Kageyu (BSD-2-Clause), via the `minhook` crate (MIT).
+
+Weather+ is drawn with **tiny-skia** (BSD-3-Clause), **ttf-parser** and **zune-jpeg** (MIT), in the font
+**Inter Tight** (SIL Open Font License). Their licences are in `THIRD-PARTY.txt`.
 
 ## Licence
 

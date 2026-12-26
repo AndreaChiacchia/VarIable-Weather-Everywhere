@@ -55,7 +55,10 @@ pub unsafe fn vwe_read(dst: *mut c_void, src: *const c_void, n: usize) -> i32 {
 }
 
 /// A guarded call of a game function: its `rax`, or the signal it raised.
-unsafe fn call(f: *mut c_void, args: &[u64]) -> Result<u64, i32> {
+///
+/// # Safety
+/// `f` is a function of the game's that takes `args`.
+pub unsafe fn call(f: *mut c_void, args: &[u64]) -> Result<u64, i32> {
     let Some(h) = host() else { return Err(FAILED) };
     let (mut rax, mut signal) = (0u64, 0u32);
     // SAFETY: guarded by the host; the caller vouches for the function and its arguments.
@@ -134,6 +137,29 @@ pub fn ticks_ms() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 60_000
 }
 
+/// The time of day here (the host's log has none).
+pub fn time_of_day() -> String {
+    /// C's `struct tm`, as glibc has it.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Tm {
+        sec: i32,
+        min: i32,
+        hour: i32,
+        date: [i32; 6],
+        gmtoff: i64,
+        zone: usize,
+    }
+    unsafe extern "C" {
+        fn localtime_r(time: *const i64, out: *mut Tm) -> *mut Tm;
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let mut t = Tm::default();
+    // SAFETY: both are ours, and the struct is as large as C's.
+    unsafe { localtime_r(&now, &mut t) };
+    format!("{:02}:{:02}:{:02}", t.hour, t.min, t.sec)
+}
+
 pub fn seed() -> u64 {
     let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
     t ^ ((std::process::id() as u64) << 32)
@@ -156,6 +182,16 @@ pub fn key_taken() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_of_day_has_the_minutes_of_the_clock() {
+        // (The hours are the time zone's.)
+        let minute = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 60 % 60;
+        let (before, t, after) = (minute(), time_of_day(), minute());
+        let parts: Vec<u64> = t.split(':').map(|x| x.parse().unwrap()).collect();
+        assert!(parts.len() == 3 && parts[0] < 24 && parts[2] < 61, "{t}");
+        assert!([before, after].iter().any(|m| m % 15 == parts[1] % 15), "{t}: {before} to {after}");
+    }
 
     #[test]
     fn a_pointer_is_swapped_only_from_what_was_expected() {

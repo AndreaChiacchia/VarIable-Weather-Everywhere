@@ -16,18 +16,22 @@ inner workings in [how-it-works.md](how-it-works.md).
 All of it is the mod's: the game's own weather for the chapter doesn't play in free roam, so a fair
 spell is the same in every chapter. Missions keep their own weather.
 
-**Lengths.** A spell lasts 10 to 90 minutes of play, about 35 on average. Within it a weather usually
-lasts 4 to 12 minutes (`variance = high`), now and then up to about 45, storms most of all. A sunny
-break in a changeable spell lasts 4 to 8. In a fair spell the open sky lasts 12 to 30 minutes at a
-time, and what passes through it 4 to 8.
+**Lengths.** A spell lasts 20 to 180 minutes of play, about 75 on average. Within it a weather usually
+lasts 8 to 24 minutes (`variance = high`), now and then up to about an hour and a half, storms most of
+all. A sunny break in a changeable spell lasts 8 to 16. In a fair spell the open sky lasts 24 to 60
+minutes at a time, and what passes through it 8 to 16. The sky is changing for about a quarter of the
+time, and settled for the rest. All of this is about: the plan goes by the game's clock, whose hours go by
+faster on one day than on the next, and its hours are what stays. An hour that goes twice as fast as it
+usually does has half as much of a weather in it. The changes don't get quicker than their shortest, two and
+a half minutes, but where the weather itself is soon over.
 
 **What follows what.** A fair or light spell is always followed by a changeable one or a storm system
 (unless their shares come to more than half). One stretch of steady rain and storms never outlasts
-about an hour and a half.
+about three hours of play.
 
 **Long spells.** About once in 10 in-game days a long spell comes: rainy (almost half of them), grey
 or sunny. It lasts half an in-game day to a day, one in seven up to two, so it can rain for a day or
-two on end. An in-game day is two to three hours of play. The weather still changes every few minutes,
+two on end. An in-game day is about two hours of play. The weather still changes now and then,
 but only among that spell's few (one in a mix may be from outside them, mostly a close one), and a
 long rain eases to showers and drizzle in between. There is no thunder and no storm in one, there are
 never two in a row, and a rainy one doesn't come next to a storm system.
@@ -47,12 +51,11 @@ never two in a row, and a rainy one doesn't come next to a storm system.
   never drop straight away: clouds thicken, or rain starts first. Loading partway into a storm can
   still land on any weather.
 * **No two fades alike.** Every change takes its own time, whatever the two weathers are: about three
-  quarters take 1 to 3 minutes, 75 seconds at the quickest, and one in eight or nine is a slow one of
-  5 to
-  12. A fade takes half of the time the new weather lasts at most, a slow one two thirds. Only for a
-      weather that is over within two minutes it is quicker, down to half a minute. `fades = even`
-      always takes 45 to 90 seconds. The mod moves the sky along a little every frame, so that all of
-      it fades and nothing jumps at the end. Only loading in and dark screens are instant.
+  quarters take 2.5 to 6 minutes, and one in eight or nine is a slow one of 10 to 24. A fade takes half
+  of the time the new weather lasts at most, a slow one two thirds. Only for a weather that is over
+  within four minutes it is quicker, down to one minute. `fades = even` always takes 45 to 90 seconds.
+  The mod moves the sky along a little every frame, so that all of it fades and nothing jumps at the
+  end. Only loading in and dark screens are instant.
 * **Mixes of two.** About one weather in three is two at once: clouds 60% and overcast 40%, say. Who
   goes with whom is a matter of odds, with nothing ruled out for being odd: mostly a close one, one in
   five or so a step further off, a few further still, and once in a long while sun with a storm. The
@@ -66,25 +69,38 @@ never two in a row, and a rainy one doesn't come next to a storm system.
   or a hurricane. They start and stop halfway through a fade. In a mix they come further apart, the
   smaller the thundery share.
 
-The game's weather drifts across the map: after a change, the new clouds and rain form nearby and roll
-over you within a couple of real minutes. Each weather lasts long enough for its clouds to arrive.
+The game doesn't thicken the sky everywhere at once. It spreads the clouds of the new weather over its
+whole map in a fixed order, and the rain falls from the clouds there are. That takes exactly as long as
+the fade, and over any one place it is quicker. So with a short fade clouds seem to appear, and with a slow
+one you can see them come. The wind moves the clouds all the time, but it doesn't bring the new ones in.
 
 ## How it goes with the game
 
 * **It is planned a day ahead.** The mod draws its weathers about a day of the game's ahead, writes
   the plan down and keeps to it: new ones are only ever added at its end. The phone's forecast, the
-  schedule and a night's sleep all go by it. It follows the game's clock, so a dark screen or a
-  cutscene doesn't shift it. If the game's clock is set (a mission, a loaded save), the weathers
-  planned stay the same, at other times of day. Changing the settings for the spells, the weathers or
-  the fades draws a new plan.
+  schedule and a night's sleep all go by it. A weather planned for 15:00 comes at 15:00, however fast
+  the game's clock runs until then. If that clock is set (a mission, a loaded save), the plan stays at its
+  hours as well: the weather goes on to the one planned for then. Back at a time that the mod has been at
+  before (a save from then, a mission tried again), the plan is the one from then. Only a jump on by over two
+  days, or back by over three hours to a time it hasn't been at since the game was started, leaves out the
+  dates: then the weathers planned come at their times of day from there on.
+* **The plan outlasts updates and new settings.** They count for the weathers planned after it. Only what
+  you turn off is gone at once: hurricanes, sunny breaks, a share of 0 or long spells. The plan stays up
+  to the first weather that can't come any more, and is new from there on (if that is the weather there
+  is now, a new spell starts). Without `seasonal` the planned weathers come in their general version, and
+  without `mixes` unmixed. A planned fade that the `fades` setting has no more gets another length. With
+  `force`, or with `enabled = 0`, the plan waits. To have it all drawn anew, delete `VarIableWeather.state` while
+  the game is closed.
 * **The weather carries on.** Loading a save, a mission setting the time, or restarting the game
   doesn't start it over: it picks up where it was. When you load in, the weather is there straight
   away. The very first time, it starts partway through a spell, so you may load straight into a storm.
 * **Missions are left alone.** When a mission sets its own weather, the mod hands the weather back so
-  the mission plays with it, and takes over again about 20 seconds after the mission ends. It goes on
-  from the sky the mission left: over a clear or cloudy one the clouds build first. Then it is back to
-  the plan, mostly within an hour of the game's. Side jobs that leave the weather alone keep the mod's
-  weather. Loading screens, fades and character switches pause it without undoing anything.
+  the mission plays with it, and takes over again once the mission has really ended ([how it
+  tells](how-it-works.md#missions)). Until then the sky stays as the mission had it, also where the game would
+  drop it in one go in front of you. The change from there is one like any other. Where that sky is gone all the
+  same, it takes 6 to 8 minutes of play. Over a clear or cloudy sky the clouds build first. The hours of the
+  plan stay, so a weather planned for just then can be missing. Side jobs that leave the weather alone keep the
+  mod's weather. Loading screens, fades and character switches pause it without undoing anything.
 * **A weather left behind is taken back.** If a mission or a script leaves a weather held when it is
   over, the mod fades back to its own. That includes a weather you hold with a menu. Where it could
   still be a mission's, it waits first ([how long](how-it-works.md#missions)).
@@ -92,7 +108,33 @@ over you within a couple of real minutes. Each weather lasts long enough for its
   Of a mix it shows the stronger one. A mission can still hold it up, or move it by setting the clock.
 * **It doesn't wait while you sleep.** It moves on with the clock, so you sleep through the rain and
   wake up in the weather the forecast had for that hour. The same goes for anything else that skips
-  time in free roam. Loading a save, or a mission that sets the clock, leaves the weather as it is.
+  time in free roam.
+
+## Weather+
+
+The mod's own app is on the phone with PengVIn 0.3.2 or newer: in the place of the game's Weather app if
+PengVIn can do that, else beside it. The game's is back when you play without the mod. When the
+game is in Italian it is too, and is called Meteo+; else it is in English. The game's app knows one weather
+at a time and six moments ahead; this one shows the plan itself.
+
+![Now, Rain, Next 24 hours, Tomorrow and a hurricane warning](weather-plus.jpg)
+
+* **The first page** has the weather now with the shares of a mix, when the rain stops or the next one
+  starts, the next five hours, the rain of the next six hours, the next 24 hours, today and tomorrow,
+  sunset, sunrise and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back
+  goes back, and closes the app on the first page.
+* **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
+  hours, and each shower.
+* **Next 24 hours**: each weather, and what it is a mix of.
+* **Tomorrow**: the afternoon in short, the four parts of the day, and each weather from 6:00 on.
+* **A hurricane warning** is on top of the first page from a day before the hurricane.
+
+It goes by the same plan as the forecast in the game's app. What is more than a day ahead isn't fixed yet
+and can still change. How heavy the rain is goes by the kind of weather: some of the game's rain weathers
+stay dry, more so in a mix, and the app can't know that ("A few drops" is rain that only the weaker weather
+of a mix has). In a mission it shows the mission's weather, and the plan as it would go on from there.
+Temperatures are those of the hour they stand at, and both they and times are in the units of your game
+settings. `phone_app = 0` leaves the app out.
 
 ## How often each weather comes
 

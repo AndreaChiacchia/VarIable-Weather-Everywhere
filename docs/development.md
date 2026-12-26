@@ -30,8 +30,12 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
 | `src/names.rs` | The two names the game has for most weathers. |
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
+| `src/app/` | Weather+, the mod's app on the phone: what it tells (`report.rs`), its texts (`words.rs`), its pages (`pages.rs`), how they are drawn (`draw.rs`), its sounds (`sound.rs`), and its place on the phone (`host.rs`). |
+| `src/heat.rs` | How warm a weather will be at an hour, from the game's own curves. |
+| `src/left_sky.rs` | The sky a mission leaves: seen to jump, put back and kept. |
 | `src/state.rs`, `src/config.rs` | What is remembered over a restart, and the settings. |
 | `src/rain.rs` | The rain fix. |
+| `src/clouds.rs` | How the game itself spreads new clouds, read for the log. |
 | `src/game.rs`, `src/hook.rs` | The game's commands and tables. |
 | `src/pengvin.rs`, `src/dll.rs`, `src/os/` | The entry under PengVIn and on Windows, and what differs between the two. |
 
@@ -47,6 +51,15 @@ a `game_scarlett_master.exe` on disk without starting it:
 cargo run --release --example offline_check -- /path/to/game_scarlett_master.exe
 ```
 
+## The app's pages
+
+`examples/app_pages.rs` draws the pages of Weather+ as pictures of the phone's screen, for a number of
+weathers and settings:
+
+```sh
+cargo run --release --example app_pages -- /path/to/a/folder
+```
+
 ## Simulating the weather
 
 `examples/simulate.rs` shows a timeline, the time shares, the mixes and the fade lengths over any
@@ -59,6 +72,14 @@ cargo run --release --example simulate -- high 30000 42 25 20 normal rare 120 33
 The values are `variance`, the hours of play, a seed, `fair_share`, `light_share`, `sunny_breaks`,
 `long_spells`, how many real minutes an in-game day lasts, and `mixes`. All of them can be left out,
 from the end.
+
+`examples/clock_speeds.rs` plays the weather by a game's clock that runs as unevenly as the real one. It
+shows how long weathers and changes last in play by day and by night, and whether the hours told stay and
+come true. The values are `variance`, in-game days, a seed, and by how many percent an hour differs from day to day:
+
+```sh
+cargo run --release --example clock_speeds -- medium 40 1 60
+```
 
 ## Development mode
 

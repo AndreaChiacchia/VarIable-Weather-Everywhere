@@ -7,14 +7,19 @@
 //! commands the mod needs and gives it a tick on the game's script threads. Everything after that
 //! happens in [`runtime`], decided by [`brain`]; what differs between the systems is in [`os`].
 
+#[cfg(target_os = "linux")]
+pub mod app;
 pub mod brain;
 pub mod clock;
+pub mod clouds;
 pub mod config;
 #[cfg(windows)]
 pub mod dll;
 pub mod fade;
 pub mod game;
+pub mod heat;
 pub mod hook;
+pub mod left_sky;
 pub mod log;
 pub mod names;
 pub mod os;
@@ -87,6 +92,7 @@ fn bring_up(cfg: config::Config, img: &game::Image, commands: HashMap<u64, usize
     }
     let eng = game::Engine::find(img);
     let mut rt = runtime::Runtime::new(cfg, natives, eng, os::seed());
+    rt.clouds = Some(clouds::Clouds::find(img));
     rt.load_state(state);
     if !rt.prepare() {
         log!("nothing the mod can do in this build: it stays off");

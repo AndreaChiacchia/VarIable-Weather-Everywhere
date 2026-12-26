@@ -1,0 +1,665 @@
+//! What the app tells: the weather now, the plan ahead, and what follows from both, such as when the
+//! rain stops. No game and no drawing here, so it is tested.
+
+use super::draw::Icon;
+use super::words::{Day, Language, capital};
+use crate::brain::Kind;
+use crate::heat::Heat;
+
+/// How far ahead the app looks, in in-game hours: to the end of tomorrow, whatever the hour is.
+/// Beyond the mod's own plan of a day it is as the plan would go on now.
+pub const HOURS: f32 = 48.0;
+const HOUR: i64 = 60;
+pub const DAY: i64 = 24 * HOUR;
+
+/// The other weather of a mix from this share on (percent) shows in the icon.
+const SHOWS: u8 = 25;
+
+/// A weather, or a mix of two.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sky {
+    /// The stronger one of a mix; the other one, and its share in percent.
+    pub kind: Kind,
+    pub mix: Option<(Kind, u8)>,
+    /// In the player's unit.
+    pub heat: Option<Heat>,
+}
+
+/// A weather to come.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Span {
+    /// The in-game minute it comes, and how many minutes of play it is until then.
+    pub from: i64,
+    pub play: i64,
+    /// `None` where it isn't known.
+    pub sky: Option<Sky>,
+}
+
+/// Whose weather there is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    Mod,
+    /// A mission's own: the plan waits until it is over.
+    Mission,
+    /// The game's: the mod is off, or not up yet.
+    Game,
+}
+
+/// All that the app shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Report {
+    /// What it is told in: the game's.
+    pub language: Language,
+    /// The county the player is in, if the game tells.
+    pub place: Option<String>,
+    /// The in-game minute it is.
+    pub now: i64,
+    pub clock24: bool,
+    /// Kilometres an hour, not miles.
+    pub metric: bool,
+    /// Sunrise and sunset, in minutes of the day.
+    pub sun: (i64, i64),
+    /// How fast the wind is, in that unit.
+    pub wind: Option<u32>,
+    pub whose: Whose,
+    pub sky: Option<Sky>,
+    /// The weathers from now on, in order, the first one from now; empty where there is no plan.
+    pub spans: Vec<Span>,
+    /// The in-game minute the last one ends, as far as is known.
+    pub end: i64,
+}
+
+/// Whether it rains.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wet {
+    Dry,
+    /// Only the weaker weather of a mix has rain: some of it, or none.
+    Maybe,
+    /// This much of the most there is (0 to 1), as the weather is as a rule.
+    Rain(f32),
+}
+
+/// How much it rains under a weather as a rule, of the most there is. The mod knows which weather
+/// comes, not how heavy the game makes it.
+fn rain_of(k: Kind) -> f32 {
+    match k {
+        Kind::Drizzle => 0.35,
+        Kind::ShowerClear => 0.4,
+        Kind::ShowerMixed => 0.45,
+        Kind::Shower => 0.5,
+        Kind::Rain | Kind::Thunder => 0.65,
+        Kind::ThunderLightning => 0.7,
+        Kind::HeavyRain => 0.88,
+        Kind::Thunderstorm => 0.92,
+        Kind::TropicalStorm => 0.96,
+        Kind::Hurricane => 1.0,
+        _ => 0.0,
+    }
+}
+
+impl Sky {
+    /// As it is by night: a sunny sky is a clear one then.
+    fn by_night(self) -> Sky {
+        let called = |k| if k == Kind::Sunny { Kind::Clear } else { k };
+        let kind = called(self.kind);
+        let mix = self.mix.map(|(k, share)| (called(k), share)).filter(|(k, _)| *k != kind);
+        Sky { kind, mix, ..self }
+    }
+
+    pub fn wet(&self) -> Wet {
+        let (main, other) = (rain_of(self.kind), self.mix.map_or((0.0, 0.0), |(k, share)| (rain_of(k), share as f32 / 100.0)));
+        match (main > 0.0, other.0 > 0.0) {
+            (true, _) => Wet::Rain((main * (1.0 - other.1) + other.0 * other.1).max(main * 0.7)),
+            (false, true) => Wet::Maybe,
+            (false, false) => Wet::Dry,
+        }
+    }
+
+    fn rains(&self) -> bool {
+        matches!(self.wet(), Wet::Rain(_))
+    }
+
+    /// The other weather of a mix, unless a sentence has the same word for both: "showers, some showers".
+    fn said_apart(&self, l: Language) -> Option<(Kind, u8)> {
+        self.mix.filter(|&(other, _)| l.noun(other) != l.noun(self.kind))
+    }
+
+    /// "Clouds, some drizzle": the weather in a few words.
+    pub fn words(&self, l: Language) -> String {
+        let Some((other, share)) = self.said_apart(l) else { return l.name(self.kind).into() };
+        format!("{}, {}", l.name(self.kind), l.some(other, share))
+    }
+
+    /// The same in fewer: "Clouds, drizzle".
+    pub fn short_words(&self, l: Language) -> String {
+        let Some((other, _)) = self.said_apart(l) else { return l.name(self.kind).into() };
+        format!("{}, {}", l.name(self.kind), l.noun(other))
+    }
+
+    /// The other weather of a mix alone: "Some drizzle".
+    pub fn other_words(&self, l: Language) -> Option<String> {
+        self.mix.map(|(other, share)| capital(&l.some(other, share)))
+    }
+
+    /// "Thunderstorm 56%, thunder 44%".
+    pub fn shares(&self, l: Language) -> String {
+        match self.mix {
+            Some((other, share)) => format!("{} {}%, {} {share}%", l.name(self.kind), 100 - share, l.name(other).to_lowercase()),
+            None => l.name(self.kind).into(),
+        }
+    }
+
+    /// The same in fewer: "Storms 56%, thunder 44%".
+    pub fn short_shares(&self, l: Language) -> String {
+        match self.mix {
+            Some((other, share)) => format!("{} {}%, {} {share}%", capital(l.noun(self.kind)), 100 - share, l.noun(other)),
+            None => l.name(self.kind).into(),
+        }
+    }
+
+    /// The other weather of a mix shows in it: some sun behind the clouds, or rain, or a storm.
+    pub fn icon(&self, night: bool) -> Icon {
+        let by = |day, dark| if night { dark } else { day };
+        let other = self.mix.filter(|&(_, share)| share >= SHOWS).map(|(k, _)| k);
+        let either = |f: fn(Kind) -> bool| f(self.kind) || other.is_some_and(f);
+        match self.kind {
+            Kind::Hurricane => Icon::Hurricane,
+            _ if either(Kind::is_stormy) => Icon::Storm,
+            _ if either(Kind::is_wet) && either(Kind::has_open_sky) => by(Icon::SunRain, Icon::MoonRain),
+            Kind::Rain | Kind::HeavyRain => Icon::Rain,
+            _ if either(Kind::is_wet) => Icon::CloudRain,
+            Kind::Haze => by(Icon::Haze, Icon::Mist),
+            Kind::Misty | Kind::Fog => Icon::Mist,
+            k if k.is_fair() && other.is_some_and(|k| matches!(k, Kind::Haze | Kind::Misty | Kind::Fog)) => by(Icon::Haze, Icon::Mist),
+            k if k.is_fair() && other.is_none_or(Kind::is_fair) => by(Icon::Sun, Icon::Moon),
+            _ if either(Kind::has_open_sky) => by(Icon::SunCloud, Icon::MoonCloud),
+            Kind::Clouds => by(Icon::Clouds, Icon::MoonCloud),
+            Kind::LightOvercast => Icon::Clouds,
+            _ => Icon::Overcast,
+        }
+    }
+}
+
+impl Wet {
+    /// How much, in a word or three.
+    pub fn words(self, l: Language) -> &'static str {
+        match self {
+            Wet::Dry => l.say("Dry", "Asciutto"),
+            Wet::Maybe => l.say("A few drops", "Gocce"),
+            Wet::Rain(r) if r < 0.48 => l.say("Light", "Debole"),
+            Wet::Rain(r) if r < 0.8 => l.say("Moderate", "Moderata"),
+            Wet::Rain(_) => l.say("Heavy", "Forte"),
+        }
+    }
+}
+
+/// A time of day as the phone writes it: "18:33", or "6:33" and "PM".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Time {
+    pub text: String,
+    pub half: Option<&'static str>,
+}
+
+impl std::fmt::Display for Time {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.text)?;
+        self.half.map_or(Ok(()), |half| write!(f, " {half}"))
+    }
+}
+
+/// When the rain next starts or stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// It rains now, and stops then.
+    pub stops: bool,
+    /// What comes is a storm.
+    pub storm: bool,
+    pub at: i64,
+    pub play: i64,
+}
+
+/// A hurricane within a day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Warning {
+    /// From when to when.
+    pub from: i64,
+    pub to: i64,
+    /// When the storms before it start, if any do.
+    pub storms: Option<i64>,
+}
+
+/// What of a day a kind of weather makes, in a word or two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sort {
+    Sun,
+    Clouds,
+    Overcast,
+    Mist,
+    Drizzle,
+    Rain,
+    Storms,
+    Hurricane,
+}
+
+impl Sort {
+    fn of(k: Kind) -> Sort {
+        match k {
+            Kind::Sunny | Kind::Clear | Kind::HighPressure | Kind::Haze => Sort::Sun,
+            Kind::ScatteredClouds | Kind::Clouds | Kind::MixedSky => Sort::Clouds,
+            Kind::LightOvercast | Kind::Overcast | Kind::MixedHeavy | Kind::DarkOvercast => Sort::Overcast,
+            Kind::Misty | Kind::Fog => Sort::Mist,
+            Kind::Drizzle => Sort::Drizzle,
+            Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower | Kind::Rain | Kind::HeavyRain => Sort::Rain,
+            Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm | Kind::TropicalStorm => Sort::Storms,
+            Kind::Hurricane => Sort::Hurricane,
+        }
+    }
+
+    const fn words(self, l: Language) -> &'static str {
+        match self {
+            Sort::Sun => l.say("sunny", "soleggiato"),
+            Sort::Clouds => l.say("cloudy", "nuvoloso"),
+            Sort::Overcast => l.say("overcast", "coperto"),
+            Sort::Mist => l.say("misty", "foschia"),
+            Sort::Drizzle => l.say("drizzle", "pioviggine"),
+            Sort::Rain => l.say("rain", "pioggia"),
+            Sort::Storms => l.say("storms", "temporali"),
+            Sort::Hurricane => l.say("a hurricane", "uragano"),
+        }
+    }
+
+    /// Rough weather says more about a day than its length.
+    const fn counts(self) -> i64 {
+        match self {
+            Sort::Hurricane => 20,
+            Sort::Storms => 3,
+            Sort::Rain => 2,
+            _ => 1,
+        }
+    }
+}
+
+impl Report {
+    /// Where the times of `old`, told a moment ago, are all but the same, keeps them: a time worked out
+    /// anew every second goes back and forth by a minute.
+    pub fn steady(&mut self, old: &Report) {
+        const SAME: i64 = 3;
+        for i in 1..self.spans.len() {
+            let (after, before) = (self.spans[i - 1].from, self.spans.get(i + 1).map_or(i64::MAX, |s| s.from));
+            let span = &mut self.spans[i];
+            let same = |o: &&Span| o.sky == span.sky && (o.from - span.from).abs() <= SAME;
+            if let Some(o) = old.spans.iter().find(same).filter(|o| after < o.from && o.from < before) {
+                span.from = o.from;
+            }
+        }
+    }
+
+    /// Calls each weather that comes by night, or is there now, what it is by night.
+    pub fn name_nights(&mut self) {
+        let mut spans = std::mem::take(&mut self.spans);
+        for span in &mut spans {
+            if self.night(span.from.max(self.now)) {
+                span.sky = span.sky.take().map(Sky::by_night);
+            }
+        }
+        self.spans = spans;
+        if self.night(self.now) {
+            self.sky = self.sky.take().map(Sky::by_night);
+        }
+    }
+
+    /// The weathers from now to `end`: from when, to when, and what.
+    pub fn until(&self, end: i64) -> impl Iterator<Item = (i64, i64, &Span, &Sky)> {
+        let ends = self.spans.iter().skip(1).map(|s| s.from).chain([self.end]);
+        self.spans.iter().zip(ends).filter(move |(s, _)| s.from < end).filter_map(|(s, to)| Some((s.from, to, s, s.sky.as_ref()?)))
+    }
+
+    pub fn at(&self, min: i64) -> Option<&Sky> {
+        if min >= self.end {
+            return None;
+        }
+        self.spans.iter().rev().find(|s| s.from <= min)?.sky.as_ref()
+    }
+
+    pub fn night(&self, min: i64) -> bool {
+        let of_day = min.rem_euclid(DAY);
+        of_day < self.sun.0 || of_day >= self.sun.1
+    }
+
+    pub fn time(&self, min: i64) -> Time {
+        let (h, m) = (min.rem_euclid(DAY) / HOUR, min.rem_euclid(HOUR));
+        if self.clock24 {
+            return Time { text: format!("{h:02}:{m:02}"), half: None };
+        }
+        let half = Some(if h < 12 { "AM" } else { "PM" });
+        Time { text: format!("{}:{m:02}", (h + 11) % 12 + 1), half }
+    }
+
+    /// A whole hour: "19:00", or "7" and "PM".
+    pub fn hour(&self, min: i64) -> Time {
+        let time = self.time(min);
+        match time.half {
+            Some(_) => Time { text: time.text.split(':').next().unwrap_or_default().into(), half: time.half },
+            None => time,
+        }
+    }
+
+    /// Midnight at the start of the day after this one.
+    pub fn tomorrow(&self) -> i64 {
+        (self.now.div_euclid(DAY) + 1) * DAY
+    }
+
+    /// The day a time to come is on.
+    pub fn day(&self, min: i64) -> Day {
+        match min - self.tomorrow() {
+            ..0 => Day::Today,
+            0..300 => Day::Tonight,
+            _ => Day::Tomorrow,
+        }
+    }
+
+    /// The next `n` whole hours.
+    pub fn hours(&self, n: i64) -> Vec<(i64, Option<&Sky>)> {
+        let next = (self.now.div_euclid(HOUR) + 1) * HOUR;
+        (0..n).map(|i| next + i * HOUR).map(|min| (min, self.at(min))).collect()
+    }
+
+    /// Whether any rain is known to come before `end`.
+    pub fn wet_until(&self, end: i64) -> bool {
+        self.until(end).any(|(.., sky)| sky.wet() != Wet::Dry)
+    }
+
+    /// When the rain stops or starts within a day.
+    pub fn rain_change(&self) -> Option<Change> {
+        let raining = self.spans.first()?.sky.as_ref()?.rains();
+        let (from, _, span, sky) = self.until(self.now + DAY).find(|(.., sky)| sky.rains() != raining)?;
+        Some(Change { stops: raining, storm: sky.kind.is_stormy(), at: from, play: span.play })
+    }
+
+    /// The line under the weather now: what matters most of what comes.
+    pub fn headline(&self) -> String {
+        let l = self.language;
+        match (self.whose, self.rain_change()) {
+            (Whose::Mission, _) => l.say("A mission has the weather", "Meteo scelto dalla missione").into(),
+            (_, Some(c)) if c.stops => l.rain_stops(&self.time(c.at), self.day(c.at)),
+            (_, Some(c)) => l.rain_comes(c.storm, &self.time(c.at), self.day(c.at)),
+            _ if self.spans.is_empty() => String::new(),
+            _ if self.sky.as_ref().is_some_and(Sky::rains) => l.say("Rain for the next 24 hours", "Pioggia per le prossime 24 ore").into(),
+            _ => l.say("No rain for 24 hours", "Niente pioggia per 24 ore").into(),
+        }
+    }
+
+    pub fn warning(&self) -> Option<Warning> {
+        let within: Vec<_> = self.until(self.now + DAY).collect();
+        let first = within.iter().position(|(.., sky)| sky.kind == Kind::Hurricane)?;
+        let last = within[first..].iter().take_while(|(.., sky)| sky.kind == Kind::Hurricane).count() + first - 1;
+        let before = within[..first].iter().rev().take_while(|(.., sky)| sky.kind.is_stormy()).last();
+        Some(Warning { from: within[first].0, to: within[last].1, storms: before.map(|(from, ..)| *from) })
+    }
+
+    /// Tomorrow in a few words, and when it rains then.
+    pub fn tomorrow_words(&self) -> (String, String) {
+        let day = self.tomorrow();
+        let within = |from: i64, to: i64| {
+            let all = self.until(to).map(move |(a, b, _, sky)| (a.max(from), b.min(to), sky));
+            all.filter(|(a, b, _)| b > a)
+        };
+        // The day as most people are up for it: how long there is each sort, and where in the day the
+        // middle of it is (as a sum, to be divided by how long).
+        let mut sorts: Vec<(Sort, i64, i64)> = Vec::new();
+        for (a, b, sky) in within(day + 6 * HOUR, day + 22 * HOUR) {
+            let sort = Sort::of(sky.kind);
+            let (long, middle) = (b - a, (b - a) * ((a + b) / 2 - day));
+            match sorts.iter_mut().find(|(s, ..)| *s == sort) {
+                Some(s) => (s.1, s.2) = (s.1 + long, s.2 + middle),
+                None => sorts.push((sort, long, middle)),
+            }
+        }
+        // The two there is most of, in the order they come.
+        sorts.sort_by_key(|(sort, long, _)| -long * sort.counts());
+        sorts.truncate(2);
+        sorts.sort_by_key(|(_, long, middle)| middle / long);
+        let l = self.language;
+        let words = sorts.iter().map(|(s, ..)| s.words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi "));
+
+        let mut rain: Vec<(i64, i64)> = Vec::new();
+        for (a, b, _) in within(day, day + DAY).filter(|(.., sky)| sky.rains()) {
+            match rain.last_mut() {
+                Some(last) if last.1 == a => last.1 = b,
+                _ => rain.push((a, b)),
+            }
+        }
+        let rains = match rain[..] {
+            _ if words.is_empty() => String::new(),
+            [] => l.say("Dry all day", "Asciutto tutto il giorno").into(),
+            [(from, to)] if from == day && to == day + DAY => l.say("Rain all day", "Pioggia tutto il giorno").into(),
+            [(from, to)] if from == day => l.dry_from(&self.time(to)),
+            [(from, to)] => l.rain_from(&self.time(from), Some(&self.time(to)).filter(|_| to < day + DAY)),
+            [(from, _), ..] => l.rain_on_and_off(&self.time(from)),
+        };
+        (capital(&words), rains)
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// 18:03 one evening, as far on as the game's calendar is.
+    pub const NOW: i64 = 750_000 * DAY + 18 * 60 + 3;
+
+    pub fn sky(kind: Kind, mix: Option<(Kind, u8)>, degrees: i32) -> Sky {
+        Sky { kind, mix, heat: Some(Heat::Now(degrees)) }
+    }
+
+    /// The plan of the mockups: a storm now, a dry night, drizzle in the morning.
+    pub fn stormy() -> Report {
+        use Kind::*;
+        let list = [
+            (0, Thunderstorm, Some((Thunder, 44)), 28),
+            (30, Clouds, Some((Drizzle, 38)), 30),
+            (79, ScatteredClouds, None, 31),
+            (153, Clear, None, 26),
+            (244, Clouds, Some((Haze, 15)), 24),
+            (428, Clear, Some((Clouds, 43)), 29),
+            (686, Clear, None, 26),
+            (840, Overcast, None, 27),
+            (971, Drizzle, Some((Thunder, 11)), 26),
+            (1_132, Sunny, None, 29),
+            (1_255, HighPressure, None, 28),
+            (1_489, Sunny, None, 30),
+            (1_700, Clear, None, 26),
+        ];
+        let spans = list.map(|(min, kind, mix, t)| Span { from: NOW + min, play: min / 10, sky: Some(sky(kind, mix, t)) });
+        Report {
+            language: Language::English,
+            place: Some("Vice-Dale County".into()),
+            now: NOW,
+            clock24: true,
+            metric: true,
+            sun: (6 * 60 + 50, 19 * 60 + 30),
+            wind: Some(24),
+            whose: Whose::Mod,
+            sky: spans[0].sky.clone(),
+            spans: spans.to_vec(),
+            end: NOW + 2 * DAY,
+        }
+    }
+
+    /// The same with these weathers instead, each from so many in-game minutes on.
+    pub fn with(list: &[(i64, Kind)]) -> Report {
+        let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)) });
+        let spans: Vec<Span> = spans.collect();
+        Report { sky: spans.first().and_then(|s| s.sky.clone()), spans, ..stormy() }
+    }
+
+    #[test]
+    fn the_line_tells_when_the_rain_stops_or_starts() {
+        use Kind::*;
+        assert_eq!(stormy().headline(), "Rain stops at 18:33");
+        assert_eq!(with(&[(0, Clear), (244, Clouds), (971, Drizzle)]).headline(), "Rain from 10:14 tomorrow");
+        assert_eq!(with(&[(0, Clear), (428, Thunder)]).headline(), "Storms from 01:11 tonight");
+        assert_eq!(with(&[(0, Clear), (1_500, Rain)]).headline(), "No rain for 24 hours");
+        assert_eq!(with(&[(0, Rain)]).headline(), "Rain for the next 24 hours");
+        assert_eq!(with(&[]).headline(), "");
+        assert_eq!(Report { whose: Whose::Mission, ..stormy() }.headline(), "A mission has the weather");
+        assert_eq!(Report { clock24: false, ..stormy() }.headline(), "Rain stops at 6:33 PM");
+    }
+
+    #[test]
+    fn the_line_is_in_italian_in_an_italian_game() {
+        use Kind::*;
+        let said = |r: Report| Report { language: Language::Italian, ..r }.headline();
+        assert_eq!(said(stormy()), "Pioggia fino alle 18:33");
+        assert_eq!(said(with(&[(0, Rain), (971, Clear)])), "Pioggia fino a domani alle 10:14");
+        assert_eq!(said(with(&[(0, Rain), (428, Clear)])), "Pioggia fino a stanotte all'01:11");
+        assert_eq!(said(with(&[(0, Clear), (120, Rain)])), "Pioggia dalle 20:03");
+        assert_eq!(said(with(&[(0, Clear), (244, Clouds), (971, Drizzle)])), "Pioggia domani dalle 10:14");
+        assert_eq!(said(with(&[(0, Clear), (428, Thunder)])), "Temporali stanotte dall'01:11");
+        assert_eq!(said(with(&[(0, Clear)])), "Niente pioggia per 24 ore");
+        assert_eq!(said(Report { clock24: false, ..stormy() }), "Pioggia fino alle 6:33 PM");
+    }
+
+    #[test]
+    fn rain_that_only_a_mix_has_is_a_maybe() {
+        let report = stormy();
+        let wet: Vec<Wet> = report.until(NOW + DAY).map(|(.., sky)| sky.wet()).collect();
+        assert!(matches!(wet[0], Wet::Rain(r) if r > 0.75), "{wet:?}");
+        assert_eq!(wet[1], Wet::Maybe);
+        assert_eq!((wet[2], wet[8].words(Language::English)), (Wet::Dry, "Light"));
+        assert!(report.wet_until(NOW + 60) && !with(&[(0, Kind::Clear)]).wet_until(NOW + DAY));
+    }
+
+    #[test]
+    fn hours_and_times_read_as_on_the_phone() {
+        let report = stormy();
+        let hours: Vec<String> = report.hours(5).iter().map(|(min, _)| report.hour(*min).to_string()).collect();
+        assert_eq!(hours, ["19:00", "20:00", "21:00", "22:00", "23:00"]);
+        assert_eq!(report.hours(1)[0].1.unwrap().kind, Kind::Clouds);
+        let half = Report { clock24: false, ..stormy() };
+        let hours: Vec<String> = half.hours(6).iter().map(|(min, _)| half.hour(*min).to_string()).collect();
+        assert_eq!(hours, ["7 PM", "8 PM", "9 PM", "10 PM", "11 PM", "12 AM"]);
+        assert_eq!(half.time(NOW - 6 * 60).to_string(), "12:03 PM");
+        assert!(!report.night(NOW) && report.night(NOW + 120));
+    }
+
+    #[test]
+    fn a_hurricane_is_warned_of_a_day_ahead() {
+        use Kind::*;
+        assert_eq!(stormy().warning(), None);
+        let coming = with(&[(0, Clouds), (100, Thunderstorm), (200, TropicalStorm), (300, Hurricane), (420, HeavyRain)]);
+        assert_eq!(coming.warning(), Some(Warning { from: NOW + 300, to: NOW + 420, storms: Some(NOW + 100) }));
+        let here = with(&[(0, Hurricane), (90, Rain)]);
+        assert_eq!(here.warning(), Some(Warning { from: NOW, to: NOW + 90, storms: None }));
+        assert_eq!(with(&[(0, Clouds), (1_441, Hurricane)]).warning(), None);
+    }
+
+    #[test]
+    fn each_weather_has_its_icon_by_day_and_by_night() {
+        use Kind::*;
+        let icons = |kind, mix| [false, true].map(|night| sky(kind, mix, 20).icon(night));
+        for k in Kind::ALL {
+            let want = match k {
+                Sunny | Clear | HighPressure => [Icon::Sun, Icon::Moon],
+                Haze => [Icon::Haze, Icon::Mist],
+                Misty | Fog => [Icon::Mist; 2],
+                ScatteredClouds | MixedSky => [Icon::SunCloud, Icon::MoonCloud],
+                Clouds => [Icon::Clouds, Icon::MoonCloud],
+                LightOvercast => [Icon::Clouds; 2],
+                Overcast | MixedHeavy | DarkOvercast => [Icon::Overcast; 2],
+                ShowerClear | ShowerMixed => [Icon::SunRain, Icon::MoonRain],
+                Drizzle | Shower => [Icon::CloudRain; 2],
+                Rain | HeavyRain => [Icon::Rain; 2],
+                Thunder | ThunderLightning | Thunderstorm | TropicalStorm => [Icon::Storm; 2],
+                Hurricane => [Icon::Hurricane; 2],
+            };
+            assert_eq!(icons(k, None), want, "{k:?}");
+            // A little of another weather doesn't show.
+            assert_eq!(icons(k, Some((Thunder, SHOWS - 1))), want, "{k:?}");
+        }
+        for (main, other, day) in [
+            (Overcast, Sunny, Icon::SunCloud),
+            (Sunny, Clouds, Icon::SunCloud),
+            (Sunny, Clear, Icon::Sun),
+            (Sunny, Haze, Icon::Haze),
+            (Clear, Misty, Icon::Haze),
+            (Overcast, Clouds, Icon::Overcast),
+            (Rain, Clear, Icon::SunRain),
+            (Clear, Drizzle, Icon::SunRain),
+            (Rain, Overcast, Icon::Rain),
+            (Fog, Drizzle, Icon::CloudRain),
+            (Rain, Thunder, Icon::Storm),
+            (Overcast, Thunder, Icon::Storm),
+            (Hurricane, Rain, Icon::Hurricane),
+        ] {
+            assert_eq!(icons(main, Some((other, 40)))[0], day, "{main:?} and {other:?}");
+        }
+    }
+
+    #[test]
+    fn it_is_not_sunny_by_night() {
+        use Kind::*;
+        // 18:03, and dark from 19:30 to 6:50.
+        let mut r = with(&[(0, Sunny), (120, Sunny), (300, Rain), (840, Sunny)]);
+        r.spans[1].sky = Some(sky(Sunny, Some((Clear, 30)), 20));
+        r.spans[2].sky = Some(sky(Clouds, Some((Sunny, 30)), 20));
+        r.name_nights();
+        let skies: Vec<_> = r.spans.iter().map(|s| s.sky.clone().unwrap()).map(|s| (s.kind, s.mix)).collect();
+        assert_eq!(skies, [(Sunny, None), (Clear, None), (Clouds, Some((Clear, 30))), (Sunny, None)]);
+        assert_eq!(r.sky.as_ref().map(|s| s.kind), Some(Sunny));
+        // Later, with the first of them still there.
+        r.now += 100;
+        r.name_nights();
+        assert_eq!((r.sky.unwrap().kind, r.spans[0].sky.as_ref().unwrap().kind), (Clear, Clear));
+    }
+
+    #[test]
+    fn tomorrow_is_told_in_a_few_words() {
+        use Kind::*;
+        let (words, rain) = stormy().tomorrow_words();
+        assert_eq!((words.as_str(), rain.as_str()), ("Drizzle, then sunny", "Rain from 10:14 to 12:55"));
+        let (words, rain) = with(&[(0, Clear)]).tomorrow_words();
+        assert_eq!((words.as_str(), rain.as_str()), ("Sunny", "Dry all day"));
+        let (_, rain) = with(&[(0, Rain), (700, Clouds)]).tomorrow_words();
+        assert_eq!(rain, "Dry from 05:43");
+        let (words, rain) = with(&[(0, Clouds), (800, Thunder), (1_000, Clouds), (1_200, Shower)]).tomorrow_words();
+        assert_eq!((words.as_str(), rain.as_str()), ("Storms, then rain", "Rain on and off from 07:23"));
+        assert_eq!(with(&[]).tomorrow_words(), (String::new(), String::new()));
+
+        let (words, rain) = Report { language: Language::Italian, ..stormy() }.tomorrow_words();
+        assert_eq!((words.as_str(), rain.as_str()), ("Pioviggine, poi soleggiato", "Pioggia dalle 10:14 alle 12:55"));
+    }
+
+    #[test]
+    fn times_dont_go_back_and_forth() {
+        let old = stormy();
+        let mut new = stormy();
+        new.now += 1;
+        for (s, by) in new.spans.iter_mut().zip([1, 1, -2, 3, 9, 0, 0, 0, 0, 0, 0, 0, 0]) {
+            s.from += by;
+        }
+        new.steady(&old);
+        let moved: Vec<i64> = new.spans.iter().zip(&old.spans).map(|(n, o)| n.from - o.from).collect();
+        // (The first is now, and one that has really moved is told.)
+        assert_eq!(moved, [1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_mix_reads_well() {
+        use Kind::*;
+        let (en, it) = (Language::English, Language::Italian);
+        assert_eq!(sky(Thunderstorm, Some((Thunder, 44)), 0).shares(en), "Thunderstorm 56%, thunder 44%");
+        assert_eq!(sky(Thunderstorm, Some((Thunder, 44)), 0).shares(it), "Temporale 56%, tuoni 44%");
+        assert_eq!(sky(Clouds, Some((Haze, 15)), 0).words(en), "Clouds, a little haze");
+        assert_eq!(sky(Clouds, Some((Haze, 15)), 0).words(it), "Nuvoloso, lieve afa");
+        assert_eq!(sky(Clear, Some((ShowerMixed, 15)), 0).words(en), "Clear, a few showers");
+        assert_eq!(sky(Clear, Some((ShowerMixed, 15)), 0).words(it), "Sereno, rari rovesci");
+        assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).other_words(en).as_deref(), Some("Some drizzle"));
+        assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).other_words(it).as_deref(), Some("Un po' di pioviggine"));
+        assert_eq!(sky(Shower, Some((ShowerMixed, 20)), 0).words(it), "Rovesci");
+        assert_eq!(sky(Shower, Some((ShowerMixed, 20)), 0).short_words(en), "Shower");
+        assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).icon(false), Icon::CloudRain);
+        assert_eq!(sky(Clouds, Some((Haze, 15)), 0).icon(true), Icon::MoonCloud);
+        assert_eq!(sky(Clear, Some((Clouds, 43)), 0).icon(true), Icon::MoonCloud);
+    }
+}

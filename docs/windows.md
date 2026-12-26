@@ -6,8 +6,8 @@ or tried. On Windows, use [the original
 mod](https://github.com/Adstar123/VarIable-Weather-Everywhere).
 
 If you want to try this version all the same, [build it](development.md#building) and go by the notes
-below. They are the original's. What works only under PengVIn: the phone's forecast and the weather
-that moves on while you sleep.
+below. They are the original's. What works only under PengVIn: the phone's forecast, Weather+ and
+the weather that moves on while you sleep.
 
 ## Installing under larp
 

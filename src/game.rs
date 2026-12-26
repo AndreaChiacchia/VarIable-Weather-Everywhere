@@ -333,17 +333,56 @@ pub mod id {
     /// that `SET_MISSION_FLAG` (0xA57D0A7C46C570F5, VIper) writes, under the same lock (1.0.2.1:
     /// handler 0x3E86CF0, getter 0x3EB0740, setter 0x3E95DD0, the byte at 0x98F84A8).
     pub const GET_MISSION_FLAG: u64 = 0xDDDB_538E_4C47_4272;
-    /// `() -> i32`: real ms an in-game minute lasts at the base speed (see `phone::Pace`).
-    pub const GET_MILLISECONDS_PER_GAME_MINUTE: u64 = 0x9AFE_13AD_1B34_72ED;
     /// `(u32 weather, bool in the player's unit) -> f32`.
     pub const GET_WEATHER_TYPE_TEMPERATURE: u64 = 0x5071_F60B_B354_A77E;
-    /// `(u32 weather) -> u64`: its name in the phone's Weather app, 0 without one.
-    pub const GET_WEATHER_NAME: u64 = 0xB01E_03C4_CC69_9E96;
+    // What the phone shows for a weather (its home screen and its Weather app), 0 where the game has
+    // nothing. All of it is in one record of the weather's, which some weathers are without. VISE calls
+    // them the name, the name at night, the description and the icon; the phone's script uses them so:
+    /// `(u32 weather) -> u64`: its icon by day.
+    pub const GET_WEATHER_ICON: u64 = 0xB01E_03C4_CC69_9E96;
+    /// `(u32 weather) -> u64`: its icon by night.
+    pub const GET_WEATHER_NIGHT_ICON: u64 = 0x4BDD_7280_D3CB_CA51;
+    /// `(u32 weather) -> u64`: the picture behind the Weather app.
+    pub const GET_WEATHER_BACKGROUND: u64 = 0x12BE_9A65_F39C_EAC2;
+    /// `(u32 weather) -> u32`: a text, its words in the Weather app.
+    pub const GET_WEATHER_WORDS: u64 = 0xF412_902D_0218_1CB9;
     /// What the phone's Weather app asks for the hours ahead and tomorrow (see `phone`). Watched,
     /// never called.
     pub const GET_WEATHER_FORECAST: u64 = 0x1DB7_C07A_600E_A75A;
+    // What only the mod's own app asks (`app`), as the game's Weather app does.
+    /// `() -> bool`: the player's settings.
+    pub const SHOULD_USE_24_HOUR_CLOCK: u64 = 0xCBA0_BB22_FE88_30DF;
+    pub const SHOULD_USE_METRIC_TEMPERATURE: u64 = 0x8A45_54B0_00B5_50CD;
+    /// `() -> u32`: the hash of the game's language, "en" or "it".
+    pub const GET_CURRENT_LANGUAGE: u64 = 0x397C_A033_246E_825A;
+    /// `() -> f32`: hours of the day.
+    pub const GET_SUNRISE_TIME: u64 = 0x60C3_ABAF_41CD_75E1;
+    pub const GET_SUNSET_TIME: u64 = 0xCEA3_CA9C_BC0E_6009;
+    /// `() -> f32`: metres a second.
+    pub const GET_WIND_SPEED: u64 = 0xFBEE_AF5B_0048_18B1;
+    /// `(entity (two slots), bool even if dead) -> position (two slots)`.
+    pub const GET_ENTITY_COORDS: u64 = 0x6C66_0BB2_5792_A0F9;
+    /// `(position (two slots), i32 kind, area* out) -> bool`.
+    pub const READ_NEAREST_SCRIPT_AREA: u64 = 0x1011_7A64_433B_D4FA;
+    // The phone's own sounds (`app::sound`), as the game's scripts play one.
+    /// `(u32 name, i32 0) -> i32`: a set of sounds, -1 without it.
+    pub const SOUND_SET_CREATE: u64 = 0x7597_4C32_670B_A685;
+    /// `(i32 set)`: gets it ready to play from.
+    pub const SOUND_SET_LOAD: u64 = 0xA842_3A60_9903_71F0;
+    /// `(i32 set, u32 name) -> bool`.
+    pub const SOUND_SET_HAS_SOUND: u64 = 0xD983_99CE_B2DD_4D4B;
+    /// `(i32 set, u32 name, options*) -> i32`: a sound of it, -1 without it.
+    pub const SOUND_CREATE: u64 = 0xEA8B_DD2E_7DA9_31BA;
+    /// `(i32 sound)`.
+    pub const SOUND_PREPARE: u64 = 0x7D02_B81E_75B5_4F63;
+    /// `(i32 sound, options*)`.
+    pub const SOUND_PLAY: u64 = 0x8EC3_AB43_B3C1_28B2;
+    /// `(i32 sound, i32 0)`.
+    pub const SOUND_STOP: u64 = 0x39C7_B199_5522_E6E6;
+    /// `(i32 sound)`.
+    pub const SOUND_CLEANUP: u64 = 0x0640_0395_7193_92FD;
 
-    pub const ALL: [(u64, &str); 23] = [
+    pub const ALL: [(u64, &str); 41] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -364,9 +403,27 @@ pub mod id {
         (FORCE_LIGHTNING_FLASH, "FORCE_LIGHTNING_FLASH"),
         (IS_STORY_FLAG_SET, "IS_STORY_FLAG_SET"),
         (GET_MISSION_FLAG, "GET_MISSION_FLAG"),
-        (GET_MILLISECONDS_PER_GAME_MINUTE, "GET_MILLISECONDS_PER_GAME_MINUTE"),
         (GET_WEATHER_TYPE_TEMPERATURE, "GET_WEATHER_TYPE_TEMPERATURE"),
-        (GET_WEATHER_NAME, "GET_WEATHER_NAME"),
+        (GET_WEATHER_ICON, "GET_WEATHER_ICON"),
+        (GET_WEATHER_NIGHT_ICON, "GET_WEATHER_NIGHT_ICON"),
+        (GET_WEATHER_BACKGROUND, "GET_WEATHER_BACKGROUND"),
+        (GET_WEATHER_WORDS, "GET_WEATHER_WORDS"),
+        (SHOULD_USE_24_HOUR_CLOCK, "SHOULD_USE_24_HOUR_CLOCK"),
+        (SHOULD_USE_METRIC_TEMPERATURE, "SHOULD_USE_METRIC_TEMPERATURE"),
+        (GET_CURRENT_LANGUAGE, "GET_CURRENT_LANGUAGE"),
+        (GET_SUNRISE_TIME, "GET_SUNRISE_TIME"),
+        (GET_SUNSET_TIME, "GET_SUNSET_TIME"),
+        (GET_WIND_SPEED, "GET_WIND_SPEED"),
+        (GET_ENTITY_COORDS, "GET_ENTITY_COORDS"),
+        (READ_NEAREST_SCRIPT_AREA, "READ_NEAREST_SCRIPT_AREA"),
+        (SOUND_SET_CREATE, "SOUND_SET_CREATE"),
+        (SOUND_SET_LOAD, "SOUND_SET_LOAD"),
+        (SOUND_SET_HAS_SOUND, "SOUND_SET_HAS_SOUND"),
+        (SOUND_CREATE, "SOUND_CREATE"),
+        (SOUND_PREPARE, "SOUND_PREPARE"),
+        (SOUND_PLAY, "SOUND_PLAY"),
+        (SOUND_STOP, "SOUND_STOP"),
+        (SOUND_CLEANUP, "SOUND_CLEANUP"),
     ];
 }
 
@@ -392,11 +449,13 @@ pub fn bool_arg(v: bool) -> u64 {
 pub struct Natives {
     map: HashMap<u64, usize>,
     pub faults: u32,
+    /// The commands [`Natives::ask`] is done with.
+    broken: Vec<u64>,
 }
 
 impl Natives {
     pub fn new(map: HashMap<u64, usize>) -> Self {
-        Natives { map, faults: 0 }
+        Natives { map, faults: 0, broken: Vec::new() }
     }
 
     pub fn has(&self, id: u64) -> bool {
@@ -429,6 +488,25 @@ impl Natives {
             return None;
         }
         Some(r)
+    }
+
+    /// As [`Natives::call`], for what the mod can do without: a command that faults is never called
+    /// again, and its fault doesn't count towards the mod's end.
+    ///
+    /// # Safety
+    /// As [`Natives::call`].
+    pub unsafe fn ask(&mut self, id: u64, args: &[u64]) -> Option<[u64; 4]> {
+        if self.broken.contains(&id) || !self.has(id) {
+            return None;
+        }
+        let faults = self.faults;
+        // SAFETY: as the caller vouches.
+        let r = unsafe { self.call(id, args) };
+        if r.is_none() {
+            self.faults = faults;
+            self.broken.push(id);
+        }
+        r
     }
 
     /// # Safety
@@ -509,8 +587,8 @@ pub const RAIN_WRITE: Site = Site {
 };
 
 /// The start of a timed change (what `SET_WEATHER_TYPE` with blend and seconds calls): `mov [rip+X],
-/// ecx` stores the type's index, X = the `i32` index of the type changing in, -1 while none is.
-/// Only read.
+/// ecx` stores the type's index, X = the `i32` index of the type changing in, -1 while none is. The
+/// `mov [rip+Y], 0` before it starts its weight, an `f32`. Only read.
 pub const WEATHER_START_TIMED: Site = Site {
     name: "Weather_StartTimed",
     rva: 0x0237_0EB0,
@@ -519,6 +597,12 @@ pub const WEATHER_START_TIMED: Site = Site {
         0xde, 0x03, 0xc7, 0x05, 0xed, 0x52, 0x7d, 0x08, 0x00, 0x00, 0x00, 0x00, 0x89, 0x0d, 0xdb, 0x52, 0x7d, 0x08,
     ],
 };
+
+/// From that index on, the two types (`i32`, -1 none) that a script steps the state between, and before it,
+/// how far the schedule is moved (`i32` days, `f32` hours): 0xAB461E8 and 0xAB46140 on 1.0.2.1, in the same
+/// block as [`WEATHER_START_TIMED`]'s X.
+const SCRIPT_STEPS: usize = 0x38;
+const SCHEDULE_MOVED: usize = 0x70;
 
 /// The RVA a `rip`-relative operand points at: its 32-bit displacement sits at `disp_at` (from the
 /// site's start) and the instruction ends at `end`.
@@ -558,8 +642,8 @@ pub struct Engine {
     pub seasons: Option<(usize, usize)>,
     /// `f32` rain at the camera.
     pub rain: Option<usize>,
-    /// `i32` index of the type a timed change is bringing in, -1 = none.
-    pub timed: Option<usize>,
+    /// `i32` index of the type a timed change is bringing in, -1 = none, and its `f32` weight.
+    pub timed: Option<(usize, usize)>,
 }
 
 pub const WEATHER_TYPE_SIZE: usize = 56;
@@ -594,7 +678,7 @@ impl Engine {
         });
         let timed = verify(img, &WEATHER_START_TIMED).then(|| {
             let s = &WEATHER_START_TIMED;
-            b + rip_target(s.rva, s.bytes, 33, 37) as usize
+            (b + rip_target(s.rva, s.bytes, 33, 37) as usize, b + rip_target(s.rva, s.bytes, 23, 31) as usize)
         });
         Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed }
     }
@@ -616,10 +700,22 @@ impl Engine {
         Some((if plausible(t) { t } else { 0 }, read::<u32>(count_at)?))
     }
 
-    /// Whether a timed change of the weather runs. The mod starts none, so it is something else's.
-    pub fn timed_change(&self) -> bool {
-        let index = self.timed.and_then(read::<i32>);
-        index.is_some_and(|i| i >= 0 && self.type_table().is_some_and(|(_, n)| (i as u32) < n))
+    /// The type a timed change of the weather is bringing in, and how far it is (0 to 1). It lies over the state
+    /// that `GET_CURR_WEATHER_STATE` tells, which doesn't show it. The mod starts none, so it is something else's.
+    pub fn timed_change(&self) -> Option<(u32, f32)> {
+        let (index, weight) = self.timed?;
+        let i = read::<i32>(index).filter(|&i| i >= 0)? as usize;
+        let (table, _) = self.type_table().filter(|&(table, n)| table != 0 && i < n as usize)?;
+        Some((read::<u32>(table + WEATHER_TYPE_SIZE * i)?, read::<f32>(weight).filter(|w| w.is_finite()).unwrap_or(0.0)))
+    }
+
+    /// Whether a script steps the state (what `SET_CURR_WEATHER_STATE` begins), and how far the schedule is moved,
+    /// in days and hours: both in the same block of the game's as the timed change, before and after it.
+    pub fn steps_and_schedule(&self) -> Option<(bool, (i32, f32))> {
+        let (index, _) = self.timed?;
+        let [from, to] = [SCRIPT_STEPS, SCRIPT_STEPS + 4].map(|o| read::<i32>(index + o));
+        let moved = (read::<i32>(index - SCHEDULE_MOVED)?, read::<f32>(index - SCHEDULE_MOVED + 4).filter(|h| h.is_finite())?);
+        Some((from? >= 0 && to? >= 0, moved))
     }
 
     /// Rain at the camera now (0 dry), if readable.
@@ -781,6 +877,12 @@ mod tests {
         let (b2, _bt2) = program(0xB63F_E7D7, &[a.as_ptr() as usize]);
         b.copy_from_slice(&b2);
         assert_eq!(linked_modules(&[a.as_ptr() as usize]), vec![0xAAAA, 0xB63F_E7D7, 0xCCCC]);
+    }
+
+    #[test]
+    fn a_timed_change_is_read_where_the_games_code_keeps_it() {
+        let s = &WEATHER_START_TIMED;
+        assert_eq!([rip_target(s.rva, s.bytes, 33, 37), rip_target(s.rva, s.bytes, 23, 31)], [0x0AB4_61B0, 0x0AB4_61BC]);
     }
 
     #[test]

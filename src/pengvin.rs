@@ -1,6 +1,6 @@
 //! The Linux library: a native mod for PengVIn. Its host loads the `.so` before the game starts,
 //! calls [`pengvin_mod_entry`], then [`tick`] every frame on the game's script thread, so there is
-//! no thread of our own, no search for the image and no detour here.
+//! no search for the image and no detour here, and the only thread of our own draws the app.
 //!
 //! The tables below are the part of PengVIn's mod ABI v1 this mod uses. The ABI only ever grows at
 //! the end; what is skipped is kept as reserved space.
@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
 use crate::phone::Question;
-use crate::{NAME, VERSION, game, hook, log, runtime, skip};
+use crate::{NAME, VERSION, app, game, hook, log, runtime, skip};
 
 const ABI_VERSION: u32 = 1;
 
@@ -25,7 +25,7 @@ pub struct Utf8 {
 }
 
 impl Utf8 {
-    fn new(s: &str) -> Utf8 {
+    pub fn new(s: &str) -> Utf8 {
         Utf8 { data: s.as_ptr(), len: s.len() }
     }
 
@@ -70,7 +70,7 @@ pub struct InputApi {
 pub struct HostApi {
     abi_version: u32,
     size: u32,
-    title_base: usize,
+    pub title_base: usize,
     title_image_size: u32,
     title_timestamp: u32,
     _mod_id: Utf8,
@@ -109,8 +109,8 @@ struct NativeWatchApi {
     _unwatch: usize,
 }
 
-/// Where the host's table has its [`NativeWatchApi`], further on than [`HostApi`] goes: a host from
-/// before ABI v1.6 has a smaller table, and the mod runs there without it.
+/// Where the host's table has its [`NativeWatchApi`] (ABI v1.6). An older host has none, and the mod
+/// runs there without it.
 const NATIVE_WATCH: usize = 1456;
 
 #[repr(C)]
@@ -158,6 +158,7 @@ pub fn host() -> Option<&'static HostApi> {
 /// One line in the mod's log (`.pengvin/logs/` in the mods folder).
 pub fn write_log(line: &str) {
     const INFO: u8 = 2;
+    let line = &format!("{} {line}", crate::os::time_of_day());
     match host() {
         // SAFETY: the host copies the line during the call.
         Some(h) => unsafe { (h.log)(h.ctx, INFO, Utf8::new(line)) },
@@ -181,7 +182,12 @@ unsafe extern "C" fn forecast_asked(_user: usize, _hash: u64, args: *const u64, 
         // SAFETY: the call's own argument cells, as many as the host says.
         let q = Question::read(unsafe { std::slice::from_raw_parts(args, argc as usize) })?;
         let h = host()?;
-        let (weather, temperature) = runtime::forecast(&q)?;
+        let read = |at| {
+            let mut v = [0u8; 4];
+            // SAFETY: guarded by the host: a variable of the script's, into four bytes of ours.
+            unsafe { (h.memory.read)(at, v.as_mut_ptr(), v.len()) }.then_some(v)
+        };
+        let (weather, temperature) = runtime::forecast(&q, q.theirs(read))?;
         // SAFETY: guarded by the host: the script's variables the game has just written to.
         q.answer(weather, temperature, |at, v| unsafe { (h.memory.write)(at, v.as_ptr(), v.len()) }).then_some(())
     });
@@ -223,14 +229,21 @@ unsafe extern "C" fn clock_moved(_user: usize, _hash: u64, _args: *const u64, _a
     }
 }
 
+/// A part `T` of the host's table that is further on than [`HostApi`] goes, at `at`: `None` for a host
+/// from before it was added, whose table is smaller. `T` is to be made of whole numbers and functions, as
+/// the ABI has them there.
+pub(crate) fn table<T: Copy>(h: &HostApi, at: usize) -> Option<T> {
+    if (h.size as usize) < at + size_of::<T>() {
+        return None;
+    }
+    let table = HOST.get()?.0;
+    // SAFETY: the host's table reaches this far, as its size says.
+    Some(unsafe { table.cast::<u8>().add(at).cast::<T>().read() })
+}
+
 /// Watches the scripts' calls of command `hash`. Whether the host does it.
 fn watch(h: &HostApi, hash: u64, pre: Option<BeforeCall>, post: Option<AfterCall>) -> bool {
-    if (h.size as usize) < NATIVE_WATCH + size_of::<NativeWatchApi>() {
-        return false;
-    }
-    let Some(table) = HOST.get().map(|p| p.0) else { return false };
-    // SAFETY: the host's table reaches this far, as its size says.
-    let api = unsafe { table.cast::<u8>().add(NATIVE_WATCH).cast::<NativeWatchApi>().read() };
+    let Some(api) = table::<NativeWatchApi>(h, NATIVE_WATCH) else { return false };
     let desc = NativeWatchDesc { size: size_of::<NativeWatchDesc>() as u32, hash, pre, post, user: 0 };
     // SAFETY: the host copies the request; the callbacks live as long as the library, which is
     // never unloaded.
@@ -263,6 +276,11 @@ fn load(h: &HostApi) -> bool {
         }
         if cfg.sleep && !watch_clock(h) {
             log!("the weather waits while you sleep: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
+        }
+        if cfg.phone_app {
+            if !app::host::add(h) {
+                log!("{} is not on the phone: this PengVIn takes no apps from mods (0.3.2 or newer does)", app::NAME);
+            }
         }
         *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(cfg);
     }
@@ -298,6 +316,11 @@ unsafe extern "C" fn tick(_user: usize, _frame: u32, _dt: f64, _player_ready: bo
         hook::stop("start-up panicked");
     }
     hook::maybe_tick();
+    app::host::feed();
+}
+
+unsafe extern "C" fn shutdown(_user: usize) {
+    let _ = catch_unwind(app::host::end);
 }
 
 /// # Safety
@@ -321,6 +344,9 @@ pub unsafe extern "C" fn pengvin_mod_entry(api: *const HostApi, callbacks: *mut 
         return false;
     }
     // SAFETY: checked above, and ours to fill in during this call.
-    unsafe { (&raw mut (*callbacks).tick).write(Some(tick)) };
+    unsafe {
+        (&raw mut (*callbacks).tick).write(Some(tick));
+        (&raw mut (*callbacks).shutdown).write(Some(shutdown));
+    }
     true
 }

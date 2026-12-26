@@ -43,14 +43,17 @@ Weather changes go through the game's own commands, each of which takes the game
   first of its two is held under it (`SET_WEATHER_TYPE`, hold but not now), which leaves the sky as it
   is: by that hold the mod tells whether a mission takes the weather or clears it.
 * A game that doesn't keep a mix or a change where the mod puts it for ten seconds, or that breaks off
-  three mixes in a row (a weather held by a mission or a menu doesn't count), gets no more mixes and
+  three mixes in a row within ten seconds of their coming up (later, it is a script that sets or resets the
+  weather, and a weather held by a mission or a menu doesn't count either), gets no more mixes and
   no slow fades until it is started again: the mod fades to single weathers and the log says so. The
   log also has the shares each mix went through.
 * A change left alone would be finished by the game in a minute, and then the game goes its own way.
   So it waits, re-sent as it is, while the screen is dark, and is ended at once if a mission takes the
   weather or the mod is switched off.
 * Holding a weather ends a timed change of something else's (a mission's script). So a change that is
-  done while one runs is held only after it, or after five minutes.
+  done while one runs is held only after it, or after five minutes. Nor does a change begin while one
+  runs: it lies over all that the mod shows, and at its end the sky would drop to that at once. The log
+  tells of each, since `GET_CURR_WEATHER_STATE` doesn't show them.
 * Each fade is logged when it is done: how many of its steps the game took, what the game showed a
   quarter, half and three quarters of the way, and the largest step it showed. A real fade has nearly
   all its steps taken, about 25%, 50% and 75% (more where the sky was partway there already), and
@@ -76,14 +79,44 @@ The weathers are drawn about a day of the game's ahead and kept as a plan, which
 end. A weather gives way only where it can't come any more: one that can't come out of the sky a
 mission left, or fog planned for what has become midday. Then a short one leads back to the plan.
 
-Spells last minutes of play, but they are timed on the game's clock, so that a weather planned for
-15:00 comes at 15:00. Each in-game minute counts for the play time it takes, which the mod times for
-each hour of the day (the game tells only a base speed, and the clock has been seen running slower
-than that). An hour's new figure counts once that hour is over, so it doesn't shift what is coming
-next. When the game's clock jumps (a loaded save, a checkpoint, a mission), the mod's own doesn't, and
-when it stands still for over five minutes of play, the weather goes on by play time. The plan and the
-mod's clock are saved to `VarIableWeather.state`. Time slept is added to the mod's clock
-([Sleep](#sleep)).
+The plan is on the mod's own clock (`src/clock.rs`), which goes with the game's: every in-game minute is
+as long on it, five seconds, however long it really takes. So a weather planned for 15:00 comes at 15:00.
+The game's own clock isn't that even. Timed in the game, a minute of it took 1.2 to 8 seconds: about 7 in
+the evening, 2 to 3 at night, 4 to 6 in between, and the same hour half or twice as long on another day.
+(The game's own figure for it, `GET_MILLISECONDS_PER_GAME_MINUTE`, is no help: it said 2.5 seconds while a
+minute took 4 to 6.)
+
+Weathers and changes should last minutes of play, though. So the mod times the game's clock by the hour of
+day (`src/phone.rs`), starting from what was timed in the game. When a weather is drawn, its minutes of play
+become hours of the game's by those figures: it gets more of them at night. From then on its hours stay, and
+new figures count only for what is drawn later. A change is timed as it goes: it is given so many
+seconds that it is done when the plan has it done, at the speed the clock has just now. But it takes no
+less than the shortest change there is (two and a half minutes, as far as the weather lasts long enough), and
+then it is a few in-game minutes late.
+
+When the game's clock jumps and it wasn't sleep ([Sleep](#sleep)), the mod waits until that clock has stood
+by it for two seconds and the screen is light. Then the plan stays at its hours:
+
+* At every in-game hour, and before every jump, the mod keeps what the plan was (the last 72 of these, until
+  the game is closed). After a jump back, or on by over two days, it goes back to the one nearest to that
+  time, if there is one within three hours and nearer than where it was: a save loaded, or a mission tried
+  again, has the weathers it had.
+* Else, up to two days on, the mod's clock goes along. Up to three hours back it goes back too, and the
+  weather there is lasts so much longer.
+* After any other jump the plan goes on at the next such time of day, whatever the date.
+
+Missions also stop that clock, slow it down or run it fast. None of that moves a planned weather, and it isn't
+timed while one runs. While the clock stands still, so does the plan. After 15 minutes of play the weather
+goes on by itself (somebody holds the clock for good), and when the clock runs again, the plan is back at its
+hours. Another mod's clock, in real time say, has the weathers planned at the hours they had, for as long as
+those last there. What is drawn later goes by the speed it has been timed at.
+
+The plan, the mod's clock, the game's at that moment and the figures timed are saved to
+`VarIableWeather.state`, which every later version has to read. (Up to 1.0.0 the plan was in minutes of play, by
+the figures timed until then. Such a file has no `time`, and its plan is taken over at the hours it had. Two
+builds in between could time a mission's clock as the game's own: their files have no `timed`, and where that
+shows, their figures are left out. If it was over four times as slow or fast, the plan is drawn anew after
+the weather there is.) It also has the settings last played with, but only for the log to say that they changed.
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
 timed it (taken as 4 hours of play at most, so a clock slowed down to real time doesn't make it rain
@@ -101,9 +134,16 @@ moments after a mission that had it.
 The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`...), so the mod
 can hold any of them in any chapter. The spells are drawn in kinds of weather, and the version is
 drawn when a weather is planned, so the plan, the phone, the schedule and the state file all know it.
-Three kinds have a general version only (light overcast, heavy mixed sky, dark overcast), and half of
-the rest lack a season or two. The showers under an open sky exist only as seasonal types, so spring's
+Two kinds have a general version only (heavy mixed sky, dark overcast), and half of the rest lack a
+season or two. The showers under an open sky exist only as seasonal types, so spring's
 stand in for a general one.
+
+What the phone shows for a weather (its icon by day and by night, the picture behind the Weather app,
+the words and the temperature) is in a record of the weather's own, and a few types have none: in
+`am_overcast_light` the phone's home screen and Weather app show 0 degrees and no icon. So light overcast
+is `am_overcast_bright` here. When the game's data is loaded, the mod looks up the icons of every version
+it could bring and leaves out those without one. If most seem to have none, it isn't the weathers that are
+wrong, and nothing is left out.
 
 Most weathers have two names. "drizzle" is another name for the game's type `am_drizzle`: the game
 takes both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game
@@ -116,11 +156,27 @@ once it has been seen off in the session and for no more than an hour on end, si
 it. The mod steps aside only once the mission sets its own weather (or clears the mod's), until the
 mission ends. The mission controller module being loaded (one of the modules a script thread links,
 found as VIper finds it) only says that there may be one: the game has it loaded in free roam too.
-Then the mod steps aside only for a weather that something else holds, and takes the weather again
-once nothing has held one for a minute, or the same one has been held for 20 (a minute, once the flag
-has told a mission in this session). A loaded save clears the mod's hold. That is no mission's doing:
+Then the mod steps aside for a weather that something else holds, or for its own being cleared while the
+game's clock stands still. The flag can go off before a mission is over, and the last part mostly has the
+clock stopped or slowed down. So the mod takes the weather again only once nothing has held one for a minute
+in which that clock went on by itself for five in-game minutes, or after 20 minutes. (A weather still held
+counts too, once the flag has told a mission in this session.) After 20 more seconds it begins a change from
+the sky there is to what the plan has by the end of it, as long as any other. If that weather can't come out
+of that sky, a calmer one comes first. A loaded save clears the mod's hold. That is no mission's doing:
 the mod's weather is there again as the screen clears. Where the flag can't be read, the module counts
 as a mission.
+
+As a mission ends, the game can drop its sky from one frame to the next: a type laid over the state, or a held
+one that scripts reset. What comes then is the game's own schedule. So the mod watches the sky in a mission
+(`src/left_sky.rs`). If a quarter of it or more is another weather from one look to the next, and nothing holds,
+lays over, steps or sets a weather, it gives the game the state of the look before, and again every tick until
+its own change begins. It does so only in plain sight, with the mission flag off, after a weather of the
+mission's own and within a quarter of a second. It lets go as soon as something else has the weather, or when
+something has taken that sky off five times. A script that sets a weather without holding it is told by the
+schedule, which the game moves to that weather (0xAB46140) a frame before the sky can show it: so where the
+schedule has just moved, the mod waits for the next look. If the mission isn't over after all, its next scene has
+the sky of the last one until it sets another. Where the mission's sky is gone all the same (it went behind a
+dark screen, say), the change to the plan takes 6 to 8 minutes of play, with `fades = even` 90 seconds.
 
 ## The phone
 
@@ -132,6 +188,38 @@ over the answer. The coming weather is read off the plan, each weather from half
 to it, and of a mix the one that has the larger share at that minute. If the command can't be watched,
 the log says so and the app keeps the game's forecast.
 
+How warm a weather is depends on the hour, but the game has a command only for the temperature now. In
+its files (`common.rpf`) each weather type names one of eight curves over the day, from cool to very hot. The
+mod has a copy of them (`src/heat.rs`). They run by a clock of the season's own, 88 minutes behind the
+player's in one summer morning's log. No command gives it, so the mod finds it: it asks how warm five
+weathers are now, and looks for the minute at which their curves have those temperatures. A mix is between
+its two by their shares. If no minute fits, later hours are as warm as now, and the log says so.
+
+**Weather+** is the mod's own app (`src/app/`), added with PengVIn's `phone` table while the mod loads. While
+it is open, a tick each second gathers what it tells: the plan, taken two days further on by a copy of the
+engine, the settings for the language, the clock and the temperature, sunrise, sunset and wind from
+script commands, and the county. The county is the nearest of the scripts' areas of that kind; no command gives the words of
+its name, so the game's own text lookup is called for them, under its lock and after a check of its
+bytes. If anything of that fails, the app does without it: a command that faults isn't asked again, and
+without the county the app shows its own name. All else it writes is the mod's own, in English and
+Italian (`src/app/words.rs`). It is added as "Weather+" before the game's language can be asked, and
+becomes "Meteo+" once that is Italian: added again under the same key, an app keeps its place.
+
+It asks to be there instead of the game's Weather app (`replaces` of PengVIn's `phone` table). PengVIn lays
+out the home, so the game and its saves know nothing of it, and the game's app is there again once ours is
+gone: without the mod, or after a panic in the app. If the mod itself has stopped, ours steps aside. Only
+this fork's PengVIn can do that. Another refuses an app that asks for it, and then ours is added beside
+the game's; the log says which it is.
+
+The phone gives a mod's app no sounds, so the mod plays the game's (`src/app/sound.rs`). The game's data
+(`data.rpf`) lists what each part of the phone plays: the home screen `NAV_UP`, `NAV_DOWN` and `ACCEPT` of
+the set `PHONE_APP_SOUNDSET`, and every app `BACK` of its own set, for the Weather app
+`PHONE_APP_WEATHER_SOUNDSET`. The log has a line on which of them were there.
+
+The pages are drawn on a thread of the mod's own, only when something on them changes, which takes about
+10 ms, and handed to PengVIn as a picture. A panic in the app takes it off the phone and leaves the
+weather running.
+
 ## Sleep
 
 Sleeping makes the game's clock jump, and so do loaded saves and missions. They are told apart by who
@@ -139,9 +227,9 @@ moves the clock: scripts do it with a few commands (`SET_CLOCK_TIME`, `ADD_TO_CL
 and a load, as far as the decompiled scripts show, without them. The mod watches those calls too and
 adds up how far each one moved the clock. Once it has rested for half a second and the screen is light
 again (or for three seconds in plain sight), and no mission flag and no loading screen, that time was
-skipped: the mod's clock goes on by as much, and the weather is the one the plan has there. On a dark
+skipped: the mod's clock goes on by as much at once, and the weather is the one the plan has there. On a dark
 screen that weather is there at once, else it fades in over 15 seconds. A move back, or of less than
-five minutes or more than two days, doesn't count. The log has a line for each of five minutes or
+five minutes or more than two days, isn't sleep ([The plan and the clock](#the-plan-and-the-clock)). The log has a line for each of five minutes or
 more.
 
 ## Safety

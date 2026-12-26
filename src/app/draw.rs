@@ -1,0 +1,618 @@
+//! What the app draws with: the phone's picture, text, cards and icons.
+//!
+//! Sizes and places are pixels of the phone's 512x1024 screen. In the game that is about 350 pixels
+//! wide, so no text is below [`SMALLEST`].
+
+// (Where a text goes takes that many.)
+#![allow(clippy::too_many_arguments)]
+
+use tiny_skia::{
+    Color, FillRule, GradientStop, LineCap, LinearGradient, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point,
+    RadialGradient, Rect, Shader, SpreadMode, Stroke, Transform,
+};
+use ttf_parser::{Face, OutlineBuilder, Tag};
+
+pub const WIDTH: u32 = 512;
+pub const HEIGHT: u32 = 1024;
+/// The smallest text that can be read in the game.
+pub const SMALLEST: f32 = 20.0;
+
+/// Inter Tight (SIL Open Font License, beside it), its letters for Latin languages only.
+static FONT: &[u8] = include_bytes!("../../assets/app/InterTight.ttf");
+
+/// Red, green, blue, and how much of it covers (0 to 1).
+pub type Ink = ([u8; 3], f32);
+pub const WHITE: Ink = ([255; 3], 1.0);
+pub const RAIN: [u8; 3] = [0x5C, 0xC8, 0xFF];
+
+/// White that covers `a` of what is under it: the cards.
+pub const fn glass(a: f32) -> Ink {
+    ([255; 3], a)
+}
+
+fn colour(([r, g, b], a): Ink) -> Color {
+    Color::from_rgba8(r, g, b, (a.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn hex(rgb: u32) -> [u8; 3] {
+    [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]
+}
+
+/// How heavy the letters are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    Regular,
+    Medium,
+    Bold,
+}
+
+/// Which end of a text its place is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Middle,
+    Right,
+}
+
+/// The font in its three weights.
+pub struct Font([Face<'static>; 3]);
+
+impl Font {
+    /// `None` if the font can't be read.
+    pub fn new() -> Option<Font> {
+        let face = |weight: f32| {
+            let mut face = Face::parse(FONT, 0).ok()?;
+            face.set_variation(Tag::from_bytes(b"wght"), weight)?;
+            Some(face)
+        };
+        Some(Font([face(400.0)?, face(500.0)?, face(600.0)?]))
+    }
+
+    fn face(&self, w: Weight) -> &Face<'static> {
+        &self.0[w as usize]
+    }
+
+    /// Whether it has every letter of `text`.
+    pub fn has(&self, text: &str) -> bool {
+        text.chars().all(|c| self.0[0].glyph_index(c).is_some())
+    }
+
+    /// The letters are set a little apart, but for the big figures, which are set closer.
+    fn apart(size: f32) -> f32 {
+        if size > 100.0 { -0.01 * size } else { 0.01 * size }
+    }
+
+    pub fn width(&self, text: &str, size: f32, w: Weight) -> f32 {
+        let face = self.face(w);
+        let scale = size / face.units_per_em() as f32;
+        text.chars().map(|c| Self::advance(face, c) * scale + Self::apart(size)).sum()
+    }
+
+    fn advance(face: &Face, c: char) -> f32 {
+        face.glyph_index(c).and_then(|g| face.glyph_hor_advance(g)).unwrap_or(0) as f32
+    }
+
+    /// The outline of `text` with its first letter at `x` and the line it stands on at `y`.
+    fn outline(&self, text: &str, mut x: f32, y: f32, size: f32, w: Weight) -> Option<Path> {
+        let face = self.face(w);
+        let scale = size / face.units_per_em() as f32;
+        let mut to = Outline { path: PathBuilder::new(), x: 0.0, y, scale };
+        for c in text.chars() {
+            to.x = x;
+            if let Some(g) = face.glyph_index(c) {
+                face.outline_glyph(g, &mut to);
+            }
+            x += Self::advance(face, c) * scale + Self::apart(size);
+        }
+        to.path.finish()
+    }
+}
+
+/// Puts the font's outlines, which point up, on the screen.
+struct Outline {
+    path: PathBuilder,
+    x: f32,
+    y: f32,
+    scale: f32,
+}
+
+impl Outline {
+    fn at(&self, x: f32, y: f32) -> (f32, f32) {
+        (self.x + x * self.scale, self.y - y * self.scale)
+    }
+}
+
+impl OutlineBuilder for Outline {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let (x, y) = self.at(x, y);
+        self.path.move_to(x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        let (x, y) = self.at(x, y);
+        self.path.line_to(x, y);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let ((x1, y1), (x, y)) = (self.at(x1, y1), self.at(x, y));
+        self.path.quad_to(x1, y1, x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let ((x1, y1), (x2, y2), (x, y)) = (self.at(x1, y1), self.at(x2, y2), self.at(x, y));
+        self.path.cubic_to(x1, y1, x2, y2, x, y);
+    }
+    fn close(&mut self) {
+        self.path.close();
+    }
+}
+
+/// The icons, each drawn in a square of 64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    Sun,
+    Moon,
+    SunCloud,
+    MoonCloud,
+    Clouds,
+    /// The same with a grey one in front.
+    Overcast,
+    /// Mist and fog, day or night.
+    Mist,
+    /// Heat haze.
+    Haze,
+    /// A shower with open sky around it.
+    SunRain,
+    MoonRain,
+    CloudRain,
+    Rain,
+    Storm,
+    Hurricane,
+}
+
+/// The small signs beside a heading, with their width and height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    Pin,
+    Drop,
+    Clock,
+    Calendar,
+    Warning,
+}
+
+impl Sign {
+    pub const fn size(self) -> (f32, f32) {
+        match self {
+            Sign::Pin => (26.0, 34.0),
+            Sign::Drop => (24.0, 34.0),
+            Sign::Clock | Sign::Calendar => (30.0, 30.0),
+            Sign::Warning => (32.0, 30.0),
+        }
+    }
+}
+
+const MOON: &str = "M31 6 C26.03 5.15 20.94 6.55 17.11 9.82 C13.27 13.08 11.08 17.89 11.13 22.93 C11.18 27.97 13.47 32.72 17.37 35.91 C21.27 39.11 26.38 40.4 31.33 39.45 C36.28 38.5 40.56 35.41 43 31 C39.02 31.22 35.12 29.86 32.15 27.2 C29.19 24.54 27.4 20.82 27.18 16.84 C26.96 12.86 28.34 8.96 31 6 Z";
+const BOLT: &str = "M34 37 L25 50 L31.5 50 L27.5 61 L40.5 46 L33.5 46 L38.5 37 Z";
+const ARMS: &str = "M-14 -2 C-16 -16 -4 -25 14 -27 C5 -23 3 -19 2 -13 Z M14 2 C16 16 4 25 -14 27 C-5 23 -3 19 -2 13 Z";
+const PIN: &str = "M13 1 C6.4 1 1 6.3 1 12.8 C1 21 13 33 13 33 C13 33 25 21 25 12.8 C25 6.3 19.6 1 13 1 Z M13 17.5 C11.21 17.5 9.56 16.55 8.67 15 C7.78 13.45 7.78 11.55 8.67 10 C9.56 8.45 11.21 7.5 13 7.5 C14.79 7.5 16.44 8.45 17.33 10 C18.22 11.55 18.22 13.45 17.33 15 C16.44 16.55 14.79 17.5 13 17.5 Z";
+const DROP: &str = "M12 2 C12 2 2 14 2 21.5 C2 25.07 3.91 28.37 7 30.16 C10.09 31.95 13.91 31.95 17 30.16 C20.09 28.37 22 25.07 22 21.5 C22 14 12 2 12 2 Z";
+const WARNING: &str = "M16 2 L31 28 L1 28 Z";
+
+/// A path written as SVG has it: M, L and C with absolute numbers, and Z.
+fn shape(d: &str) -> Option<Path> {
+    let mut b = PathBuilder::new();
+    let mut parts = d.split_whitespace().peekable();
+    while let Some(part) = parts.next() {
+        let (command, first) = part.split_at(1);
+        let mut n = [0.0; 6];
+        let count = match command {
+            "M" | "L" => 2,
+            "C" => 6,
+            _ => 0,
+        };
+        for (i, n) in n.iter_mut().enumerate().take(count) {
+            *n = if i == 0 { first } else { parts.next()? }.parse().ok()?;
+        }
+        match command {
+            "M" => b.move_to(n[0], n[1]),
+            "L" => b.line_to(n[0], n[1]),
+            "C" => b.cubic_to(n[0], n[1], n[2], n[3], n[4], n[5]),
+            _ => b.close(),
+        }
+    }
+    b.finish()
+}
+
+fn solid(ink: Ink) -> Paint<'static> {
+    let mut p = Paint { anti_alias: true, ..Paint::default() };
+    p.set_color(colour(ink));
+    p
+}
+
+fn shaded(shader: Option<Shader<'static>>, or: Ink) -> Paint<'static> {
+    match shader {
+        Some(shader) => Paint { shader, anti_alias: true, ..Paint::default() },
+        None => solid(or),
+    }
+}
+
+fn stops<const N: usize>(all: [(f32, Ink); N]) -> Vec<GradientStop> {
+    all.into_iter().map(|(at, ink)| GradientStop::new(at, colour(ink))).collect()
+}
+
+/// From `top` at `y0` to `bottom` at `y1`.
+fn down(y0: f32, y1: f32, top: Ink, bottom: Ink) -> Option<Shader<'static>> {
+    let (from, to) = (Point::from_xy(0.0, y0), Point::from_xy(0.0, y1));
+    LinearGradient::new(from, to, stops([(0.0, top), (1.0, bottom)]), SpreadMode::Pad, Transform::identity())
+}
+
+/// Black in two tones, for the round part of a cloud.
+fn puff(x: f32, y: f32, r: f32, inner: u32, outer: u32) -> Option<Shader<'static>> {
+    let at = Point::from_xy(x, y);
+    let stops = stops([(0.0, (hex(inner), 1.0)), (1.0, (hex(outer), 1.0))]);
+    RadialGradient::new(at, 0.0, at, r, stops, SpreadMode::Pad, Transform::identity())
+}
+
+fn circle(x: f32, y: f32, r: f32) -> Option<Path> {
+    PathBuilder::from_circle(x, y, r)
+}
+
+/// A box with round corners.
+fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    let r = r.min(w / 2.0).min(h / 2.0);
+    if r <= 0.0 {
+        return Rect::from_xywh(x, y, w, h).map(PathBuilder::from_rect);
+    }
+    // How far a curve's handles are out for it to look like a quarter of a circle.
+    let k = r * 0.5523;
+    let (x1, y1) = (x + w, y + h);
+    let mut b = PathBuilder::new();
+    b.move_to(x + r, y);
+    b.line_to(x1 - r, y);
+    b.cubic_to(x1 - r + k, y, x1, y + r - k, x1, y + r);
+    b.line_to(x1, y1 - r);
+    b.cubic_to(x1, y1 - r + k, x1 - r + k, y1, x1 - r, y1);
+    b.line_to(x + r, y1);
+    b.cubic_to(x + r - k, y1, x, y1 - r + k, x, y1 - r);
+    b.line_to(x, y + r);
+    b.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    b.close();
+    b.finish()
+}
+
+/// The top `h` of a box with round corners, for the strip of a card's heading.
+fn round_top(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    let (k, x1, y1) = (r * 0.5523, x + w, y + h);
+    let mut b = PathBuilder::new();
+    b.move_to(x, y1);
+    b.line_to(x, y + r);
+    b.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    b.line_to(x1 - r, y);
+    b.cubic_to(x1 - r + k, y, x1, y + r - k, x1, y + r);
+    b.line_to(x1, y1);
+    b.close();
+    b.finish()
+}
+
+/// The picture being drawn.
+pub struct Canvas<'a> {
+    map: Pixmap,
+    pub font: &'a Font,
+}
+
+impl<'a> Canvas<'a> {
+    /// A dark one.
+    pub fn new(font: &'a Font, width: u32, height: u32) -> Option<Canvas<'a>> {
+        Some(Canvas { map: Pixmap::new(width, height)?, font })
+    }
+
+    /// The picture's red, green, blue and alpha bytes. It covers its whole place, so its colours are as
+    /// they are.
+    pub fn bytes(&self) -> &[u8] {
+        self.map.data()
+    }
+
+    /// The bytes of a picture that has see-through parts.
+    pub fn see_through(self) -> Vec<u8> {
+        self.map.take_demultiplied()
+    }
+
+    /// Lays `picture` over all of it.
+    pub fn cover(&mut self, picture: &Pixmap) {
+        self.map.draw_pixmap(0, 0, picture.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    }
+
+    /// Lays the top `rows` rows of `picture` over what is there.
+    pub fn cover_top(&mut self, picture: &Pixmap, rows: u32) {
+        let bytes = (rows * WIDTH * 4) as usize;
+        if let (Some(to), Some(from)) = (self.map.data_mut().get_mut(..bytes), picture.data().get(..bytes)) {
+            to.copy_from_slice(from);
+        }
+    }
+
+    fn fill(&mut self, path: Option<Path>, paint: &Paint, at: Transform) {
+        if let Some(path) = path {
+            self.map.fill_path(&path, paint, FillRule::EvenOdd, at, None);
+        }
+    }
+
+    fn stroke(&mut self, path: Option<Path>, ink: Ink, width: f32, at: Transform) {
+        if let Some(path) = path {
+            let stroke = Stroke { width, line_cap: LineCap::Round, ..Stroke::default() };
+            self.map.stroke_path(&path, &solid(ink), &stroke, at, None);
+        }
+    }
+
+    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, ink: Ink) {
+        if let Some(r) = Rect::from_xywh(x, y, w, h) {
+            self.map.fill_rect(r, &solid(ink), Transform::identity(), None);
+        }
+    }
+
+    pub fn card(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, ink: Ink) {
+        self.fill(rounded(x, y, w, h, r), &solid(ink), Transform::identity());
+    }
+
+    /// A card that is clear at its top and has `bottom` at its end.
+    pub fn fading_card(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, bottom: Ink) {
+        let paint = shaded(down(y, y + h, (bottom.0, 0.0), bottom), bottom);
+        self.fill(rounded(x, y, w, h, r), &paint, Transform::identity());
+    }
+
+    /// The strip of a heading over a card.
+    pub fn strip(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, ink: Ink) {
+        self.fill(round_top(x, y, w, h, r), &solid(ink), Transform::identity());
+    }
+
+    /// The outline round the chosen card, a little outside it.
+    pub fn chosen(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        self.stroke(rounded(x - 4.5, y - 4.5, w + 9.0, h + 9.0, r + 4.5), WHITE, 3.0, Transform::identity());
+    }
+
+    /// Writes `text` in a line whose top is at `y` and which is `line` high. Where it ends.
+    pub fn text(&mut self, text: &str, x: f32, y: f32, line: f32, size: f32, w: Weight, align: Align) -> f32 {
+        let width = self.font.width(text, size, w);
+        let left = match align {
+            Align::Left => x,
+            Align::Middle => x - width / 2.0,
+            Align::Right => x - width,
+        };
+        // The font is 0.969 of its size high over the line it stands on, and 0.241 deep under it.
+        let base = y + (line - size * 1.21) / 2.0 + size * 0.969;
+        let path = self.font.outline(text, left, base, size, w);
+        if let Some(path) = path {
+            self.map.fill_path(&path, &solid(WHITE), FillRule::Winding, Transform::identity(), None);
+        }
+        left + width
+    }
+
+    /// The size at which `text` is no wider than `room`, from `size` down to the smallest that can be
+    /// read; `None` if it is wider even so.
+    pub fn fitting(&self, text: &str, room: f32, size: f32, w: Weight) -> Option<f32> {
+        let mut size = size;
+        while self.font.width(text, size, w) > room {
+            size -= 0.5;
+            if size < SMALLEST {
+                return None;
+            }
+        }
+        Some(size)
+    }
+
+    /// Writes the first of `texts` that fits in `room`, as large as it does up to `size`; the last one
+    /// cut short if none does.
+    pub fn text_in(&mut self, texts: &[&str], room: f32, x: f32, y: f32, line: f32, size: f32, w: Weight) {
+        for text in texts {
+            if let Some(size) = self.fitting(text, room, size, w) {
+                self.text(text, x, y, line, size, w, Align::Left);
+                return;
+            }
+        }
+        let Some(last) = texts.last() else { return };
+        let mut cut: Vec<char> = last.chars().collect();
+        while !cut.is_empty() {
+            cut.pop();
+            let short = format!("{}…", cut.iter().collect::<String>().trim_end());
+            if self.font.width(&short, SMALLEST, w) <= room {
+                self.text(&short, x, y, line, SMALLEST, w, Align::Left);
+                return;
+            }
+        }
+    }
+
+    pub fn sign(&mut self, sign: Sign, x: f32, y: f32) {
+        let at = Transform::from_translate(x, y);
+        match sign {
+            Sign::Pin => self.fill(shape(PIN), &solid(WHITE), at),
+            Sign::Drop => self.fill(shape(DROP), &solid(WHITE), at),
+            Sign::Clock => {
+                self.stroke(circle(15.0, 15.0, 12.5), WHITE, 3.0, at);
+                self.stroke(shape("M15 8 L15 15 L20 18"), WHITE, 3.0, at);
+            }
+            Sign::Calendar => {
+                self.stroke(rounded(2.5, 5.0, 25.0, 22.0, 4.0), WHITE, 3.0, at);
+                self.stroke(shape("M3 12.5 L27 12.5 M9.5 2 L9.5 7 M20.5 2 L20.5 7"), WHITE, 3.0, at);
+            }
+            Sign::Warning => {
+                let red = (hex(0xC23A26), 1.0);
+                self.fill(shape(WARNING), &solid(WHITE), at);
+                self.stroke(shape(WARNING), WHITE, 2.0, at);
+                self.stroke(shape("M16 11 L16 19 M16 23.5 L16 24"), red, 3.5, at);
+            }
+        }
+    }
+
+    /// Draws `icon` in a square of `size` with its corner at `x`, `y`.
+    pub fn icon(&mut self, icon: Icon, x: f32, y: f32, size: f32) {
+        let k = size / 64.0;
+        let at = Transform::from_row(k, 0.0, 0.0, k, x, y);
+        let on = |x: f32, y: f32, k: f32| at.pre_translate(x, y).pre_scale(k, k);
+        match icon {
+            Icon::Sun => self.sun(32.0, 32.0, 13.0, at),
+            Icon::Moon => self.moon(on(4.47, 7.65, 1.059)),
+            Icon::SunCloud => {
+                self.sun(23.0, 22.0, 10.0, at);
+                self.cloud(true, on(6.0, 4.0, 1.0));
+            }
+            Icon::MoonCloud => {
+                self.moon_beside(47.0, 20.0, 11.0, at);
+                self.cloud(false, on(-2.0, 3.0, 1.0));
+            }
+            Icon::Clouds => {
+                self.cloud(false, on(13.0, -4.0, 0.86));
+                self.cloud(true, on(-4.0, 6.0, 0.96));
+            }
+            Icon::Overcast => {
+                self.cloud(true, on(13.0, -4.0, 0.86));
+                self.cloud(false, on(-4.0, 6.0, 0.96));
+            }
+            Icon::Mist => {
+                self.cloud(false, on(0.0, -8.0, 1.0));
+                self.lines([(12.0, 50.0, 46.0), (18.0, 57.0, 52.0)], at);
+            }
+            Icon::Haze => {
+                self.sun(32.0, 24.0, 11.0, at);
+                self.lines([(12.0, 48.0, 46.0), (18.0, 56.0, 52.0)], at);
+            }
+            Icon::SunRain => {
+                self.sun(23.0, 18.0, 9.5, at);
+                self.cloud(true, on(6.0, -1.0, 1.0));
+                self.drops(&[24.0, 34.0, 44.0], 56.0, 4.0, at);
+            }
+            Icon::MoonRain => {
+                self.moon_beside(47.0, 16.0, 11.0, at);
+                self.cloud(false, on(-2.0, -1.0, 1.0));
+                self.drops(&[18.0, 28.0, 38.0], 56.0, 4.0, at);
+            }
+            Icon::CloudRain => {
+                self.cloud(false, on(15.0, -9.0, 0.8));
+                self.cloud(true, on(-2.0, -3.0, 1.0));
+                self.drops(&[20.0, 30.0, 40.0], 54.0, 4.0, at);
+            }
+            Icon::Rain => {
+                self.cloud(true, on(0.0, -5.0, 1.0));
+                self.drops(&[16.0, 25.0, 34.0, 43.0], 54.0, 4.0, at);
+            }
+            Icon::Storm => {
+                self.cloud(true, on(-6.0, -10.0, 0.8));
+                self.cloud(true, on(5.0, -7.0, 0.98));
+                self.drops(&[19.0, 47.0], 50.0, 5.0, at);
+                self.fill(shape(BOLT), &solid((hex(0xFFE03D), 1.0)), at);
+            }
+            Icon::Hurricane => {
+                let at = on(32.0, 32.0, 1.0);
+                self.fill(circle(0.0, 0.0, 14.0), &solid(WHITE), at);
+                self.fill(shape(ARMS), &solid(WHITE), at);
+                self.fill(circle(0.0, 0.0, 5.5), &solid((hex(0xD9432F), 1.0)), at);
+            }
+        }
+    }
+
+    fn sun(&mut self, x: f32, y: f32, r: f32, at: Transform) {
+        let at = at.pre_translate(x, y);
+        let mut rays = PathBuilder::new();
+        for i in 0..12 {
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / 12.0).sin_cos();
+            let (from, to) = (r * 1.32, r * 1.74);
+            rays.move_to(from * sin, -from * cos);
+            rays.line_to(to * sin, -to * cos);
+        }
+        self.stroke(rays.finish(), (hex(0xFFC24A), 1.0), (r * 0.15).max(1.6), at);
+        self.fill(circle(0.0, 0.0, r), &solid((hex(0xF7A62C), 1.0)), at);
+        self.fill(circle(r * -0.12, r * -0.14, r * 0.72), &solid((hex(0xFFC64F), 1.0)), at);
+    }
+
+    fn moon(&mut self, at: Transform) {
+        self.fill(shape(MOON), &solid(WHITE), at);
+    }
+
+    /// The moon behind a cloud, on its back, as in the game's app.
+    fn moon_beside(&mut self, x: f32, y: f32, r: f32, at: Transform) {
+        let k = r / 17.0;
+        self.moon(at.pre_translate(x, y).pre_scale(k, k).pre_rotate(105.0).pre_translate(-26.0, -23.0));
+    }
+
+    fn cloud(&mut self, white: bool, at: Transform) {
+        let (top, bottom, round) = match white {
+            true => (0xFFFFFF, 0xCFD6DA, puff(42.0, 36.0, 13.0, 0xDFE4E7, 0xFFFFFF)),
+            false => (0xC3C5C4, 0x8F9493, puff(40.0, 36.0, 14.0, 0xCFD1D0, 0xA9ADAC)),
+        };
+        let (from, to) = (Point::from_xy(0.0, 18.0), Point::from_xy(0.0, 52.0));
+        let middle = if white { 0xF3F5F6 } else { 0xA4A8A7 };
+        let stops = stops([(0.0, (hex(top), 1.0)), (0.6, (hex(middle), 1.0)), (1.0, (hex(bottom), 1.0))]);
+        let shade = LinearGradient::new(from, to, stops, SpreadMode::Pad, Transform::identity());
+        let paint = shaded(shade, (hex(top), 1.0));
+        for (x, y, r) in [(18.0, 41.0, 11.0), (31.0, 31.0, 14.0), (46.0, 40.0, 12.0)] {
+            self.fill(circle(x, y, r), &paint, at);
+        }
+        self.fill(Rect::from_xywh(18.0, 38.0, 28.0, 14.0).map(PathBuilder::from_rect), &paint, at);
+        self.fill(circle(42.0, 38.0, 9.5), &shaded(round, (hex(top), 1.0)), at);
+    }
+
+    fn drops(&mut self, xs: &[f32], y: f32, long: f32, at: Transform) {
+        let mut b = PathBuilder::new();
+        for &x in xs {
+            b.move_to(x, y);
+            b.line_to(x - 1.2, y + long);
+        }
+        self.stroke(b.finish(), (RAIN, 1.0), 3.0, at);
+    }
+
+    /// The lines of mist: from, height, to.
+    fn lines(&mut self, lines: [(f32, f32, f32); 2], at: Transform) {
+        let mut b = PathBuilder::new();
+        for (from, y, to) in lines {
+            b.move_to(from, y);
+            b.line_to(to, y);
+        }
+        self.stroke(b.finish(), (hex(0xDCE4E8), 1.0), 3.6, at);
+    }
+}
+
+/// The app's icon on the phone's home screen: `size` a side, red, green, blue and alpha.
+pub fn tile(font: &Font, size: u32) -> Option<Vec<u8>> {
+    let mut c = Canvas::new(font, size, size)?;
+    let s = size as f32;
+    let paint = shaded(down(0.0, s, (hex(0x0D5560), 1.0), (hex(0x19A5A8), 1.0)), (hex(0x138088), 1.0));
+    c.fill(circle(s / 2.0, s / 2.0, s / 2.0), &paint, Transform::identity());
+    c.icon(Icon::Storm, s * 0.144, s * 0.152, s * 0.712);
+    Some(c.see_through())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shape_can_be_read() {
+        for d in [MOON, BOLT, ARMS, PIN, DROP, WARNING] {
+            assert!(shape(d).is_some_and(|p| p.len() >= 4), "{d}");
+        }
+    }
+
+    #[test]
+    fn the_font_has_what_the_app_writes() {
+        let font = Font::new().unwrap();
+        assert!(font.has("Weather+ 28° 18:33, 56% São José – Ambrosía…"));
+        assert!(!font.has("Округ Келли"));
+        let [light, bold] = [Weight::Regular, Weight::Bold].map(|w| font.width("Vice-Dale County", 35.0, w));
+        assert!(light > 200.0 && bold > light, "{light} {bold}");
+    }
+
+    #[test]
+    fn a_text_gets_smaller_before_it_is_cut() {
+        let font = Font::new().unwrap();
+        let c = Canvas::new(&font, WIDTH, HEIGHT).unwrap();
+        let text = "Clouds, some drizzle";
+        let wide = font.width(text, 25.0, Weight::Medium);
+        assert_eq!(c.fitting(text, wide + 1.0, 25.0, Weight::Medium), Some(25.0));
+        assert!(c.fitting(text, wide * 0.9, 25.0, Weight::Medium).is_some_and(|s| (SMALLEST..25.0).contains(&s)));
+        assert_eq!(c.fitting(text, wide * 0.5, 25.0, Weight::Medium), None);
+    }
+
+    #[test]
+    fn the_tile_is_round() {
+        let font = Font::new().unwrap();
+        let rgba = tile(&font, 128).unwrap();
+        assert_eq!(rgba.len(), 128 * 128 * 4);
+        let alpha = |x: usize, y: usize| rgba[(y * 128 + x) * 4 + 3];
+        assert_eq!((alpha(0, 0), alpha(127, 127), alpha(64, 2), alpha(64, 64)), (0, 0, 255, 255));
+    }
+}

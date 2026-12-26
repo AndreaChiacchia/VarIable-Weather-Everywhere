@@ -26,7 +26,7 @@ const AT_AN_END: f32 = 0.005;
 /// The game shows a step as given when it is this close: its own clock moves it on by a hair.
 const FOLLOWED: f32 = 0.02;
 /// The furthest a step goes: at 1 the game takes the change as done and goes its own way.
-const NOT_DONE: f32 = 0.999;
+pub const NOT_DONE: f32 = 0.999;
 
 /// The weather mostly shown.
 pub fn shown((from, to, blend): Sky) -> u32 {
