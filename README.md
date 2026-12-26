@@ -33,10 +33,11 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
   shares wander while it lasts.
 * **Spring, summer and autumn versions** of the weathers, at random in any chapter.
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
-  its weather a day ahead and keeps to the plan.
+  its weather ahead and keeps to the plan.
 * **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
-  a mix of, when it rains and how much, the next 24 hours, tomorrow, and a warning a day ahead of a
-  hurricane. It has tabs for the temperature, the sun and moon, the best moments of the day (beach, sunset,
+  a mix of, when it rains and how much, the next 24 hours, the next five days, and a warning a day ahead of a
+  hurricane. Tomorrow and the day after are sure, hour by hour. The three days behind them may still change, and
+  have a chance of rain and storms that holds. It has tabs for the temperature, the sun and moon, the best moments of the day (beach, sunset,
   stars), the alerts and the settings. In English, and in Italian as Meteo+.
 * **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
   hurricane, and just before a good sunset or a night for the stars. Each kind has a switch.
@@ -79,8 +80,8 @@ The last tab of Weather+ has those that change how it plays, and they count at o
 All of them are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value there, save,
 and restart the game.
 
-The weather is planned about an in-game day ahead, and that plan stays when you change the settings or
-update the mod: new spell, weather and mix settings count for the weathers planned after it. What you
+Today and the next two in-game days are planned for sure, and that plan stays when you change the settings or
+update the mod: new spell, weather and mix settings count for the days after it. What you
 turn off (hurricanes, sunny breaks, a kind of spell) doesn't come any more: the plan is drawn anew from
 the first such weather on. To have all of it drawn anew, choose New forecast in the settings of Weather+, or
 delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.
@@ -135,7 +136,7 @@ transition. On top of its version 0.2.3, this one has:
 * fair spells of its own, so that it controls all the weather in free roam, and light and long spells
 * ten more kinds of weather, the seasonal versions, and mixes of two
 * fades that move the whole sky, each with its own length
-* a plan a day ahead, with the phone's forecast, sleep and the schedule file following it
+* a plan for the days ahead, with the phone's forecast, sleep and the schedule file following it
 * free roam told apart from missions by the game's mission flag
 
 The [changelog](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/CHANGELOG.md)

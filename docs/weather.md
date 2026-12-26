@@ -76,21 +76,23 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
 
 ## How it goes with the game
 
-* **It is planned a day ahead.** The mod draws its weathers about a day of the game's ahead, writes
-  the plan down and keeps to it: new ones are only ever added at its end. The phone's forecast, the
-  schedule and a night's sleep all go by it. A weather planned for 15:00 comes at 15:00, however fast
+* **It is planned ahead.** The mod draws its weathers for today, tomorrow and the day after, writes
+  the plan down and keeps to it. The phone's forecast, the schedule and a night's sleep all go by it. The
+  three days behind them are a draft: at each midnight some of it may be drawn anew, the last of the days more
+  often than the first, and one more day becomes sure. A weather planned for 15:00 comes at 15:00, however fast
   the game's clock runs until then. If that clock is set (a mission, a loaded save), the plan stays at its
   hours as well: the weather goes on to the one planned for then. Back at a time that the mod has been at
   before (a save from then, a mission tried again), the plan is the one from then. Only a jump on by over two
   days, or back by over three hours to a time it hasn't been at since the game was started, leaves out the
   dates: then the weathers planned come at their times of day from there on.
-* **The plan outlasts updates and new settings.** They count for the weathers planned after it. Only what
+* **The plan outlasts updates and new settings.** What is sure stays, and they count for the days after it: the
+  draft is drawn anew with them. Only what
   you turn off is gone at once: hurricanes, sunny breaks, a share of 0 or long spells. The plan stays up
   to the first weather that can't come any more, and is new from there on (if that is the weather there
   is now, a new spell starts). Without `seasonal` the planned weathers come in their general version, and
   without `mixes` unmixed. A planned fade that the `fades` setting has no more gets another length. With
-  `force`, or with `enabled = 0`, the plan waits. To have it all drawn anew, delete `VarIableWeather.state` while
-  the game is closed.
+  `force`, or with `enabled = 0`, the plan waits. To have it all drawn anew, choose New forecast in the
+  [settings of Weather+](#settings-on-the-phone), or delete `VarIableWeather.state` while the game is closed.
 * **The weather carries on.** Loading a save, a mission setting the time, or restarting the game
   doesn't start it over: it picks up where it was. When you load in, the weather is there straight
   away. The very first time, it starts partway through a spell, so you may load straight into a storm.
@@ -117,17 +119,24 @@ PengVIn can do that, else beside it. The game's is back when you play without th
 game is in Italian it is too, and is called Meteo+; else it is in English. The game's app knows one weather
 at a time and six moments ahead; this one shows the plan itself.
 
-![Now, Rain, Next 24 hours, Tomorrow and a hurricane warning](weather-plus.jpg)
+![Now, Rain, Next 24 hours, Next days and a hurricane warning](weather-plus.jpg)
 
 * **The first page** has the weather now with the shares of a mix, when the rain stops or the next one
-  starts, the next five hours, the rain of the next six hours, the next 24 hours, today and tomorrow,
-  and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back goes back, and
+  starts, the next five hours, the rain of the next six hours, the next 24 hours, today and the next five
+  days, and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back goes back, and
   closes the app on the first page.
 * **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
   hours, and each shower.
 * **Next 24 hours**: each weather, and what it is a mix of.
-* **Tomorrow**: the afternoon in short, the four parts of the day, and each weather from 6:00 on.
+* **Next days**: of tomorrow the afternoon in short, the four parts of the day, and each weather from 6:00 on; of the
+  day after it each weather as well. Those two are sure. Under them are the three days that may still change, each as a
+  whole: what it is mostly like, the most and the least degrees, and how likely rain is, and storms or a hurricane
+  if one may come. The chances are for the time from 6:00 to 22:00, in tens, and they hold: of ten days told with
+  60%, it rains on about six. A day is marked as likely if it comes out mostly as told in at least seven of ten
+  cases, else as uncertain. The nearer it comes, the surer it gets.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
+
+![The next five days on the first page, the day after tomorrow by the hour, and the days that may still change](weather-plus-days.jpg)
 
 The other pages are tabs at the bottom. Left and Right go from one to the next, on any page but the lists of
 settings, where they change a value:
@@ -148,8 +157,7 @@ settings, where they change a value:
 * **Alerts**: those of today and yesterday ([Alerts](#alerts)).
 * **Settings**: see [below](#settings-on-the-phone).
 
-It goes by the same plan as the forecast in the game's app. What is more than a day ahead isn't fixed yet
-and can still change. How heavy the rain is goes by the kind of weather: some of the game's rain weathers
+It goes by the same plan as the forecast in the game's app. How heavy the rain is goes by the kind of weather: some of the game's rain weathers
 stay dry, more so in a mix, and the app can't know that ("A few drops" is rain that only the weaker weather
 of a mix has). In a mission it shows the mission's weather, and the plan as it would go on from there.
 Temperatures are those of the hour they stand at, and both they and times are in the units of your game
@@ -168,9 +176,9 @@ it, and Accept goes to its next value, or turns it on and off.
 | Weather | The time in sunny spells and in sun and clouds, sunny breaks, long spells, hurricanes, how often the weather changes, mixes, how fast it changes, the versions of all seasons, and whether it moves on while you sleep |
 | Alerts | All of them on or off, how they look, a switch for each kind, and from how many degrees on heat is told |
 
-* **They count at once**, without a restart. For the weather that means what is planned after the forecast
-  there is: only what you turn off goes from it. **New forecast** on the first page of the settings draws all
-  of it anew after the weather now, so that new settings show there too.
+* **They count at once**, without a restart. For the weather that means the days that may still change: today and
+  the next two days stay as they are told, but for what you turn off. **New forecast** on the first page of the
+  settings draws all of it anew after the weather now, so that new settings show there too.
 * **They are kept** in your own `VarIableWeather.ini`: the mod changes the value in its line, and leaves your
   notes, your other settings and their order as they are. A setting that an older file doesn't have is added
   with its note. If the file can't be written, the page says so, and what you changed lasts until you close
@@ -204,7 +212,7 @@ about once in 35 minutes of play.
   comes on most days.
 * **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
-* **They go by the plan**, so they come true unless a mission takes the sky or something sets the clock.
+* **They go by the days that are sure**, so they come true unless a mission takes the sky or something sets the clock.
 * **A red dot** is on Weather+ after an alert until you open it. Its Alerts page has those of today and
   yesterday, since you started the game.
 * **How they look**: as the phone's own notifications at the bottom right with PengVIn-fixes 0.3.3-f2 or

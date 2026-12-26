@@ -2167,6 +2167,10 @@ impl Engine {
     /// The weather now stays as it is until its time is up. If the settings turn it off, a new spell comes in,
     /// or, for the other one of a mix, the plan's next weather.
     pub fn retune(&mut self, tuning: Tuning, seasonal: Vec<Weather>, seasonal_only: Vec<Kind>, clock_min: i64) {
+        // (Others than the weather's: the draft stays as well.)
+        if (self.tuning, &self.seasonal, &self.seasonal_only) == (tuning, &seasonal, &seasonal_only) {
+            return;
+        }
         let (saved, now, partner) = (self.saved(), self.current, self.partner);
         (self.tuning, self.seasonal, self.seasonal_only) = (tuning, seasonal, seasonal_only);
         if self.forced.is_some() || self.spell.is_none() {
@@ -6620,7 +6624,7 @@ mod tests {
             // The same ones change nothing.
             let mut same = e.clone();
             same.retune(t, e.seasonal.clone(), Vec::new(), l.clock_min);
-            assert_eq!((&same.planned, same.current, same.partner), (&e.planned, e.current, e.partner));
+            assert_eq!((&same.planned, same.current, same.partner, same.drafts), (&e.planned, e.current, e.partner, e.drafts));
             // It goes on with the change or the mix under way.
             assert_eq!((same.blend.is_some(), same.held, same.mixing.is_some()), (e.blend.is_some(), e.held, e.mixing.is_some()));
             // What they turn off doesn't come, and if it is there now, another comes in over a while.

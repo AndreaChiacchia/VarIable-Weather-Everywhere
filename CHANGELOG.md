@@ -15,6 +15,14 @@
 - Weather+ has tabs at the bottom, changed with left and right: the weather, the temperature of the next 24
   hours as a line, the sun and moon on their ways over the sky with the game's date, the best moments of
   today and tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19).
+- The next five days in Weather+: the card at the end of its first page has them, and opens tomorrow as before, the
+  day after it by the hour, and three days that may still change, each with what it is mostly like, its degrees,
+  how likely rain, storms or a hurricane are, and how sure that is. The chances hold: they are counted by playing the
+  days ahead over and over (#22).
+- The weather is planned further ahead: today and the next two in-game days for sure (it was about a day), and three
+  more as a draft, some of which may change at midnight. How often each weather and each spell comes stays the same.
+  New settings now show after the days that are sure, or at once with "New forecast". The plan of an older version is
+  taken over as it is (#22).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather

@@ -167,11 +167,11 @@ pub const DEFAULT_INI: &str = "\
 ; passing shower, never straight out of a storm.
 ; The weather carries on where it was after a save loads, a mission or a restart of the game
 ; (VarIableWeather.state remembers it; delete that file to start afresh).
-; It is planned about a day of the game's ahead, and the plan is kept, also when you change the
-; settings below or install a new version: those count for the weathers planned after it. Only what you
-; turn off is gone at once: the plan is drawn anew from the first weather that can't come any more. To
-; have all of it drawn anew, choose New forecast in the settings of Weather+, or delete
-; VarIableWeather.state while the game is closed.
+; Today, tomorrow and the day after are planned for sure, and three more days as a draft that may still
+; change at midnight. What is sure is kept, also when you change the settings below or install a new
+; version: those count for the days after it. Only what you turn off is gone at once: the plan is drawn
+; anew from the first weather that can't come any more. To have all of it drawn anew, choose New forecast
+; in the settings of Weather+, or delete VarIableWeather.state while the game is closed.
 
 [weather]
 ; 1 = on, 0 = the whole mod off.
@@ -243,7 +243,7 @@ rain_fix = 0
 phone_forecast = 1
 
 ; 1 = the phone has the mod's own app too, Weather+ (Meteo+ in Italian): the weather now and what
-; it is a mix of, the hours and the day to come, when it rains and how much, tomorrow, and a warning
+; it is a mix of, the hours to come, when it rains and how much, the next five days, and a warning
 ; before a hurricane. Under PengVIn 0.3.2 or newer only. 0 = no such app.
 phone_app = 1
 
