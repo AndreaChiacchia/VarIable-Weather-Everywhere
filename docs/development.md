@@ -62,8 +62,8 @@ cargo run --release --example app_pages -- /path/to/a/folder
 
 ## Simulating the alerts
 
-`examples/alerts.rs` plays in-game days and lists the alerts with the weather that then came, and how many of
-each kind there are:
+`examples/alerts.rs` plays in-game days and lists the alerts, with the weather there is as they come, and
+how many of each kind there are:
 
 ```sh
 cargo run --release --example alerts -- high 30 1 40 0 32
