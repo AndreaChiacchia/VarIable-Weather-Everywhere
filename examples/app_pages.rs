@@ -19,7 +19,7 @@ mod linux {
     use VarIableWeather::app::outlook::Chances;
     use VarIableWeather::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
     use VarIableWeather::app::words::Language;
-    use VarIableWeather::app::{Card, Page, Ui};
+    use VarIableWeather::app::{Card, Hands, Page, Ui};
     use VarIableWeather::brain::Kind::{self, *};
     use VarIableWeather::brain::{clock_minutes, joaat};
     use VarIableWeather::config::Config;
@@ -28,8 +28,8 @@ mod linux {
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
 
-    /// The days after tomorrow in all of them, in minutes from its end: one by the hour, three that may change.
-    const LATER: [Part; 22] = [
+    /// The days after tomorrow in all of them, in minutes from its end.
+    const LATER: [Part; 28] = [
         (0, Clouds, None, 25),
         (230, Overcast, Some((Drizzle, 30)), 24),
         (410, Shower, None, 24),
@@ -51,12 +51,21 @@ mod linux {
         (5_200, LightOvercast, None, 27),
         (5_500, Clouds, None, 24),
         (5_650, Clear, None, 22),
-        (5_750, Clear, None, 22),
+        (6_100, ScatteredClouds, None, 28),
+        (6_600, Clouds, None, 26),
+        (6_900, Clear, None, 23),
+        (7_300, Shower, None, 25),
+        (7_800, Rain, None, 24),
+        (8_300, Overcast, None, 23),
+        (8_600, Clouds, None, 23),
     ];
-    const CHANCES: [Chances; 3] = [
-        Chances { rain: 0.08, storm: 0.03, hurricane: 0.0, same: 0.89 },
-        Chances { rain: 0.83, storm: 0.7, hurricane: 0.0, same: 0.66 },
-        Chances { rain: 0.61, storm: 0.22, hurricane: 0.01, same: 0.45 },
+    const CHANCES: [Chances; 6] = [
+        Chances { rain: 0.93, storm: 0.04, hurricane: 0.0, same: 0.92 },
+        Chances { rain: 0.18, storm: 0.09, hurricane: 0.0, same: 0.81 },
+        Chances { rain: 0.79, storm: 0.63, hurricane: 0.0, same: 0.66 },
+        Chances { rain: 0.71, storm: 0.24, hurricane: 0.01, same: 0.52 },
+        Chances { rain: 0.48, storm: 0.21, hurricane: 0.01, same: 0.41 },
+        Chances { rain: 0.67, storm: 0.29, hurricane: 0.01, same: 0.3 },
     ];
 
     /// A report from `now` on (minutes of the day), with these weathers from so many minutes on.
@@ -86,7 +95,7 @@ mod linux {
             // As the real one was then.
             moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
         };
-        report.draw_the_line(over + DAY, Some(&CHANCES));
+        report.draw_the_line(over, Some(&CHANCES));
         report
     }
 
@@ -178,7 +187,7 @@ mod linux {
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 59] = [
+        let pages: [(&str, Option<&Report>, Ui); 61] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -237,6 +246,8 @@ mod linux {
             ("settings-alerts-middle", Some(&half), Ui { row: 9, ..at(Page::AlertSettings, Card::Rain) }),
             ("settings-alerts-off", Some(&sunny), Ui { settings: off, ..at(Page::AlertSettings, Card::Rain) }),
             ("settings-unsaved", Some(&night), Ui { row: 16, unsaved: true, ..at(Page::AlertSettings, Card::Rain) }),
+            ("playstation", Some(&sunny), Ui { hands: Hands::PlayStation, ..at(Page::Sky, Card::Rain) }),
+            ("keyboard", Some(&sunny), Ui { hands: Hands::Keyboard, ..at(Page::Temperature, Card::Rain) }),
             ("not-running", None, Ui::default()),
         ];
         let mut art = Art::new().expect("the font");

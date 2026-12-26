@@ -31,9 +31,9 @@
 //! The weathers are drawn days of the game's ahead, as a **plan** ([`Engine::plan_days`]), and the
 //! engine follows it. The phone's forecast, the schedule file and a night's sleep all go by the plan,
 //! so what they tell is what comes. A mission can hold it up: afterwards the weather goes back to
-//! the plan, by way of another weather if the mission's sky asks for it. Today, tomorrow and the day after
-//! are sure. The three days behind them are a draft: at each midnight some of it may be drawn anew
-//! ([`Engine::new_day`]), the way the rest was drawn, so that the weather is the same sort with it as without.
+//! the plan, by way of another weather if the mission's sky asks for it. Today and tomorrow are sure. The
+//! six days behind them are a draft: at each midnight some of it may be drawn anew ([`Engine::new_day`]), the
+//! way the rest was drawn, so that the weather is the same sort with it as without.
 //!
 //! Everything is planned on the **weather clock** ([`crate::clock`]): it goes with the game's own, two and
 //! a half weather minutes to each in-game minute. With the game's clock at its usual speed that is
@@ -1848,14 +1848,15 @@ pub const MIN_TAIL_MIN: i64 = 120;
 /// The most weathers planned at once. A day of the game's has 5 to 25.
 pub const MOST_PLANNED: usize = 300;
 
-/// The days of the game's whose plan is sure: today, tomorrow and the day after.
-pub const SURE_DAYS: i64 = 3;
+/// The days of the game's whose plan is sure: today and tomorrow.
+pub const SURE_DAYS: i64 = 2;
 /// The days behind them, whose plan may still change.
-pub const DRAFT_DAYS: i64 = 3;
+pub const DRAFT_DAYS: i64 = 6;
 /// How likely it is, in percent, that a midnight changes a day of the draft: the first one, which is sure
-/// from then on, the second, the third. What changes a day changes those behind it as well, because each
-/// weather comes out of the one before it.
-const REDRAWN: [u64; DRAFT_DAYS as usize] = [15, 30, 45];
+/// from then on, the second and so on. What changes a day changes those behind it as well, because each
+/// weather comes out of the one before it. So 90% of the days after tomorrow stay as they are planned, and
+/// then day by day 74%, 55%, 36%, 21% and, a week on, 10%.
+const REDRAWN: [u64; DRAFT_DAYS as usize] = [10, 18, 26, 34, 42, 50];
 
 /// A mix is told by its share every so many weather minutes ([`told`]): the quickest it wanders is up
 /// and down again in 240.
@@ -6515,8 +6516,9 @@ mod tests {
     }
 
     #[test]
-    fn today_and_the_two_days_after_it_are_sure() {
-        let (mut days, mut redrawn) = (0, [0; 4]);
+    fn today_and_tomorrow_are_sure() {
+        const DAYS: usize = DRAFT_DAYS as usize;
+        let (mut days, mut redrawn) = (0, [0; DAYS + 1]);
         for seed in 1..=30 {
             let (mut e, mut l) = midway(seed);
             let mut told: Vec<Planned> = Vec::new();
@@ -6524,7 +6526,7 @@ mod tests {
             play_days(&mut e, &mut l, 40 * DAY_MIN, |e, l| {
                 sound(e, l, hour_at, "days ahead");
                 let until = e.sure_min.unwrap();
-                // To the end of the day after tomorrow, and three days more.
+                // To the end of tomorrow, and six days more.
                 assert_eq!((until % DAY_MIN, until / DAY_MIN - l.clock_min / DAY_MIN), (0, SURE_DAYS));
                 assert!(e.planned.back().unwrap().end_min > until + DRAFT_DAYS * DAY_MIN && e.planned.len() < MOST_PLANNED, "{}", e.planned.len());
                 // All that was sure still is.
@@ -6536,14 +6538,14 @@ mod tests {
                 }
                 told = now[from..].iter().take_while(|p| p.start_min < until).copied().collect();
                 if sure.replace(until).is_some_and(|before| before != until) {
-                    let of = e.redrawn.map_or(3, |min| ((min - until + DAY_MIN) / DAY_MIN) as usize);
+                    let of = e.redrawn.map_or(DAYS, |min| ((min - until + DAY_MIN) / DAY_MIN) as usize);
                     redrawn[of] += 1;
                     days += 1;
                 }
             });
         }
         let odds = redrawn.map(|n| (n * 100) as f64 / days as f64);
-        assert!(odds.iter().zip([15.0, 15.0, 15.0, 55.0]).all(|(is, of)| (is - of).abs() < 5.0), "{odds:?} of {days}");
+        assert!(odds.iter().zip([10.0, 8.0, 8.0, 8.0, 8.0, 8.0, 50.0]).all(|(is, of)| (is - of).abs() < 4.0), "{odds:?} of {days}");
     }
 
     #[test]
@@ -6719,16 +6721,40 @@ mod tests {
             back.wait_from(before.clock_min);
             back.plan_days(&before);
             assert_eq!((back.sure_min, weathers(back.planned.make_contiguous())), (Some(sure), weathers(&plan)), "seed {seed}");
-            // Two days on (slept, or set on): what was sure for then is what there is.
-            let on = Look { clock_min: l.clock_min + 2 * DAY_MIN, ..l };
-            e.skip(&l, 2 * DAY_MIN, |m| hour_at(l.clock_min + m));
+            // A day on (slept, or set on): what was sure for then is what there is.
+            let on = Look { clock_min: l.clock_min + DAY_MIN, ..l };
+            e.skip(&l, DAY_MIN, |m| hour_at(l.clock_min + m));
             e.plan_days(&on);
-            assert_eq!(e.sure_min, Some(sure + 2 * DAY_MIN));
+            assert_eq!(e.sure_min, Some(sure + DAY_MIN));
             let there = planned_at(&plan, on.clock_min).unwrap();
             assert_eq!(e.current, Some(there), "seed {seed}");
             let until: Vec<Planned> = plan.iter().filter(|p| p.start_min > on.clock_min && p.start_min < sure).copied().collect();
             assert_eq!(weathers(&planned_until(&e, &on, i64::MAX))[..until.len()], weathers(&until), "seed {seed}");
-            sound(&e, &on, hour_at, "two days on");
+            sound(&e, &on, hour_at, "a day on");
+        }
+    }
+
+    #[test]
+    fn a_day_more_that_was_told_as_sure_stays_sure() {
+        // As a version that had three of them saved it.
+        for seed in 1..=30 {
+            let (mut e, mut l) = midway(seed);
+            play_days(&mut e, &mut l, DAY_MIN, |_, _| ());
+            let sure = e.sure_min.unwrap() + DAY_MIN;
+            let plan = planned_until(&e, &l, sure);
+            for settings in [e.settings(), "others".into()] {
+                let mut new = versioned(e.tuning, 1);
+                assert!(new.restore(Saved { sure_min: Some(sure), settings, ..e.saved() }, l.clock_min));
+                let mut on = l;
+                // Over the midnight to come, and until the one after that.
+                play_days(&mut new, &mut on, DAY_MIN * 3 / 2, |e, l| {
+                    let at_most = (sure).max((l.clock_min / DAY_MIN + SURE_DAYS) * DAY_MIN);
+                    assert_eq!(e.sure_min, Some(at_most), "seed {seed}");
+                    let is = planned_until(e, l, sure);
+                    let was: Vec<&Planned> = plan.iter().filter(|p| p.start_min > l.clock_min).collect();
+                    assert!(is[is.len() - was.len()..].iter().eq(was), "seed {seed}, at {}", l.clock_min);
+                });
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
-//! The bar at the bottom with the tabs: the one the player is on has its name, and left and right go on.
+//! The bar at the bottom with the tabs: the one the player is on has its name, and at both ends is what
+//! goes on to another.
 
 use super::*;
 
@@ -7,12 +8,14 @@ pub(super) const TALL: f32 = 88.0;
 /// A tab without its name, and the ground of the one with it.
 const EACH: f32 = 42.0;
 const HIGH: f32 = 56.0;
-/// The arrows at both ends.
-const ARROW: f32 = 22.0;
+/// What is pressed, at both ends: how far in it reaches, and its key.
+const END: f32 = 38.0;
+const KEY: [f32; 2] = [30.0, 26.0];
+const PRESSED: f32 = 16.0;
 const GROUND: Ink = ([0x0A, 0x1C, 0x33], 1.0);
 /// The game's own red dot.
 const DOT: Ink = ([0xE6, 0x1F, 0x29], 1.0);
-const NAME: f32 = 24.0;
+const NAME: f32 = 22.0;
 /// The sign beside the name, and what is free around both.
 const BESIDE: f32 = 12.0 + 34.0 + 8.0 + 16.0;
 
@@ -38,21 +41,22 @@ const fn name(tab: Tab, l: Language) -> &'static str {
     }
 }
 
-/// `turns`: left and right go from here to another tab.
-pub(super) fn paint(c: &mut Canvas, r: &Report, on: Tab, turns: bool) {
+pub(super) fn paint(c: &mut Canvas, r: &Report, on: Tab, hands: Hands) {
     let (top, wide) = (FLOOR, WIDTH as f32);
     c.rect(0.0, top, wide, TALL, GROUND);
     c.rect(0.0, top, wide, 2.0, glass(0.12));
     let middle = top + TALL / 2.0;
-    for (x, tip) in [(19.0, 11.0), (wide - 19.0, wide - 11.0)].into_iter().filter(|_| turns) {
-        c.line(&[(x, middle - 8.0), (tip, middle), (x, middle + 8.0)], glass(0.6), 3.0);
+    let [key, high] = KEY;
+    for (x, pressed) in [END - key, wide - END].into_iter().zip(hands.turn()) {
+        c.card(x, middle - high / 2.0, key, high, 7.0, glass(0.16));
+        c.text_ink(pressed, x + key / 2.0, middle - high / 2.0, high, PRESSED, Weight::Bold, Align::Middle, glass(0.85));
     }
     let name = name(on, r.language);
     let long = c.font.width(name, NAME, Weight::Bold) + BESIDE;
-    // What is left goes between the tabs, and between them and the arrows.
+    // What is left goes between the tabs, and between them and the ends.
     let n = Tab::ALL.len() as f32;
-    let gap = (wide - 2.0 * ARROW - (n - 1.0) * EACH - long) / (n + 1.0);
-    let mut x = ARROW + gap;
+    let gap = (wide - 2.0 * END - (n - 1.0) * EACH - long) / (n + 1.0);
+    let mut x = END + gap;
     for tab in Tab::ALL {
         let here = tab == on;
         let (left, y) = (x + if here { 12.0 } else { 4.0 }, middle - 17.0);
@@ -81,9 +85,12 @@ mod tests {
         for l in [Language::English, Language::Italian] {
             for tab in Tab::ALL {
                 assert!(art.font.has(name(tab, l)));
-                let (width, room) = (art.font.width(name(tab, l), NAME, Weight::Bold), WIDTH as f32 - 2.0 * ARROW - 5.0 * EACH - BESIDE);
+                let (width, room) = (art.font.width(name(tab, l), NAME, Weight::Bold), WIDTH as f32 - 2.0 * END - 5.0 * EACH - BESIDE);
                 assert!(width <= room, "{}: {width} of {room}", name(tab, l));
             }
+        }
+        for pressed in [Hands::Pad, Hands::PlayStation, Hands::Switch, Hands::Keyboard].map(Hands::turn).as_flattened() {
+            assert!(art.font.width(pressed, PRESSED, Weight::Bold) <= KEY[0] - 6.0, "{pressed}");
         }
     }
 

@@ -76,10 +76,10 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
 
 ## How it goes with the game
 
-* **It is planned ahead.** The mod draws its weathers for today, tomorrow and the day after, writes
-  the plan down and keeps to it. The phone's forecast, the schedule and a night's sleep all go by it. The
-  three days behind them are a draft: at each midnight some of it may be drawn anew, the last of the days more
-  often than the first, and one more day becomes sure. A weather planned for 15:00 comes at 15:00, however fast
+* **It is planned ahead.** The mod draws its weathers for today and tomorrow, writes the plan down and
+  keeps to it. The phone's forecast, the schedule and a night's sleep all go by it. The six days behind
+  them are a draft: at each midnight some of it may be drawn anew, the last of the days more often than the
+  first, and one more day becomes sure. A weather planned for 15:00 comes at 15:00, however fast
   the game's clock runs until then. If that clock is set (a mission, a loaded save), the plan stays at its
   hours as well: the weather goes on to the one planned for then. Back at a time that the mod has been at
   before (a save from then, a mission tried again), the plan is the one from then. Only a jump on by over two
@@ -120,24 +120,26 @@ at a time and six moments ahead; this one shows the plan itself.
 ![Now, Rain, Next 24 hours, Next days and a hurricane warning](weather-plus.jpg)
 
 * **The first page** has the weather now with the shares of a mix, when the rain stops or the next one
-  starts, the next five hours, the rain of the next six hours, the next 24 hours, today and the next five
+  starts, the next five hours, the rain of the next six hours, the next 24 hours, today and the next seven
   days, and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back goes back, and
   closes the app on the first page.
 * **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
   hours, and each shower.
 * **Next 24 hours**: each weather, and what it is a mix of.
-* **Next days**: of tomorrow the afternoon in short, the four parts of the day, and each weather from 6:00 on; of the
-  day after it each weather as well. Those two are sure. Under them are the three days that may still change, each as a
-  whole: what it is mostly like, the most and the least degrees, and how likely rain is, and storms or a hurricane
-  if one may come. The chances are for the time from 6:00 to 22:00, in tens, and they hold: of ten days told with
-  60%, it rains on about six. A day is marked as likely if it comes out mostly as told in at least seven of ten
-  cases, else as uncertain. The nearer it comes, the surer it gets.
+* **Next days**: of tomorrow the afternoon in short, the four parts of the day, and each weather from 6:00 on. That
+  is sure. Under it are the six days that may still change, each as a whole: what it is mostly like, the most
+  and the least degrees, and how likely rain is, and storms or a hurricane if one may come. The chances are
+  for the time from 6:00 to 22:00, in tens, and they hold: of ten days told with 60%, it rains on about six.
+  Each day has a mark for how likely it is to stay mostly as told: *likely* (75% or more), *possible* (60%),
+  *uncertain* (45%) or *very uncertain* (less). The day after tomorrow is the surest of them and the seventh
+  the least, and the nearer a day comes, the surer it gets.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
 
-![The next five days on the first page, the day after tomorrow by the hour, and the days that may still change](weather-plus-days.jpg)
+![The next seven days on the first page, tomorrow by the hour, and the days that may still change](weather-plus-days.jpg)
 
-The other pages are tabs at the bottom. Left and Right go from one to the next, on any page but the lists of
-settings, where they change a value:
+The other pages are tabs at the bottom. LB and RB go from one to the next, on any page. They are L1 and R1 on
+a PlayStation pad, L and R on a Switch one, and Q and E on a keyboard: the bar shows those of what you use.
+While the app is open the game doesn't get these presses, so nothing else happens.
 
 ![Temperature, Sun and moon by day and by night, Best moments and Alerts](weather-plus-tabs.jpg)
 
@@ -175,7 +177,7 @@ it, and Accept goes to its next value, or turns it on and off.
 | Alerts | All of them on or off, how they look, a switch for each kind, and from how many degrees on heat is told |
 
 * **They count without a restart.** For the weather that means the days that may still change: today and
-  the next two days stay as they are told, also what you turn off. **New forecast** on the first page of the
+  tomorrow stay as they are told, also what you turn off. **New forecast** on the first page of the
   settings draws all of it anew after the weather now, so that new settings show there too. It asks for a second
   press first, because the old forecast is gone then.
 * **They are kept** in your own `VarIableWeather.ini`: the mod changes the value in its line, and leaves your
@@ -211,7 +213,8 @@ about once in 35 minutes of play.
   comes on most days.
 * **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
-* **They go by the days that are sure**, so they come true unless a mission takes the sky or something sets the clock.
+* **They go by today and tomorrow**, which are sure, so they come true unless a mission takes the sky or
+  something sets the clock.
 * **A red dot** is on Weather+ after an alert until you open it. Its Alerts page has those of today and
   yesterday, since you started the game.
 * **How they look**: as the phone's own notifications at the bottom right with PengVIn-fixes 0.3.3-f2 or

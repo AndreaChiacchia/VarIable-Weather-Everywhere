@@ -1,5 +1,5 @@
-//! The days to come: tomorrow and the day after it by the hour, which are sure, and those behind them, which
-//! may still change ([`Later`]).
+//! The days to come: tomorrow by the hour, which is sure, and those behind it, which may still change
+//! ([`Later`]).
 
 use super::*;
 use crate::app::report::{DAYS, Faith, Later, UP};
@@ -12,7 +12,8 @@ const TALL: f32 = 120.0;
 const NOTE: f32 = 34.0;
 const CHANCE: Ink = ([0x9C, 0xD4, 0xFF], 1.0);
 
-/// The days after tomorrow that are told by the hour.
+/// The days after tomorrow that are told by the hour: one, on the day of an update from a version that had
+/// told it as sure.
 fn sure(r: &Report) -> impl Iterator<Item = i64> {
     (r.tomorrow() + DAY..r.end).step_by(DAY as usize).filter(|&day| r.at(day + AFTERNOON).is_some())
 }
@@ -59,7 +60,9 @@ const fn word(faith: Faith, l: Language) -> &'static str {
     match faith {
         Faith::Sure => l.say("Sure", "Sicuro"),
         Faith::Likely => l.say("Likely", "Probabile"),
+        Faith::Possible => l.say("Possible", "Possibile"),
         Faith::Uncertain => l.say("Uncertain", "Incerto"),
+        Faith::VeryUncertain => l.say("Very uncertain", "Molto incerto"),
     }
 }
 
@@ -70,8 +73,10 @@ fn mark(c: &mut Canvas, right: f32, y: f32, line: f32, faith: Faith, l: Language
     let left = right - c.font.width(text, size, Weight::Bold) - 22.0;
     let strong = match faith {
         Faith::Sure => 0.34,
-        Faith::Likely => 0.22,
-        Faith::Uncertain => 0.1,
+        Faith::Likely => 0.24,
+        Faith::Possible => 0.17,
+        Faith::Uncertain => 0.11,
+        Faith::VeryUncertain => 0.06,
     };
     c.card(left, y + (line - HIGH) / 2.0, right - left, HIGH, HIGH / 2.0, glass(strong));
     c.text(text, left + 11.0, y, line, size, Weight::Bold, Align::Left);

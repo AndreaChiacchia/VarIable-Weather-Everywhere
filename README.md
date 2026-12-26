@@ -35,10 +35,11 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
   its weather ahead and keeps to the plan.
 * **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
-  a mix of, when it rains and how much, the next 24 hours, the next five days, and a warning a day ahead of a
-  hurricane. Tomorrow and the day after are sure, hour by hour. The three days behind them may still change, and
-  have a chance of rain and storms that holds. It has tabs for the temperature, the sun and moon, the best moments of the day (beach, sunset,
-  stars), the alerts and the settings. In English, and in Italian as Meteo+.
+  a mix of, when it rains and how much, the next 24 hours, the next seven days, and a warning a day ahead of a
+  hurricane. Tomorrow is sure, hour by hour. The six days after it may still change, each more than the one
+  before, and have a chance of rain and storms that holds. It has tabs for the temperature, the sun and moon,
+  the best moments of the day (beach, sunset, stars), the alerts and the settings. In English, and in Italian
+  as Meteo+.
 * **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
   hurricane, and just before a good sunset or a night for the stars. Each kind has a switch.
 * **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
@@ -80,7 +81,7 @@ The last tab of Weather+ has those that change how it plays, and they count with
 All of them are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value there, save,
 and restart the game.
 
-Today and the next two in-game days are planned for sure, and that plan stays when you change the settings or
+Today and tomorrow in the game are planned for sure, and that plan stays when you change the settings or
 update the mod. New spell, weather and mix settings count for the days after it, also those that turn something
 off (hurricanes, sunny breaks, a kind of spell, mixes). To have all of it drawn anew at once, choose New forecast
 in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.

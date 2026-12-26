@@ -94,9 +94,12 @@ impl Outlook {
     /// The chances of the days from `sure_min` on. `None` until they are worked out.
     pub fn chances(&self) -> Option<[Chances; DAYS]> {
         self.of.filter(|_| self.tried >= TRIES)?;
+        // (No day is told to be surer than the one before it: a common sort of weather may come again by chance.)
+        let mut surest = 1.0f32;
         Some(self.counts.map(|c| {
             let [rain, storm, hurricane, same] = c.map(|n| n as f32 / TRIES as f32);
-            Chances { rain, storm, hurricane, same }
+            surest = surest.min(same);
+            Chances { rain, storm, hurricane, same: surest }
         }))
     }
 }
@@ -148,13 +151,13 @@ mod tests {
                 // The day that has become sure, with its plan as if it were still to be drawn.
                 let mut sure = e.clone();
                 sure.sure_min = e.sure_min.map(|min| min - DAY_MIN);
-                came.push((day + 2, days(&sure)[0]));
+                came.push((day + 1, days(&sure)[0]));
                 // (Fewer tries than in the game, for the time it takes: the mean stays what it is.)
                 let tries = 40;
                 (0..tries).for_each(|_| _ = outlook.work(e, l));
                 assert_eq!(outlook.tried, tries);
                 for (i, [rain, storm, ..]) in outlook.counts.into_iter().enumerate() {
-                    told.push((day + 3 + i as i64, [rain, storm].map(|n| n as f32 / tries as f32)));
+                    told.push((day + 2 + i as i64, [rain, storm].map(|n| n as f32 / tries as f32)));
                 }
             });
             for (day, [rain, storm]) in &told {
@@ -164,7 +167,7 @@ mod tests {
             }
         }
         // Of those told with about as high a chance, as many had it. (Days beside each other are alike, and are
-        // told three times: so twice the room that chance has.)
+        // told six times: so twice the room that chance has.)
         for tenth in [0..3, 3..6, 6..9, 9..11] {
             let of: Vec<_> = hits.iter().filter(|(c, _)| tenth.contains(&((c * 10.0).round() as i32))).collect();
             let (n, sum) = (of.len() as f32, of.iter().map(|h| h.0).sum::<f32>());
@@ -190,7 +193,7 @@ mod tests {
         let first = all(&mut outlook);
         assert_eq!((all(&mut Outlook::default()), outlook.chances()), (first, Some(first)));
         // The nearer, the surer.
-        assert!(first[0].same > 0.8 && first[0].same > first[1].same && first[1].same > first[2].same, "{first:?}");
+        assert!(first[0].same > 0.8 && first[DAYS - 1].same < 0.55 && first.is_sorted_by(|a, b| a.same >= b.same), "{first:?}");
         // It changes nothing for the engine, and another draft starts it anew.
         let mut other = e.clone();
         other.drafts += 1;

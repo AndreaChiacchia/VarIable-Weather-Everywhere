@@ -38,7 +38,7 @@ const STEP: f32 = 170.0;
 /// through many values.
 const CHANGED_MS: u64 = 400;
 
-/// The presses, as the host numbers them.
+/// The presses, as the host numbers them; the last two are ours, for what its phone has no press for.
 pub mod press {
     pub const UP: u32 = 1;
     pub const DOWN: u32 = 2;
@@ -46,6 +46,31 @@ pub mod press {
     pub const RIGHT: u32 = 8;
     pub const ACCEPT: u32 = 16;
     pub const BACK: u32 = 32;
+    /// To the tab before, or the next.
+    pub const BEFORE: u32 = 1 << 16;
+    pub const AFTER: u32 = 1 << 17;
+}
+
+/// What the player holds: what goes from tab to tab has another name on each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hands {
+    #[default]
+    Pad,
+    PlayStation,
+    Switch,
+    Keyboard,
+}
+
+impl Hands {
+    /// What is pressed for the tab before, and for the next.
+    pub const fn turn(self) -> [&'static str; 2] {
+        match self {
+            Hands::Pad => ["LB", "RB"],
+            Hands::PlayStation => ["L1", "R1"],
+            Hands::Switch => ["L", "R"],
+            Hands::Keyboard => ["Q", "E"],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,7 +114,8 @@ impl Page {
     }
 }
 
-/// The tabs at the bottom, in order: left and right go from one to the next, and round.
+/// The tabs at the bottom, in order: the shoulder buttons go from one to the next, and round. (Left and
+/// right stay free for what is on the pages.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Weather,
@@ -158,6 +184,7 @@ pub struct Ui {
     /// How far down the page is, and how far it goes (as last drawn).
     pub scroll: f32,
     pub most: f32,
+    pub hands: Hands,
     /// The settings as the player has them now.
     pub settings: Config,
     /// The settings' page asks for a second press before it draws a new forecast, or says that there is one.
@@ -218,8 +245,8 @@ impl Ui {
             press::LEFT if !self.page.settings().is_empty() => self.change(-1, false),
             press::RIGHT if !self.page.settings().is_empty() => self.change(1, false),
             press::ACCEPT if !self.page.settings().is_empty() => self.change(1, true),
-            press::LEFT => self.turn(-1),
-            press::RIGHT => self.turn(1),
+            press::BEFORE => self.turn(-1),
+            press::AFTER => self.turn(1),
             press::ACCEPT if self.page == Page::Now && cards.contains(&self.card) => {
                 self.open(self.card.opens());
             }
@@ -247,8 +274,8 @@ impl Ui {
     fn sound(&self, was: &Ui, press: u32) -> Option<Sound> {
         if self.page != was.page || self.settings != was.settings || self.asks && !was.asks || self.redrawn && !was.redrawn {
             return Some(match press {
-                press::LEFT => Sound::Previous,
-                press::RIGHT => Sound::Next,
+                press::LEFT | press::BEFORE => Sound::Previous,
+                press::RIGHT | press::AFTER => Sound::Next,
                 press::BACK => Sound::Back,
                 _ => Sound::Open,
             });
@@ -315,7 +342,7 @@ impl App {
     /// The player opened it: at its first page.
     pub fn opened(&self) {
         let mut state = self.state();
-        let ui = Ui { settings: state.ui.settings, unsaved: state.ui.unsaved, ..Ui::default() };
+        let ui = Ui { settings: state.ui.settings, unsaved: state.ui.unsaved, hands: state.ui.hands, ..Ui::default() };
         *state = State { open: true, ended: state.ended, ui, wishes: state.wishes, ..State::default() };
     }
 
@@ -356,9 +383,19 @@ impl App {
     pub fn press(&self, press: u32) -> (bool, Option<Sound>) {
         self.change(press, |s| {
             // (Without the mod's weather there are no tabs.)
-            let nowhere = s.report.is_none() && matches!(press, press::LEFT | press::RIGHT);
+            let nowhere = s.report.is_none() && matches!(press, press::BEFORE | press::AFTER);
             nowhere || s.ui.press(press, &s.cards)
         })
+    }
+
+    /// What the player holds now.
+    pub fn held(&self, hands: Hands) {
+        let mut state = self.state();
+        if state.ui.hands != hands {
+            state.ui.hands = hands;
+            state.news = true;
+            self.wake.notify_all();
+        }
     }
 
     /// The mouse wheel turned, up is positive. The sound it makes.
@@ -369,6 +406,10 @@ impl App {
             true
         });
         went.1
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.state().open
     }
 
     /// Whether the player looks at this page now.
@@ -497,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn left_and_right_go_round_the_tabs() {
+    fn the_shoulder_buttons_go_round_the_tabs() {
         let mut ui = Ui { most: 500.0, ..Ui::default() };
         let mut heard = |press| {
             let was = ui;
@@ -505,14 +546,19 @@ mod tests {
             (ui.page, ui.sound(&was, press))
         };
         let pages = [Page::Temperature, Page::Sky, Page::Moments, Page::Alerts, Page::Settings, Page::Now];
-        assert_eq!([RIGHT; 6].map(&mut heard), pages.map(|p| (p, Some(Sound::Next))));
-        assert_eq!([LEFT; 2].map(&mut heard), [Page::Settings, Page::Alerts].map(|p| (p, Some(Sound::Previous))));
+        assert_eq!([AFTER; 6].map(&mut heard), pages.map(|p| (p, Some(Sound::Next))));
+        assert_eq!([BEFORE; 2].map(&mut heard), [Page::Settings, Page::Alerts].map(|p| (p, Some(Sound::Previous))));
+        // Left and right do nothing on a page without settings.
+        assert_eq!([LEFT, RIGHT].map(&mut heard), [(Page::Alerts, None); 2]);
         assert_eq!(heard(BACK), (Page::Now, Some(Sound::Back)));
         // From a page that a card has opened too, and at its top.
         assert_eq!(heard(ACCEPT), (Page::Rain, Some(Sound::Open)));
         heard(DOWN);
-        assert_eq!(heard(RIGHT), (Page::Temperature, Some(Sound::Next)));
+        assert_eq!(heard(AFTER), (Page::Temperature, Some(Sound::Next)));
         assert_eq!(ui.scroll, 0.0);
+        // Also from a list of settings, which stay as they are.
+        ui.open(Page::WeatherSettings);
+        assert!(ui.press(BEFORE, &ALL) && (ui.page, ui.settings) == (Page::Alerts, Config::default()));
         for tab in Tab::ALL {
             assert_eq!(Tab::of(tab.opens()), tab);
         }
@@ -526,7 +572,7 @@ mod tests {
             assert!(ui.press(press, &ALL));
             ui.sound(&was, press)
         };
-        assert_eq!(heard(&mut ui, LEFT), Some(Sound::Previous));
+        assert_eq!(heard(&mut ui, BEFORE), Some(Sound::Previous));
         assert_eq!([UP, DOWN, ACCEPT].map(|p| heard(&mut ui, p)), [None, Some(Sound::Next), Some(Sound::Open)]);
         assert_eq!((ui.page, ui.row), (Page::AlertSettings, 0));
         // A switch: left is off and right is on, and nothing more is there; accept goes to and fro.
@@ -542,15 +588,16 @@ mod tests {
         // A new forecast takes a second press, and any other one is a no.
         assert_eq!([DOWN, DOWN, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Next), Some(Sound::Next), Some(Sound::Open)]);
         assert!(ui.asks && !ui.redrawn);
-        for (no, back) in [(UP, DOWN), (LEFT, RIGHT), (BACK, LEFT)] {
-            assert!(heard(&mut ui, no).is_some() && !ui.asks && !ui.redrawn);
+        for (no, back) in [(UP, DOWN), (LEFT, RIGHT), (BEFORE, AFTER), (BACK, BEFORE)] {
+            assert_eq!(heard(&mut ui, no).is_some(), no != LEFT);
+            assert!(!ui.asks && !ui.redrawn);
             heard(&mut ui, back);
             ui.row = 2;
             assert!(ui.page == Page::Settings && heard(&mut ui, ACCEPT).is_some() && ui.asks);
         }
         assert_eq!([ACCEPT, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Open), None]);
-        assert!(!ui.asks && ui.redrawn && heard(&mut ui, RIGHT).is_some() && ui.page == Page::Now && !ui.redrawn);
-        assert_eq!((heard(&mut ui, LEFT), heard(&mut ui, BACK), ui.page), (Some(Sound::Previous), Some(Sound::Back), Page::Now));
+        assert!(!ui.asks && ui.redrawn && heard(&mut ui, AFTER).is_some() && ui.page == Page::Now && !ui.redrawn);
+        assert_eq!((heard(&mut ui, BEFORE), heard(&mut ui, BACK), ui.page), (Some(Sound::Previous), Some(Sound::Back), Page::Now));
     }
 
     #[test]
@@ -559,7 +606,7 @@ mod tests {
         app.have(&Config { mixes: 50, ..Config::default() });
         app.opened();
         app.tell(Some(stormy()), 0);
-        for press in [LEFT, ACCEPT, DOWN] {
+        for press in [BEFORE, ACCEPT, DOWN] {
             app.press(press);
         }
         assert_eq!(app.wishes(10), None);
@@ -583,7 +630,7 @@ mod tests {
         app.granted(true);
         app.opened();
         app.tell(Some(stormy()), 3_100);
-        for press in [LEFT, DOWN, DOWN, ACCEPT] {
+        for press in [BEFORE, DOWN, DOWN, ACCEPT] {
             app.press(press);
         }
         assert_eq!(app.wishes(3_990), None);
@@ -598,9 +645,9 @@ mod tests {
         let app = App::default();
         app.opened();
         app.tell(None, 5);
-        assert_eq!(app.press(RIGHT), (true, None));
+        assert_eq!(app.press(AFTER), (true, None));
         app.tell(Some(stormy()), 10);
-        assert_eq!(app.press(RIGHT), (true, Some(Sound::Next)));
+        assert_eq!(app.press(AFTER), (true, Some(Sound::Next)));
         assert!(app.is_on(Page::Temperature));
     }
 
@@ -635,6 +682,12 @@ mod tests {
             assert!(seen.recv_timeout(none).is_err(), "nothing new");
             assert_eq!(app.press(DOWN), (true, Some(Sound::Next)));
             assert_eq!(seen.recv_timeout(wait), Ok(512 * 1024 * 4));
+            // The player took the keyboard: other names at the tabs.
+            for hands in [Hands::Keyboard; 2] {
+                app.held(hands);
+            }
+            assert_eq!(seen.recv_timeout(wait), Ok(512 * 1024 * 4));
+            assert!(seen.recv_timeout(none).is_err());
             app.closed();
             app.press(DOWN);
             assert!(seen.recv_timeout(none).is_err() && !app.wants_report(9_999));

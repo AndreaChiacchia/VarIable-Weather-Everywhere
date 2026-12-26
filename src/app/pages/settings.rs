@@ -166,8 +166,8 @@ pub(super) fn settings_page(r: &Report, ui: Ui) -> Layout<'_> {
     }
     let title = if ui.asks { l.say("New forecast?", "Nuova previsione?") } else { l.say("New forecast", "Nuova previsione") };
     let lines: &[&str] = match (ui.asks, ui.redrawn, l) {
-        (true, _, Language::English) => &["Press again: all of it changes,", "today and the sure days too."],
-        (true, _, Language::Italian) => &["Premi ancora: cambia tutta,", "anche oggi e i giorni sicuri."],
+        (true, _, Language::English) => &["Press again: all of it changes,", "today and tomorrow too."],
+        (true, _, Language::Italian) => &["Premi ancora: cambia tutta,", "anche oggi e domani."],
         (_, true, Language::English) => &["Done. You find it in the first tab."],
         (_, true, Language::Italian) => &["Fatto. La trovi nella prima scheda."],
         (_, false, Language::English) => &["Draws the coming weather anew,", "with your settings."],
@@ -177,8 +177,8 @@ pub(super) fn settings_page(r: &Report, ui: Ui) -> Layout<'_> {
     page.add(16.0, tall, None, move |c, y| card(c, y, tall, Sign::Calendar, title, lines));
     page.add(20.0, 3.0 * 29.0, None, move |c, y| {
         let words = l.say(
-            "Today and the next two days keep their forecast. The days after, or a new forecast, go by your settings.",
-            "Oggi e i prossimi due giorni restano come previsti. I giorni dopo, o una nuova previsione, seguono le tue impostazioni.",
+            "Today and tomorrow keep their forecast. The days after, or a new forecast, go by your settings.",
+            "Oggi e domani restano come previsti. I giorni dopo, o una nuova previsione, seguono le tue impostazioni.",
         );
         note(c, y, words, 0.85);
     });

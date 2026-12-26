@@ -75,21 +75,22 @@ overwritten, and missions that set their own weather get the game's presets back
 
 ## The plan and the clock
 
-The weathers are drawn ahead and kept as a plan, up to six midnights from now. Today, tomorrow and the day after
-are sure: that part only grows at its end, by a day at each midnight. A weather gives way only where it can't come any more: one that can't come out of the sky a
-mission left, or fog planned for what has become midday. Then a short one leads back to the plan.
+The weathers are drawn ahead and kept as a plan, up to eight midnights from now. Today and tomorrow are sure:
+that part only grows at its end, by a day at each midnight. A weather gives way only where it can't come any
+more: one that can't come out of the sky a mission left, or fog planned for what has become midday. Then a
+short one leads back to the plan.
 
-The three days behind that are a draft. At each midnight the mod draws a number: with odds of 15% the draft is
-drawn anew from its first day on (the one that is sure from then on), with 15% from the second and with 15% from
-the third, else it stays (`Engine::new_day`). So the first of the three comes as it is told in 85% of all cases,
-the second in 60%, the third in 33%. The weather that goes on over the midnight in question stays, and so does its
+The six days behind that are a draft. At each midnight the mod draws a number: with odds of 10% the draft is
+drawn anew from its first day on (the one that is sure from then on), with 8% from the second, with 8% from the
+third and so on, and with 50% it stays (`Engine::new_day`). So the plan for the day after tomorrow comes as it is
+in 90% of all cases, and the ones for the days behind it in 74%, 55%, 36%, 21% and 10%. The weather that goes on over the midnight in question stays, and so does its
 spell. What comes after it is drawn by the same rules as all weather, whatever there was, so the spells are no other
 and no weather gets likelier or rarer. A test holds the two against each other over 13,000 days.
 
 How likely rain and storms are on those days (`src/app/outlook.rs`) is counted, not guessed: a copy of the engine
 goes through the midnights to come 240 times, once a tick, each time with other numbers of its own, and the mod looks
 on how many of the days it rains between 6:00 and 22:00. What the engine itself will draw plays no part in that. In
-1,500 simulated days, of those told with 78 to 81% it rained on 78 to 80%, and of those told with 40% on 40%.
+2,800 simulated days, of those told with about 30% it rained on 29%, of those with 50% on 50%, and of those with 80% on 79%.
 The log has these chances for each day.
 
 The plan is on the mod's own clock (`src/clock.rs`), which goes with the game's: every in-game minute is
@@ -129,7 +130,8 @@ The plan, the mod's clock, the game's at that moment and the figures timed are s
 the figures timed until then. Such a file has no `time`, and its plan is taken over at the hours it had. Two
 builds in between could time a mission's clock as the game's own: their files have no `timed`, and where that
 shows, their figures are left out. If it was over four times as slow or fast, the plan is drawn anew after
-the weather there is.) `sure` is up to when the plan is sure; up to 1.1.0 it had about a day, and all of that is kept.
+the weather there is.) `sure` is up to when the plan is sure; another version may have had more
+or less of it, and all that was sure stays so.
 It also has the settings last played with: with others, the draft is drawn anew.
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
@@ -247,8 +249,15 @@ drive.
 **The settings** that the app changes are in `src/settings.rs`: their keys, the values to choose from, and the
 writing. Changes count 0.4 seconds after the last press, or when the app closes, on a tick: the engine goes on
 with them as after a restart (all that is sure stays, and the draft goes), and the alerts look at the new
-switches. After a new forecast they also forget what they have told, as that weather doesn't come any more. Then the file is read again and written with only those values replaced, through a second file that
-takes its place, so there is never half of one. The log has a line for each change.
+switches. After a new forecast they also forget what they have told, as that weather doesn't come any more.
+Then the file is read again and written with only those values replaced, through a second file that takes its
+place, so there is never half of one. The log has a line for each change.
+
+**LB and RB** aren't among the presses the phone gives an app, and left and right are for what is on a page. So
+the mod asks PengVIn for the keys and a pad's buttons as well (`set_pad_keys`, `on_key`), which come before the
+phone and the game get them. While the app is open it takes those two, and Q and E. PengVIn keeps a press that a
+mod has taken from the game until the button is up again. All others, and these while the app is closed, go on to
+the game as ever.
 
 The pages are drawn on a thread of the mod's own, only when something on them changes, which takes about
 10 ms, and handed to PengVIn as a picture. A panic in the app takes it off the phone and leaves the

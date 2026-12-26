@@ -62,7 +62,9 @@ pub struct MemoryApi {
 pub struct InputApi {
     _ctx_to_block: [usize; 3],
     pub is_key_down: extern "C" fn(vk: u8) -> bool,
-    _pads_and_pointer: [usize; 4],
+    _pad_state: usize,
+    pub pad_vendor: extern "C" fn(slot: u32) -> u8,
+    _pointer: [usize; 2],
     pub window_focused: extern "C" fn() -> bool,
 }
 
@@ -113,12 +115,27 @@ struct NativeWatchApi {
 /// runs there without it.
 const NATIVE_WATCH: usize = 1456;
 
+/// More of the input (ABI v1.2, so each host has it that has apps on the phone).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct InputExtApi {
+    ctx: usize,
+    _keys_and_text: [usize; 5],
+    /// Has a pad's buttons come to `on_key` too.
+    set_pad_keys: unsafe extern "C" fn(ctx: usize, on: bool),
+}
+
+/// Where the host's table has it.
+const INPUT_EXT: usize = 1048;
+
 #[repr(C)]
 pub struct ModCallbacks {
     size: u32,
     user: usize,
     tick: Option<unsafe extern "C" fn(user: usize, frame: u32, dt: f64, player_ready: bool)>,
-    _overlay_and_input: [usize; 4],
+    _overlay: usize,
+    on_key: Option<unsafe extern "C" fn(user: usize, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool>,
+    _mouse_and_pad: [usize; 2],
     shutdown: Option<unsafe extern "C" fn(user: usize)>,
 }
 
@@ -128,15 +145,18 @@ const _: () = {
     assert!(offset_of!(HostApi, natives) == 208);
     assert!(offset_of!(HostApi, memory) == 248);
     assert!(offset_of!(HostApi, input) == 368);
+    assert!(offset_of!(InputApi, pad_vendor) == 40);
     assert!(offset_of!(HostApi, mod_dir) == 704);
     assert!(size_of::<HostApi>() == 720);
     assert!(offset_of!(ModCallbacks, tick) == 16);
+    assert!(offset_of!(ModCallbacks, on_key) == 32);
     assert!(offset_of!(ModCallbacks, shutdown) == 56);
     assert!(size_of::<ModCallbacks>() == 64);
     assert!(offset_of!(MemoryApi, call_win64) == 32);
     assert!(size_of::<MemoryApi>() == 56);
     assert!(size_of::<NativeWatchDesc>() == 40);
     assert!(size_of::<NativeWatchApi>() == 24);
+    assert!(size_of::<InputExtApi>() == 56);
 };
 
 struct HostPtr(*const HostApi);
@@ -332,6 +352,10 @@ unsafe extern "C" fn tick(_user: usize, _frame: u32, _dt: f64, _player_ready: bo
     app::host::feed();
 }
 
+unsafe extern "C" fn on_key(_user: usize, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool {
+    host().is_some_and(|h| app::host::key(h, vk, down, repeats, modifiers))
+}
+
 unsafe extern "C" fn shutdown(_user: usize) {
     let _ = catch_unwind(app::host::end);
 }
@@ -359,6 +383,10 @@ pub unsafe extern "C" fn pengvin_mod_entry(api: *const HostApi, callbacks: *mut 
     // SAFETY: checked above, and ours to fill in during this call.
     unsafe {
         (&raw mut (*callbacks).tick).write(Some(tick));
+        if let Some(input) = table::<InputExtApi>(h, INPUT_EXT).filter(|_| app::host::is_there()) {
+            (&raw mut (*callbacks).on_key).write(Some(on_key));
+            (input.set_pad_keys)(input.ctx, true);
+        }
         (&raw mut (*callbacks).shutdown).write(Some(shutdown));
     }
     true

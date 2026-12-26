@@ -22,7 +22,7 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WHITE, WIDTH, Weight, glass};
 use super::report::{DAY, Report, Sky, Time, Warning, Wet};
 use super::words::{Day, Language, capital};
-use super::{Card, Page, Tab, Ui};
+use super::{Card, Hands, Page, Tab, Ui};
 use crate::brain::Kind;
 
 /// Where the cards are, and how round.
@@ -249,7 +249,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         settings::foot(&mut c, words);
     }
     if let Some(r) = report {
-        bar::paint(&mut c, r, Tab::of(ui.page), ui.page.settings().is_empty());
+        bar::paint(&mut c, r, Tab::of(ui.page), ui.hands);
     }
     Some(c)
 }
@@ -778,7 +778,7 @@ mod tests {
             let chance = i as f32 / 23.0;
             let mut report = with_days(&[(0, k)], Chances { rain: chance, storm: chance, hurricane: chance / 9.0, same: chance });
             report.language = [Language::English, Language::Italian][i % 2];
-            assert_eq!(report.later.len(), 3);
+            assert_eq!(report.later.len(), 6);
             report.later[2].chances = None;
             (report.later[1].heat, report.clock24) = (None, i % 3 == 0);
             let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) });
@@ -806,7 +806,7 @@ mod tests {
             // A day that may change, beside how sure it is, and its chances; a day's row on the first page.
             use super::super::report::Sort;
             for k in Kind::ALL {
-                let wide = c.font.width(l.say("Uncertain", "Probabile"), 19.0, Weight::Bold) + 22.0;
+                let wide = c.font.width(l.say("Very uncertain", "Molto incerto"), 19.0, Weight::Bold) + 22.0;
                 fits(l.mostly(Sort::of(k)), 334.0 - wide - 10.0, 23.0, Weight::Medium);
             }
             for (storm, hurricane) in [(0.0, 0.0), (0.99, 0.0), (0.99, 0.99)] {

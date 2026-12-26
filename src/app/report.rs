@@ -9,8 +9,8 @@ use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
 
-/// The days after this one that the app tells of: tomorrow and the one after it by the hour, the others as
-/// the draft has them ([`Later`]).
+/// The days after this one that the app tells of: tomorrow by the hour, the others as the draft has them
+/// ([`Later`]).
 pub const DAYS: i64 = SURE_DAYS - 1 + DRAFT_DAYS;
 const HOUR: i64 = 60;
 pub const DAY: i64 = 24 * HOUR;
@@ -61,7 +61,9 @@ pub struct Later {
 pub enum Faith {
     Sure,
     Likely,
+    Possible,
     Uncertain,
+    VeryUncertain,
 }
 
 /// Whose weather there is now.
@@ -339,8 +341,12 @@ impl Sort {
 impl Later {
     /// How sure it is that the day comes out much as it is told.
     pub fn faith(&self) -> Option<Faith> {
-        const LIKELY: f32 = 0.7;
-        self.chances.map(|c| if c.same >= LIKELY { Faith::Likely } else { Faith::Uncertain })
+        self.chances.map(|c| match c.same {
+            0.75.. => Faith::Likely,
+            0.6.. => Faith::Possible,
+            0.45.. => Faith::Uncertain,
+            _ => Faith::VeryUncertain,
+        })
     }
 
     pub fn icon(&self) -> Icon {
@@ -651,14 +657,14 @@ pub mod tests {
     }
 
     /// The plan of the mockups, with these weathers after tomorrow, each from so many in-game minutes after its
-    /// end on: a day by the hour, and three that may still change.
+    /// end on, all of which may still change.
     pub fn with_days(list: &[(i64, Kind)], chances: Chances) -> Report {
         let mut r = stormy();
         let over = r.tomorrow() + DAY;
         r.spans.retain(|s| s.from < over);
         r.spans.extend(list.iter().map(|&(min, k)| Span { from: over + min, play: min / 10, sky: Some(sky(k, None, 25 + min as i32 / 1_000)), spell: None }));
         r.end = over + (DAYS - 1) * DAY;
-        r.draw_the_line(over + DAY, Some(&[chances; 3]));
+        r.draw_the_line(over, Some(&[chances; DRAFT_DAYS as usize]));
         r
     }
 
@@ -669,22 +675,28 @@ pub mod tests {
         let chances = Chances { rain: 0.6, storm: 0.2, hurricane: 0.0, same: 0.8 };
         let r = with_days(&list, chances);
         let over = r.tomorrow() + DAY;
-        // By the hour to the end of the day after tomorrow.
-        assert_eq!((r.end, r.spans.last().unwrap().from), (over + DAY, over + 700));
-        assert!(r.at(over + DAY - 1).is_some() && r.at(over + DAY).is_none());
+        // By the hour to the end of tomorrow.
+        assert!(r.end == over && r.spans.last().unwrap().from < over);
+        assert!(r.at(over - 1).is_some() && r.at(over).is_none());
         // Rain from 1:00 to 7:40, and clouds; overcast, and six hours of thunder; a hurricane by night, that
         // leaves four hours of clouds before six o'clock.
         let days: Vec<_> = r.later.iter().map(|d| (d.from, d.sort, d.kind)).collect();
-        assert_eq!(days, [(over + DAY, Sort::Clouds, Clouds), (over + 2 * DAY, Sort::Storms, Thunder), (over + 3 * DAY, Sort::Clouds, Clouds)]);
-        assert_eq!(r.later.iter().map(|d| d.icon()).collect::<Vec<_>>(), [Icon::Clouds, Icon::Storm, Icon::Clouds]);
-        assert_eq!((r.later[0].heat, r.later[2].heat), (Some((25, 26)), Some((28, 29))));
-        assert_eq!(r.weekday(r.later[0].from), Language::English.weekday(calendar(r.now).2 + 3));
+        assert_eq!(days[..4], [(over, Sort::Sun, Sunny), (over + DAY, Sort::Clouds, Clouds), (over + 2 * DAY, Sort::Storms, Thunder), (over + 3 * DAY, Sort::Clouds, Clouds)]);
+        assert_eq!((days.len() as i64, days[5]), (DRAFT_DAYS, (over + 5 * DAY, Sort::Clouds, Clouds)));
+        assert_eq!(r.later.iter().take(4).map(|d| d.icon()).collect::<Vec<_>>(), [Icon::Sun, Icon::Clouds, Icon::Storm, Icon::Clouds]);
+        assert_eq!((r.later[1].heat, r.later[3].heat), (Some((25, 26)), Some((28, 29))));
+        assert_eq!(r.weekday(r.later[0].from), Language::English.weekday(calendar(r.now).2 + 2));
         // How sure they are, once that is worked out.
-        assert!(r.later.iter().all(|d| d.faith() == Some(Faith::Likely)));
-        assert_eq!(with_days(&list, Chances { same: 0.6, ..chances }).later[0].faith(), Some(Faith::Uncertain));
-        let mut unknown = Report { end: over + DAY, ..with_days(&list, chances) };
-        unknown.draw_the_line(over, None);
-        assert_eq!((unknown.later.len(), unknown.later[0].faith(), unknown.later[0].sort), (1, None, Sort::Sun));
+        let faith = |same: f32| with_days(&list, Chances { same, ..chances }).later[0].faith().unwrap();
+        assert_eq!([0.9, 0.7, 0.5, 0.3].map(faith), [Faith::Likely, Faith::Possible, Faith::Uncertain, Faith::VeryUncertain]);
+        // One that was told as sure by a version that had one more of them.
+        let two = |chances: Option<&[Chances]>| {
+            let mut r = Report { later: Vec::new(), ..stormy() };
+            r.end = r.tomorrow() + 3 * DAY;
+            r.draw_the_line(r.end - DAY, chances);
+            (r.later.len(), r.later[0].faith(), r.at(r.end - 1).is_some())
+        };
+        assert_eq!([two(Some(&[chances; 6])), two(None)], [(1, Some(Faith::Likely), true), (1, None, true)]);
         // Without a plan there are none.
         let mut none = with(&[]);
         none.draw_the_line(over, None);
