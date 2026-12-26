@@ -121,6 +121,8 @@ static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
 static SAMPLE: AtomicBool = AtomicBool::new(false);
 /// Wanted on the next tick: the phone's sounds made ready, and those to play.
 static OPENS: AtomicBool = AtomicBool::new(false);
+/// The same, for the schedule file: what the app tells as it opens.
+static TELLS: AtomicBool = AtomicBool::new(false);
 static SOUNDS: Mutex<Vec<Sound>> = Mutex::new(Vec::new());
 /// The language the app's name on the phone is in, and when the game's was last asked (ms).
 static NAMED: Mutex<(Language, u64)> = Mutex::new((Language::English, 0));
@@ -149,6 +151,11 @@ pub fn add(h: &HostApi, alerts: config::Alerts) -> bool {
         *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watch::new(alerts));
     }
     id != 0
+}
+
+/// Whether the app is on the phone.
+pub fn is_there() -> bool {
+    ID.load(Ordering::Relaxed) != 0
 }
 
 /// Adds the app under its name in this language, or changes the one that is there. Its id, 0 for none.
@@ -242,6 +249,7 @@ unsafe extern "C" fn opened(_user: usize) {
         start_painter();
         mark(false);
         OPENS.store(true, Ordering::Relaxed);
+        TELLS.store(true, Ordering::Relaxed);
         APP.opened();
         dlog!("{NAME} is open");
     });
@@ -330,6 +338,9 @@ pub fn feed() {
         }
         if OPENS.load(Ordering::Relaxed) && runtime::app_opened().is_some() {
             OPENS.store(false, Ordering::Relaxed);
+        }
+        if TELLS.load(Ordering::Relaxed) && runtime::app_told().is_some() {
+            TELLS.store(false, Ordering::Relaxed);
         }
         let mut sounds = SOUNDS.lock().unwrap_or_else(|e| e.into_inner());
         if !sounds.is_empty() && runtime::play(&sounds).is_some() {
