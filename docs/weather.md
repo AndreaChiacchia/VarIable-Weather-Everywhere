@@ -129,7 +129,8 @@ at a time and six moments ahead; this one shows the plan itself.
 * **Tomorrow**: the afternoon in short, the four parts of the day, and each weather from 6:00 on.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
 
-The other pages are tabs at the bottom. Left and Right go from one to the next, on any page:
+The other pages are tabs at the bottom. Left and Right go from one to the next, on any page but the lists of
+settings, where they change a value:
 
 ![Temperature, Sun and moon by day and by night, Best moments and Alerts](weather-plus-tabs.jpg)
 
@@ -145,6 +146,7 @@ The other pages are tabs at the bottom. Left and Right go from one to the next, 
   with the top down, a clear or a colourful sunset, a night for the stars, lightning, neon on wet streets, and
   mist at dawn. If clouds hide today's sunset or stars, it says so.
 * **Alerts**: those of today and yesterday ([Alerts](#alerts)).
+* **Settings**: see [below](#settings-on-the-phone).
 
 It goes by the same plan as the forecast in the game's app. What is more than a day ahead isn't fixed yet
 and can still change. How heavy the rain is goes by the kind of weather: some of the game's rain weathers
@@ -152,6 +154,28 @@ stay dry, more so in a mix, and the app can't know that ("A few drops" is rain t
 of a mix has). In a mission it shows the mission's weather, and the plan as it would go on from there.
 Temperatures are those of the hour they stand at, and both they and times are in the units of your game
 settings. `phone_app = 0` leaves the app out.
+
+### Settings on the phone
+
+![Settings, those of the weather and those of the alerts](weather-plus-settings.jpg)
+
+The last tab has the settings that change how it plays, in two lists: the weather and the alerts. Up and
+Down go from one to the next, and the strip at the bottom says what the chosen one does. Left and Right change
+it, and Accept goes to its next value, or turns it on and off.
+
+| List | What is in it |
+|---|---|
+| Weather | The time in sunny spells and in sun and clouds, sunny breaks, long spells, hurricanes, how often the weather changes, mixes, how fast it changes, the versions of all seasons, and whether it moves on while you sleep |
+| Alerts | All of them on or off, how they look, a switch for each kind, and from how many degrees on heat is told |
+
+* **They count at once**, without a restart. For the weather that means what is planned after the forecast
+  there is: only what you turn off goes from it. **New forecast** on the first page of the settings draws all
+  of it anew after the weather now, so that new settings show there too.
+* **They are kept** in your own `VarIableWeather.ini`: the mod changes the value in its line, and leaves your
+  notes, your other settings and their order as they are. A setting that an older file doesn't have is added
+  with its note. If the file can't be written, the page says so, and what you changed lasts until you close
+  the game.
+* **The rest** is in the file alone, such as how long spells last, `force` or `phone_app`.
 
 ## Alerts
 
@@ -186,6 +210,7 @@ about once in 35 minutes of play.
 * **How they look**: as the phone's own notifications at the bottom right with PengVIn-fixes 0.3.3-f2 or
   newer, else as a card of the game's on the right, or in the worst case as a line of PengVIn's.
   `alert_look = card` always takes the card. `alerts = 0` turns all of it off.
+* **On the phone** each of these has a switch too, in the [settings of Weather+](#settings-on-the-phone).
 
 ## How often each weather comes
 

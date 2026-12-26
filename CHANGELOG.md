@@ -15,9 +15,15 @@
 - Weather+ has tabs at the bottom, changed with left and right: the weather, the temperature of the next 24
   hours as a line, the sun and moon on their ways over the sky with the game's date, the best moments of
   today and tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19).
+- Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
+  weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
+  and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather
+  to come anew with them (#21).
 
 ### Fixes
 
+- A settings file with letters of another encoding in its notes (from an old editor on Windows, say) is read. It
+  was taken for missing, and written over with the defaults (#21).
 - The schedule file tells what Weather+ showed and what then came. It had only the game's Weather app,
   which is hidden while Weather+ is in its place (#18).
 

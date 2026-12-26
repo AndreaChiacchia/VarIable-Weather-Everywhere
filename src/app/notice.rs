@@ -104,6 +104,8 @@ pub struct Notices {
     way: Way,
     asked: Option<Asked>,
     missed: u32,
+    /// The player would rather have cards.
+    cards: bool,
     /// The phone has shown one, and the log says so.
     showed: bool,
 }
@@ -111,7 +113,14 @@ pub struct Notices {
 impl Notices {
     /// `cards`: the player would rather have the game's cards than the phone's notifications.
     pub fn new(cards: bool) -> Notices {
-        Notices { way: if cards { Way::Card } else { Way::Phone }, asked: None, missed: 0, showed: false }
+        Notices { way: if cards { Way::Card } else { Way::Phone }, asked: None, missed: 0, cards, showed: false }
+    }
+
+    /// The player has chosen how they look. (What couldn't be had before is tried again.)
+    pub fn look(&mut self, cards: bool) {
+        if cards != self.cards {
+            *self = Notices { asked: self.asked.take(), showed: self.showed, ..Notices::new(cards) };
+        }
     }
 
     /// One is up, or on its way.

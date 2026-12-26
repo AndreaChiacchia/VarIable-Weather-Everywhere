@@ -25,12 +25,18 @@ use pages::Art;
 use report::Report;
 use sound::Sound;
 
+use crate::config::Config;
+use crate::settings::Setting;
+
 /// What the app is called; on the phone, in an Italian game, see [`words::Language::app`].
 pub const NAME: &str = "Weather+";
 /// How often it looks whether there is something new to show (real ms).
 const LOOK_MS: u64 = 1_000;
 /// How far a press moves a page that has no cards to choose.
 const STEP: f32 = 170.0;
+/// How long after the last change of a setting they count and are written (real ms): a held arrow goes
+/// through many values.
+const CHANGED_MS: u64 = 400;
 
 /// The presses, as the host numbers them.
 pub mod press {
@@ -54,6 +60,32 @@ pub enum Page {
     Sky,
     Moments,
     Alerts,
+    Settings,
+    /// What the first two rows of that one open.
+    WeatherSettings,
+    AlertSettings,
+}
+
+impl Page {
+    /// The rows of the settings' page: what the weather goes by, the alerts, and a new forecast.
+    const ROWS: usize = 3;
+
+    /// The settings that are changed on it: left and right are for them there.
+    pub const fn settings(self) -> &'static [Setting] {
+        match self {
+            Page::WeatherSettings => &Setting::WEATHER,
+            Page::AlertSettings => &Setting::ALERTS,
+            _ => &[],
+        }
+    }
+
+    /// How many rows it has to choose from (the first page has its cards).
+    const fn rows(self) -> usize {
+        match self {
+            Page::Settings => Page::ROWS,
+            _ => self.settings().len(),
+        }
+    }
 }
 
 /// The tabs at the bottom, in order: left and right go from one to the next, and round.
@@ -64,10 +96,11 @@ pub enum Tab {
     Sky,
     Moments,
     Alerts,
+    Settings,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Weather, Tab::Temperature, Tab::Sky, Tab::Moments, Tab::Alerts];
+    pub const ALL: [Tab; 6] = [Tab::Weather, Tab::Temperature, Tab::Sky, Tab::Moments, Tab::Alerts, Tab::Settings];
 
     /// The one that a page is in: what a card opens is in the first.
     pub const fn of(page: Page) -> Tab {
@@ -77,6 +110,7 @@ impl Tab {
             Page::Sky => Tab::Sky,
             Page::Moments => Tab::Moments,
             Page::Alerts => Tab::Alerts,
+            Page::Settings | Page::WeatherSettings | Page::AlertSettings => Tab::Settings,
         }
     }
 
@@ -87,6 +121,7 @@ impl Tab {
             Tab::Sky => Page::Sky,
             Tab::Moments => Page::Moments,
             Tab::Alerts => Page::Alerts,
+            Tab::Settings => Page::Settings,
         }
     }
 }
@@ -117,14 +152,26 @@ pub struct Ui {
     pub page: Page,
     /// The chosen card of the first page.
     pub card: Card,
+    /// The chosen row of a page with settings.
+    pub row: usize,
     /// How far down the page is, and how far it goes (as last drawn).
     pub scroll: f32,
     pub most: f32,
+    /// The settings as the player has them now.
+    pub settings: Config,
+    /// The settings' page says that there is a new forecast.
+    pub redrawn: bool,
+    /// The settings file couldn't be written.
+    pub unsaved: bool,
 }
 
 impl Ui {
     /// Up or down by `by`: to another card, or along the page.
     fn go(&mut self, by: i32, cards: &[Card]) {
+        if self.page.rows() > 0 {
+            self.row = self.row.saturating_add_signed(by as isize).min(self.page.rows() - 1);
+            return;
+        }
         if self.page != Page::Now {
             let to = (self.scroll + STEP * by as f32).clamp(0.0, self.most);
             // (Down doesn't go up on a page that has just become shorter: drawing it does that.)
@@ -140,11 +187,23 @@ impl Ui {
         }
     }
 
+    /// To a page, at its top.
+    fn open(&mut self, page: Page) {
+        (self.page, self.row, self.scroll, self.redrawn) = (page, 0, 0.0, false);
+    }
+
+    /// The chosen setting's value before (`by` = -1) or after the one it has.
+    fn change(&mut self, by: isize, round: bool) {
+        if let Some(setting) = self.page.settings().get(self.row) {
+            setting.change(&mut self.settings, by, round);
+        }
+    }
+
     /// To the tab `by` further on.
     fn turn(&mut self, by: isize) {
         let at = Tab::ALL.iter().position(|&t| t == Tab::of(self.page)).unwrap_or_default();
         let to = (at as isize + by).rem_euclid(Tab::ALL.len() as isize) as usize;
-        (self.page, self.scroll) = (Tab::ALL[to].opens(), 0.0);
+        self.open(Tab::ALL[to].opens());
     }
 
     /// One press. Whether the app used it: a Back it didn't use closes the app.
@@ -152,13 +211,28 @@ impl Ui {
         match press {
             press::UP => self.go(-1, cards),
             press::DOWN => self.go(1, cards),
+            press::LEFT if !self.page.settings().is_empty() => self.change(-1, false),
+            press::RIGHT if !self.page.settings().is_empty() => self.change(1, false),
+            press::ACCEPT if !self.page.settings().is_empty() => self.change(1, true),
             press::LEFT => self.turn(-1),
             press::RIGHT => self.turn(1),
             press::ACCEPT if self.page == Page::Now && cards.contains(&self.card) => {
-                (self.page, self.scroll) = (self.card.opens(), 0.0);
+                self.open(self.card.opens());
             }
-            press::BACK if self.page == Page::Now => return false,
-            press::BACK => self.page = Page::Now,
+            press::ACCEPT if self.page == Page::Settings => match self.row {
+                0 => self.open(Page::WeatherSettings),
+                1 => self.open(Page::AlertSettings),
+                _ => self.redrawn = true,
+            },
+            press::BACK => match self.page {
+                Page::Now => return false,
+                Page::WeatherSettings => self.open(Page::Settings),
+                Page::AlertSettings => {
+                    self.open(Page::Settings);
+                    self.row = 1;
+                }
+                _ => self.page = Page::Now,
+            },
             _ => {}
         }
         true
@@ -166,15 +240,15 @@ impl Ui {
 
     /// What the player should hear of a press that brought them here from `was`.
     fn sound(&self, was: &Ui, press: u32) -> Option<Sound> {
-        if self.page != was.page {
-            match press {
-                press::LEFT => return Some(Sound::Previous),
-                press::RIGHT => return Some(Sound::Next),
-                _ => {}
+        if self.page != was.page || self.settings != was.settings || self.redrawn && !was.redrawn {
+            return Some(match press {
+                press::LEFT => Sound::Previous,
+                press::RIGHT => Sound::Next,
+                press::BACK => Sound::Back,
+                _ => Sound::Open,
+            });
             }
-            return Some(if self.page == Page::Now { Sound::Back } else { Sound::Open });
-        }
-        match self.card.partial_cmp(&was.card)?.then(self.scroll.partial_cmp(&was.scroll)?) {
+        match self.card.partial_cmp(&was.card)?.then(self.row.cmp(&was.row)).then(self.scroll.partial_cmp(&was.scroll)?) {
             Ordering::Less => Some(Sound::Previous),
             Ordering::Greater => Some(Sound::Next),
             Ordering::Equal => None,
@@ -193,6 +267,16 @@ struct State {
     told: bool,
     looked: Option<u64>,
     news: bool,
+    wishes: Wishes,
+}
+
+/// What the player has changed, until the mod goes by it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Wishes {
+    settings: bool,
+    /// Since when nothing more was changed (real ms), once that was looked at.
+    since: Option<u64>,
+    redraw: bool,
 }
 
 /// The app, for the threads that share it.
@@ -212,6 +296,10 @@ impl App {
         let mut state = self.state();
         let was = state.ui;
         let used = change(&mut state);
+        if state.ui.settings != was.settings {
+            (state.wishes.settings, state.wishes.since) = (true, None);
+        }
+        state.wishes.redraw |= state.ui.redrawn && !was.redrawn;
         if state.ui != was {
             state.news = true;
             self.wake.notify_all();
@@ -222,7 +310,37 @@ impl App {
     /// The player opened it: at its first page.
     pub fn opened(&self) {
         let mut state = self.state();
-        *state = State { open: true, ended: state.ended, ..State::default() };
+        let ui = Ui { settings: state.ui.settings, unsaved: state.ui.unsaved, ..Ui::default() };
+        *state = State { open: true, ended: state.ended, ui, wishes: state.wishes, ..State::default() };
+    }
+
+    /// The settings as the mod has read them.
+    pub fn have(&self, settings: &Config) {
+        self.state().ui.settings = *settings;
+    }
+
+    /// The settings that count from now on, and whether the player wants a new forecast with them; `None`
+    /// while there is nothing new, or the player is still at it.
+    pub fn wishes(&self, now_ms: u64) -> Option<(Config, bool)> {
+        let mut state = self.state();
+        let Wishes { settings, redraw, .. } = state.wishes;
+        if !settings && !redraw {
+            return None;
+        }
+        let since = *state.wishes.since.get_or_insert(now_ms);
+        let done = redraw || !state.open || now_ms.saturating_sub(since) >= CHANGED_MS;
+        done.then_some((state.ui.settings, redraw))
+    }
+
+    /// The mod goes by them now, and has written them down (`saved`) or not.
+    pub fn granted(&self, saved: bool) {
+        let mut state = self.state();
+        state.wishes = Wishes::default();
+        state.news |= state.ui.unsaved == saved;
+        state.ui.unsaved = !saved;
+        // (What it tells of the weather may have changed.)
+        state.looked = None;
+        self.wake.notify_all();
     }
 
     pub fn closed(&self) {
@@ -302,7 +420,9 @@ impl App {
                 if state.ui == asked {
                     state.ui = ui;
                 } else {
-                    state.ui.most = if state.ui.page == ui.page { ui.most } else { state.ui.most };
+                    if state.ui.page == ui.page {
+                        state.ui.most = ui.most;
+                    }
                 }
             }
             show(picture.bytes(), began.elapsed().as_millis());
@@ -379,9 +499,9 @@ mod tests {
             assert!(ui.press(press, &ALL));
             (ui.page, ui.sound(&was, press))
         };
-        let pages = [Page::Temperature, Page::Sky, Page::Moments, Page::Alerts, Page::Now];
-        assert_eq!([RIGHT; 5].map(&mut heard), pages.map(|p| (p, Some(Sound::Next))));
-        assert_eq!([LEFT; 2].map(&mut heard), [Page::Alerts, Page::Moments].map(|p| (p, Some(Sound::Previous))));
+        let pages = [Page::Temperature, Page::Sky, Page::Moments, Page::Alerts, Page::Settings, Page::Now];
+        assert_eq!([RIGHT; 6].map(&mut heard), pages.map(|p| (p, Some(Sound::Next))));
+        assert_eq!([LEFT; 2].map(&mut heard), [Page::Settings, Page::Alerts].map(|p| (p, Some(Sound::Previous))));
         assert_eq!(heard(BACK), (Page::Now, Some(Sound::Back)));
         // From a page that a card has opened too, and at its top.
         assert_eq!(heard(ACCEPT), (Page::Rain, Some(Sound::Open)));
@@ -391,6 +511,71 @@ mod tests {
         for tab in Tab::ALL {
             assert_eq!(Tab::of(tab.opens()), tab);
         }
+    }
+
+    #[test]
+    fn settings_are_chosen_and_changed_with_presses() {
+        let mut ui = Ui::default();
+        let heard = |ui: &mut Ui, press| {
+            let was = *ui;
+            assert!(ui.press(press, &ALL));
+            ui.sound(&was, press)
+        };
+        assert_eq!(heard(&mut ui, LEFT), Some(Sound::Previous));
+        assert_eq!([UP, DOWN, ACCEPT].map(|p| heard(&mut ui, p)), [None, Some(Sound::Next), Some(Sound::Open)]);
+        assert_eq!((ui.page, ui.row), (Page::AlertSettings, 0));
+        // A switch: left is off and right is on, and nothing more is there; accept goes to and fro.
+        assert_eq!([RIGHT, LEFT, LEFT].map(|p| heard(&mut ui, p)), [None, Some(Sound::Previous), None]);
+        assert!(!ui.settings.alerts.on && heard(&mut ui, ACCEPT) == Some(Sound::Open) && ui.settings.alerts.on);
+        assert_eq!([DOWN; 17].map(|p| heard(&mut ui, p)).iter().flatten().count(), 16);
+        assert!(heard(&mut ui, ACCEPT).is_some() && ui.settings.alerts.long_spells);
+        // Back is a page at a time, to the row that opened it.
+        assert_eq!((heard(&mut ui, BACK), ui.page, ui.row), (Some(Sound::Back), Page::Settings, 1));
+        assert_eq!([UP, ACCEPT, RIGHT].map(|p| heard(&mut ui, p)), [Some(Sound::Previous), Some(Sound::Open), Some(Sound::Next)]);
+        assert_eq!((ui.page, ui.settings.fair_share), (Page::WeatherSettings, 30));
+        heard(&mut ui, BACK);
+        // A new forecast is asked for once.
+        assert_eq!([DOWN, DOWN, ACCEPT, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Next), Some(Sound::Next), Some(Sound::Open), None]);
+        assert!(ui.redrawn && heard(&mut ui, RIGHT).is_some() && ui.page == Page::Now && !ui.redrawn);
+        assert_eq!((heard(&mut ui, LEFT), heard(&mut ui, BACK), ui.page), (Some(Sound::Previous), Some(Sound::Back), Page::Now));
+    }
+
+    #[test]
+    fn settings_count_once_the_player_is_done_with_them() {
+        let app = App::default();
+        app.have(&Config { mixes: 50, ..Config::default() });
+        app.opened();
+        app.tell(Some(stormy()), 0);
+        for press in [LEFT, ACCEPT, DOWN] {
+            app.press(press);
+        }
+        assert_eq!(app.wishes(10), None);
+        app.press(RIGHT);
+        assert_eq!([app.wishes(20), app.wishes(400)], [None; 2]);
+        app.press(RIGHT);
+        let new = Config { mixes: 50, light_share: 30, ..Config::default() };
+        assert_eq!([app.wishes(410), app.wishes(809), app.wishes(810), app.wishes(820)], [None, None, Some((new, false)), Some((new, false))]);
+        app.granted(false);
+        let ui = || app.state().ui;
+        assert_eq!((app.wishes(2_000), ui().unsaved, app.wants_report(821)), (None, true, true));
+        // At once when the app closes, and still there when it is opened again.
+        app.press(LEFT);
+        assert_eq!(app.wishes(3_000), None);
+        app.closed();
+        app.opened();
+        assert_eq!(app.wishes(3_001), None);
+        app.closed();
+        let new = Config { light_share: 25, ..new };
+        assert_eq!(app.wishes(3_002), Some((new, false)));
+        app.granted(true);
+        app.opened();
+        app.tell(Some(stormy()), 3_100);
+        for press in [LEFT, DOWN, DOWN, ACCEPT] {
+            app.press(press);
+        }
+        assert_eq!(app.wishes(4_000), Some((new, true)));
+        app.granted(true);
+        assert!(app.wishes(9_000).is_none() && ui().redrawn && !ui().unsaved);
     }
 
     #[test]

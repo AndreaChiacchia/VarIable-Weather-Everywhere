@@ -28,7 +28,7 @@ pub(super) fn alerts_page(r: &Report) -> Layout<'_> {
     if page.blocks.is_empty() {
         let (title, words) = match r.alerts {
             Some(_) => (l.say("No alerts yet", "Ancora nessun avviso"), l.say("The next ones will be here.", "I prossimi saranno qui.")),
-            None => (l.say("Alerts are off", "Avvisi disattivati"), l.say("The mod's settings turn them on.", "Si attivano dalle impostazioni della mod.")),
+            None => (l.say("Alerts are off", "Avvisi disattivati"), l.say("They are turned on in the settings.", "Si attivano nelle impostazioni.")),
         };
         page.add(16.0, 150.0, None, move |c, y| {
             panel(c, y, 150.0, Some((title, HEAD)));
