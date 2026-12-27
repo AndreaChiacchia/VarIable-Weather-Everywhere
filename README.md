@@ -151,8 +151,10 @@ has the details.
 
 On Linux you need only Rust. `scripts/package.sh` runs the tests, builds the library and puts the
 mod's folder and its ZIP in `dist/`.
+[docs/overview.md](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/overview.md)
+has the mod in short, with a simulation and many example days.
 [docs/development.md](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md)
-has the rest, and
+has the rest of the building, and
 [docs/how-it-works.md](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/how-it-works.md)
 says what the mod does inside the game.
 
