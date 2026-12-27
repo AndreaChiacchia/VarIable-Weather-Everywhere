@@ -181,7 +181,9 @@ are. The numbers come from simulation (`examples/seasons.rs`), which gives the f
   the mod first runs with them (or gets another `first_season`). What is sure by then stays as it is, whatever
   season its hours are in by the new settings, so the odds show from the draft on. As a save comes in, the game may
   not know its chapter yet. So the mod asks for it until the game has been in sight for a minute, and if the
-  seasons have just begun with another one, they begin anew with the right one. Later chapters change nothing.
+  seasons have just begun with another one, they begin anew with the right one. Later chapters change nothing. What is
+  sure by then stays here too: on a first start with a chapter told late, today and tomorrow can still hold weathers
+  of the season first taken.
 * **Borders:** each has a width of its own, from a tenth to a quarter of a season to either side. Within it the odds go
   from one season's to the other's, half and half at the border itself. Which season's versions a spell has is drawn
   for the whole of it by the same share, so they don't take turns with every cloud.
