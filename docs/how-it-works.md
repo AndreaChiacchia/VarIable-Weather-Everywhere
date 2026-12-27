@@ -165,9 +165,9 @@ they come as far apart with any spell lengths and at any speed of the clock.
 `src/season.rs` has them. All that is kept of the year is one line in the state file: the number of a season, counted on
 through the years, the midnight it began at on the mod's clock, how many days each lasts, and the `first_season` it was
 begun with. Which season there is at any minute follows from that, and so do the borders and the moods: they are
-random numbers that go with the season's number, so a restart changes none of them and nothing else has to be saved.
-The number begins in a random year. An older version of the mod leaves the line out, and the next one that
-knows seasons begins a year.
+random numbers that go with the season's number (and so are its heat waves), so a restart changes none of them and
+nothing else has to be saved. The number begins in a random year. An older version of the mod leaves the line out, and
+the next one that knows seasons begins a year.
 
 What a season does is a list of odds (`Climate`): so much more or less for bright spells against unsettled ones, for
 fair against light ones, for storm systems, for each kind of long spell, for a storm straight out of the sun, for
@@ -181,13 +181,19 @@ are. The numbers come from simulation (`examples/seasons.rs`), which gives the f
   the mod first runs with them (or gets another `first_season`). What is sure by then stays as it is, whatever
   season its hours are in by the new settings, so the odds show from the draft on. As a save comes in, the game may
   not know its chapter yet. So the mod asks for it until the game has been in sight for a minute, and if the
-  seasons have just begun with another one, they begin anew with the right one. Later chapters change nothing.
+  seasons have just begun with another one, they begin anew with the right one. Later chapters change nothing. What is
+  sure by then stays here too: on a first start with a chapter told late, today and tomorrow can still hold weathers
+  of the season first taken.
 * **Borders:** each has a width of its own, from a tenth to a quarter of a season to either side. Within it the odds go
   from one season's to the other's, half and half at the border itself. Which season's versions a spell has is drawn
   for the whole of it by the same share, so they don't take turns with every cloud.
 * **Cooler air** is drawn for a whole spell too: the cool versions come together.
 * **How well the days can be told:** a season moves the middle that the periods go to (`Unrest`), not each of them.
 * **Hurricanes** have a time of their own, around the end of summer, on top of the seasons.
+* **Days unlike the rest** (`Stretch`): a heat wave in some summers, late summer days in some autumns. When they are, how
+  long and how strong goes with the season's number, too. They add to the odds like the rest, over a day at either
+  side: much more sun, no cooler air, few storms. Behind a heat wave storms are likelier for a day. So the weather
+  there is keeps its time when they begin, and a wave can be broken early or bring no great heat. The log names them.
 * **What follows what**, the lengths, the mixes and the fades don't know the seasons. The `FITTED` odds were
   worked out without them, and the season's own come on top.
 
@@ -228,7 +234,7 @@ hold any of them in any chapter. Beside the seasons there are cool, thin and thi
 kinds of weather, and the version is drawn when a weather is planned, by the season and the air of its spell (`Air`),
 or each as likely with `seasons = 0`, so the plan, the phone, the schedule and the state file all know it. A shower
 has eleven versions, dark overcast one, and most kinds lack a season or two. The showers under an open sky exist only
-as seasonal types, so spring's stand in for a general one.
+as seasonal types, so spring's stand in for a general one, and for winter's, which the game doesn't have.
 
 What the phone shows for a weather (its icon by day and by night, the picture behind the Weather app,
 the words and the temperature) is in a record of the weather's own, and a few types have none: in

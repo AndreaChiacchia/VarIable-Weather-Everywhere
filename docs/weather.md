@@ -47,21 +47,22 @@ chapter the story reaches, and missions keep the game's.
 
 A season is a matter of odds. The versions of a weather that the game made for a season come only in it.
 Everything else can come at any time of the year: rain, storms and the sun aren't tied to a season, some only
-have more of them. (Two kinds of light rain, the showers out of a clear and out of a mixed sky, exist only for spring,
-summer and autumn, so winter goes without them.) Over 1,000 simulated years, with the default settings:
+have more of them. (Two kinds of light rain, the showers out of a clear and out of a mixed sky, the game made only for
+spring, summer and autumn. Spring's come in winter too, as a rare thing: about once in every other winter, and two or
+three times in the other seasons.) Over 4,000 simulated years, with the default settings:
 
 | | Winter | Spring | Summer | Autumn |
 |---|---|---|---|---|
-| Sunny, clear or high pressure | 44% | 34% | 35% | 19% |
-| Clouds and haze | 21% | 24% | 22% | 16% |
-| Overcast | 18% | 16% | 14% | 24% |
-| Mist and fog | 5% | 3% | 1% | 5% |
-| Drizzle and showers | 5% | 12% | 9% | 15% |
-| Rain and heavy rain | 5% | 6% | 8% | 13% |
-| Thunder and storms | 2% | 4.5% | 9.5% | 8% |
-| Days of the 14 with a storm or heavy rain | 2 (0 to 5) | 4 (2 to 7) | 8 (5 to 11) | 7 (4 to 10) |
-| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.7 | 1.7 |
-| Seasons with a hurricane | 2% | 3% | 19% | 20% |
+| Sunny, clear or high pressure | 44% | 34% | 36% | 21% |
+| Clouds and haze | 21% | 24% | 21% | 16% |
+| Overcast | 17% | 16% | 13% | 23% |
+| Mist and fog | 5% | 4% | 1% | 5% |
+| Drizzle and showers | 6% | 12% | 10% | 15% |
+| Rain and heavy rain | 5% | 6% | 9% | 13% |
+| Thunder and storms | 2% | 4.5% | 10% | 8% |
+| Days of the 14 with a storm or heavy rain | 2 (0 to 5) | 4 (2 to 7) | 8 (4 to 11) | 7 (4 to 10) |
+| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.5 | 1.5 |
+| Seasons with a hurricane | 2% | 3% | 16% | 22% |
 | Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
 | How well the days ahead can be told | best | as usual | as usual | worst |
 
@@ -73,8 +74,15 @@ own sunny weathers.)
 * **No two years are alike.** Each season has a mood of its own: calmer or stormier, sunnier or greyer than
   others of its name. A calm summer has about 6 stormy days, a stormy one 9. Of three seasons, one is like most
   and has no such word on its page.
-* **Cold fronts.** In winter about every other band of rain or thunder is followed by a clear, settled spell in
-  cooler air, now and then in spring and autumn too.
+* **Cold fronts.** In winter most bands of rain or thunder are followed by clear skies in cooler air, and about every
+  other one by a long, settled spell of them, now and then in spring and autumn too. Eight winters in ten have such a
+  front, and an alert tells of the first one.
+* **Heat waves.** About every other summer has one, rather a sunny summer than a grey one: some three days in a row
+  that are likely to be sunny and very hot, with hardly a storm. Mostly (seven times in ten) there is one on the day
+  behind them.
+* **Late summer days.** Four autumns in ten have some days in their middle, three or so, that are likely to be
+  sunny and warm, before the grey comes back. In long seasons both can come more than once, in short ones they are
+  shorter.
 * **A time of hurricanes.** They are likeliest from late summer to the middle of autumn, and rare but possible
   in the rest of the year.
 * **Sunrise and sunset** move by some minutes each day (`sun_times`): from about 7:10 and 17:45 in the middle of
@@ -101,7 +109,7 @@ can come at any time.
   a while they don't.
 * **Storms build up slowly, or grow straight out of the sun.** Mostly a storm or heavy rain comes as it should:
   clouds thicken, rain starts, then it thunders. And now and then one grows out of a blue sky, over a part of it at
-  first: about every four in-game days in summer, every seven or eight in spring and autumn, every twelve in
+  first: about every four in-game days in summer, every seven to nine in spring and autumn, every twelve in
   winter. That is an average, and they come at random: some weeks have none, some three.
 * **The sun beside a storm.** A storm is mostly seen over a part of the sky, together with the sun, and less often
   over the whole map.
@@ -326,7 +334,7 @@ of the rain and clearing skies are one or two of the seven.
 | `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather | From 20:00 |
 | `alert_storm_ahead` | yes | A thunderstorm that has become likely (55% or more) on one of the days that aren't sure yet, or a hurricane that is possible (25% or more) | From 8:00, once for a day |
 | `alert_forecast_changed` | yes | One of the next four days that was told as fine and is rainy now, or the other way round | From 8:00 |
-| `alert_season` | yes | A new season, and what it is mostly like | On its first day, from 5:00 |
+| `alert_season` | yes | A new season, and what it is mostly like. The first cold front of a winter | On its first day, from 5:00. Up to eight in-game hours before the front, by day |
 
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
   same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning, and
