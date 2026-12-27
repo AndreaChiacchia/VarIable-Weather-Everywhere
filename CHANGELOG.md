@@ -4,6 +4,21 @@
 
 ### Features
 
+- Seasons of the mod's own: winter, spring, summer and autumn follow each other, 14 in-game days each, from that of
+  your chapter on. Their own versions of the weathers come only in them, and everything else can come at any
+  time: they shift the odds. Winter has the most sun, few storms, and now and then a cold front with clear, cool days
+  behind it. Summer has a storm about every second day, often straight out of the sun. Autumn is grey, wet and the
+  hardest to foretell. Hurricanes are likeliest from late summer to the middle of autumn. Each season goes over into
+  the next in a few days, and each has a mood of its own, so that no two years are alike. The spells, how long
+  everything lasts, the mixes and the fades are as before, and today and tomorrow stay as told. New settings:
+  `seasons`, `season_days` and `first_season`, also on the phone (#24).
+- Sunrise and sunset move with the seasons, a few minutes each day: from 7:10 and 17:45 in the middle of winter to
+  6:26 and 20:29 in the middle of summer (`sun_times`). Missions have the game's own times. The log tells what
+  becomes of them, in lines that begin with "the sun:" (#24).
+- Weather+ has the season under the name of the place, a page for it (how far along it is, what this one is like, how
+  much rain and storms to expect, how the days get longer or shorter), and "Autumn begins" between the days ahead.
+  An alert tells of a new season on its first morning (`alert_season`). With seasons, the sun and moon page has the
+  day of the week without the game's date (#24).
 - Alerts of the weather to come, as notifications of the phone at the bottom right: hurricanes, thunderstorms,
   heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning and tomorrow's in the evening,
   the best moments, a full moon, sudden changes of temperature, rain that stops, clearing skies and long spells.
@@ -41,8 +56,8 @@
   rules, only odds: some fog lasts past the morning, once in a long while. Fair and light spells still have no
   rain of their own (#22).
 - 30 more versions of the weathers: the game's winter ones, its cool, thin and thick ones, and a second light
-  overcast. They come at random in any chapter, alone and in mixes, like the seasonal ones, and each weather is
-  as common as before. Where the phone has no icon, words or temperature for a version, it shows those of a near
+  overcast. They come at random, alone and in mixes, like the seasonal ones, those for a season only in it, and
+  each weather is as common as before. Where the phone has no icon, words or temperature for a version, it shows those of a near
   one. `tour = new` in development mode shows them one after the other (#22).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,

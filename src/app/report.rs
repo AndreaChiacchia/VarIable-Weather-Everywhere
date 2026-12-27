@@ -737,14 +737,14 @@ pub mod tests {
         Report { sky: spans.first().and_then(|s| s.sky.clone()), spans, ..stormy() }
     }
 
-    /// The plan of the mockups, with these weathers after tomorrow, each from so many in-game minutes after its
-    /// end on, all of which may still change.
     /// The same on that day of a season of 14 days.
     pub fn in_season(r: Report, season: Season, day: i64) -> Report {
         let cycle = Cycle::new(season, 3, r.tomorrow() - day * DAY, 14, First::Chapter);
         Report { seasons: Some(Seasons { cycle, sun: true, own: true, hurricanes: true }), ..r }
     }
 
+    /// The plan of the mockups, with these weathers after tomorrow, each from so many in-game minutes after its
+    /// end on, all of which may still change.
     pub fn with_days(list: &[(i64, Kind)], chances: Chances) -> Report {
         let mut r = stormy();
         let over = r.tomorrow() + DAY;

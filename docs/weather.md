@@ -13,6 +13,8 @@ inner workings in [how-it-works.md](how-it-works.md).
 | **Storm system** | about 17% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; the sun only beside a storm | Overcast → rain → thunderstorm → rain |
 | **Long spell** (rare) | about 8% (`long_spells`) | One of three, for half an in-game day to two: *rainy* (drizzle, showers and rain, with short overcast breaks), *grey* (overcast, clouds and mist) or *sunny* (sunny, clear and high pressure skies, with a few clouds); a storm now and then | Drizzle → rain → shower → overcast → rain |
 
+These shares are those of a whole year. Each of the [seasons](#the-seasons) moves them a little its own way.
+
 All of it is the mod's: the game's own weather for the chapter doesn't play in free roam, so a fair
 spell is the same in every chapter. Missions keep their own weather.
 
@@ -37,6 +39,55 @@ long rain eases to showers and drizzle in between. Storms and heavy rain come in
 the time in a rainy one and 2% in the others. There are never two long spells in a row, and a rainy one
 doesn't come next to a storm system.
 
+## The seasons
+
+Winter, spring, summer and autumn follow each other, 14 in-game days each (`season_days`, 4 to 120), and the first is
+that of the chapter you are in (`first_season`). They are the mod's own: they go on by themselves, whatever
+chapter the story reaches, and missions keep the game's.
+
+A season is a matter of odds. The versions of a weather that the game made for a season come only in it.
+Everything else can come at any time of the year: rain, storms and the sun aren't tied to a season, some only
+have more of them. Over 1,000 simulated years, with the default settings:
+
+| | Winter | Spring | Summer | Autumn |
+|---|---|---|---|---|
+| Sunny, clear or high pressure | 44% | 34% | 35% | 19% |
+| Clouds and haze | 21% | 24% | 22% | 16% |
+| Overcast | 18% | 16% | 14% | 24% |
+| Mist and fog | 5% | 3% | 1% | 5% |
+| Drizzle and showers | 5% | 12% | 9% | 15% |
+| Rain and heavy rain | 5% | 6% | 8% | 13% |
+| Thunder and storms | 2% | 4.5% | 9.5% | 8% |
+| Days of the 14 with a storm or heavy rain | 2 (0 to 5) | 4 (2 to 7) | 8 (5 to 11) | 7 (4 to 10) |
+| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.7 | 1.7 |
+| Seasons with a hurricane | 2% | 3% | 19% | 20% |
+| Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
+| How well the days ahead can be told | best | as usual | as usual | worst |
+
+(The days are the usual number, and in brackets what eight in ten years have. The warmest hours are those of its
+own sunny weathers.)
+
+* **No sharp borders.** For a few days around a change the weathers and the odds of both seasons mix. In short
+  seasons that is shorter.
+* **No two years are alike.** Each season has a mood of its own: calmer or stormier, sunnier or greyer than
+  others of its name. A calm summer has about 6 stormy days, a stormy one 9. Of three seasons, one is like most
+  and has no such word on its page.
+* **Cold fronts.** In winter about every other band of rain or thunder is followed by a clear, settled spell in
+  cooler air, now and then in spring and autumn too.
+* **A time of hurricanes.** They are likeliest from late summer to the middle of autumn, and rare but possible
+  in the rest of the year.
+* **Sunrise and sunset** move by some minutes each day (`sun_times`): from about 7:10 and 17:45 in the middle of
+  winter to 6:26 and 20:29 in the middle of summer. The game has 6:50 and 19:30 all year. The light, the shadows and
+  the night go along. Missions have the game's own times. The sun isn't seen to jump: a new day's times come at
+  midnight, and what has to change at once waits for a dark screen or for a time of day when it doesn't show.
+  If the game doesn't keep them, its own stay.
+* **What doesn't change:** how the spells work, how long they and the weathers last, the mixes and the fades.
+
+Today and tomorrow stay as told when the seasons are turned on or off, or get another length: the seasons
+count from the days after that. A new length keeps you as far into the season as you are, and another
+`first_season` begins the year anew. With `seasons = 0` the odds are the same all year, and every version of a weather
+can come at any time.
+
 ## From one weather to the next
 
 * **Nothing is a fixed preset.** Each next weather in a spell is drawn. It moves back and forth
@@ -47,12 +98,12 @@ doesn't come next to a storm system.
 * **Changes mostly develop.** The sun goes in behind clouds, mist or an overcast, and comes back out of
   clouds or a passing shower. Clouds mostly come before rain, and steady rain mostly eases off first. Once in
   a while they don't.
-* **Storms build up slowly, or grow straight out of the sun.** About every four in-game days a storm or heavy
-  rain comes as it should: clouds thicken, rain starts, then it thunders. And about every seven or eight days one
-  grows out of a blue sky, over a part of it at first. That is an average: four weeks in ten have none of these,
-  one in fourteen has three or more.
-* **The sun beside a storm.** A storm is mostly seen over a part of the sky: together with the sun about
-  every four in-game days, over the whole map about every six or seven.
+* **Storms build up slowly, or grow straight out of the sun.** Mostly a storm or heavy rain comes as it should:
+  clouds thicken, rain starts, then it thunders. And now and then one grows out of a blue sky, over a part of it at
+  first: about every four in-game days in summer, every seven or eight in spring and autumn, every twelve in
+  winter. That is an average, and they come at random: some weeks have none, some three.
+* **The sun beside a storm.** A storm is mostly seen over a part of the sky, together with the sun, and less often
+  over the whole map.
 * **The day has a shape.** Mist gathers towards dawn and thins by day, fog forms overnight and is mostly gone
   by mid-morning (10 o'clock; about one day in 150 has some around midday), heat haze hangs over the midday
   hours. Thunderstorms build through the afternoon and fade overnight, showers favour the morning and the
@@ -72,9 +123,11 @@ doesn't come next to a storm system.
   the mix lasts, some hardly at all, some so far that the other weather becomes the stronger one. A mostly
   sunny sky is whole, with nothing else in it, for about 70% of the time that it isn't changing. With more
   mixes it is less: 30% with `mixes = 70`.
-* **Every version of a weather.** The game has most weathers in several versions: a general one, one for a
-  season, and cool, thin or thick ones. Each time a weather comes, it is one of its versions at random,
-  whatever the chapter, also in a mix. How likely each weather is stays the same (`seasonal`).
+* **Every version of a weather.** The game has most weathers in several versions: a general one, one for a season, and
+  cool, thin or thick ones. Each time a weather comes, it is one of its versions at random, also in a mix: the general
+  one, one without a season in its name, or one of [the season there is](#the-seasons), whatever the chapter. In
+  summer and autumn, whose own are the warmest, those come most. The cool ones keep together in spells of cooler air,
+  most of the spells in winter and one in seven in summer. How likely each weather is stays the same (`seasonal`).
   [Their names](#names-of-the-weathers) are below.
 * **Lightning.** Thundery weathers add flashes, each at its own pace: now and then in plain thunder,
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
@@ -101,8 +154,8 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   changes, so that a storm six days ahead can be all but certain. In restless ones it changes at nearly every
   midnight, and anything may still come. No two are alike: some are far steadier than others, they last from
   a few days to two weeks, and one goes over into the next. A day further on is always less sure than the one
-  before it. The chances on the phone count with all that. Which period it is has nothing to do with the
-  weather, and today and tomorrow are sure in any.
+  before it. The chances on the phone count with all that. Steady ones are more frequent in winter, restless ones in
+  autumn. Else it has nothing to do with the weather, and today and tomorrow are sure in any.
 * **The plan outlasts updates and new settings.** What is sure stays as it was told, with its mixes, its versions
   and its fades, and so does the weather there is now. New settings count for the days after it: the draft is
   drawn anew with them. That goes for what you turn off as well: a hurricane that is told for tomorrow
@@ -137,10 +190,10 @@ at a time and six moments ahead; this one shows the plan itself.
 
 ![Now, Rain, Next 24 hours, Next days and a hurricane warning](weather-plus.jpg)
 
-* **The first page** has the weather now with the shares of a mix, when the rain stops or the next one
-  starts, the next five hours, the rain of the next six hours, the next 24 hours, today and the next seven
-  days, and the wind. Up and Down go from card to card, and Accept opens the chosen one. Back goes back, and
-  closes the app on the first page.
+* **The first page** has the season under the name of the place ("Summer, day 10 of 14"), the weather now with the
+  shares of a mix, when the rain stops or the next one starts, the next five hours, the rain of the next six hours,
+  the next 24 hours, today and the next seven days, the season, and the wind. Up and Down go from card to card, and
+  Accept opens the chosen one. Back goes back, and closes the app on the first page.
 * **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
   hours, and each shower.
 * **Next 24 hours**: each weather, and what it is a mix of.
@@ -153,16 +206,25 @@ at a time and six moments ahead; this one shows the plan itself.
   change. It has nothing to do with rain: a day can be sure to be wet, or likely wet and still open. The day after
   tomorrow is the surest of the six and the seventh the least. A phrase over them says it for the whole week:
 
-  | It says | How many of the six days change, on average | How often you see it |
+  | It says | How many of the six days change, on average | How often you see it, over a year |
   |---|---|---|
   | Very reliable forecast | Less than one | 8% of the days |
   | Few changes expected | One | 19% |
   | Some days may change | Two or three | 47% |
   | Expect changes | Three | 17% |
   | Anything can happen | More than three | 9% |
+
+  In winter you see the first two more often, in autumn the last two.
+  Where a season changes, "Autumn begins" stands between the days, here and on the first page.
+* **Season**: which one it is, how far along, when the next one begins, and what this one is like ("A stormy summer"),
+  if it is unlike others. Under it are its warmest hours, how much rain and how many storms it has against the whole
+  year (less than usual, as usual, more than usual), and whether hurricanes are likelier now. Below, how long the day
+  is, how much longer or shorter tomorrow will be, and its way through the year.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
 
 ![The next seven days on the first page, tomorrow by the hour, and the days that may still change: in a steady period, and in a restless one](weather-plus-days.jpg)
+
+![The season on the first page, the pages of a summer and a winter, the last day of an autumn, and the settings of the seasons](weather-plus-seasons.jpg)
 
 The other pages are tabs at the bottom. LB and RB go from one to the next, on any page. They are L1 and R1 on
 a PlayStation pad, L and R on a Switch one, and Q and E on a keyboard: the bar shows those of what you use.
@@ -172,11 +234,12 @@ While the app is open the game doesn't get these presses, so nothing else happen
 
 * **Temperature**: the next 24 hours as a line, with the weathers over it and the nights darker, the highest
   and the lowest with their times, and from when it gets a lot warmer or cooler.
-* **Sun and moon**: the game's date, and where the sun and the moon are on their ways over the sky, the east on
+* **Sun and moon**: the day, and where the sun and the moon are on their ways over the sky, the east on
   the left and the west on the right. The moon has its own shape and height: small by day, and by night the
   main thing, with the sun under the ground. In the middle is what comes next: sunset, moonrise, moonset or
   sunrise, also in minutes of play. Under it are the moon of the night, when it rises or sets, the next new or full moon, how it looks
-  for a week, and how long the day is. The moon is there only once the mod has seen that it works out as the
+  for a week, and how long the day is. The game's date is there only with `seasons = 0`: with seasons it would
+  tell another time of the year. The moon is there only once the mod has seen that it works out as the
   game's own sky has it, so it may be missing, more so with another version of the game.
 * **Best moments** of today and tomorrow, picked from the plan ([below](#best-moments)), at most six for a day.
   If clouds hide today's sunset or stars, it says so.
@@ -225,7 +288,7 @@ it, and Accept goes to its next value, or turns it on and off.
 
 | List | What is in it |
 |---|---|
-| Weather | The time in sunny spells and in sun and clouds, sunny breaks, long spells, hurricanes, how often the weather changes, mixes, how fast it changes, the versions of all seasons, and whether it moves on while you sleep |
+| Weather | The seasons, how long they are, which is the first, and whether sunrise and sunset go by them; the time in sunny spells and in sun and clouds, sunny breaks, long spells, hurricanes, how often the weather changes, mixes, how fast it changes, more versions of each weather, and whether it moves on while you sleep |
 | Alerts | All of them on or off, how they look, a switch for each kind, and from how many degrees on heat is told |
 
 * **They count without a restart.** For the weather that means the days that may still change: today and
@@ -262,6 +325,7 @@ of the rain and clearing skies are one or two of the seven.
 | `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather | From 20:00 |
 | `alert_storm_ahead` | yes | A thunderstorm that has become likely (55% or more) on one of the days that aren't sure yet, or a hurricane that is possible (25% or more) | From 8:00, once for a day |
 | `alert_forecast_changed` | yes | One of the next four days that was told as fine and is rainy now, or the other way round | From 8:00 |
+| `alert_season` | yes | A new season, and what it is mostly like | On its first day, from 5:00 |
 
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
   same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning, and
@@ -286,7 +350,8 @@ of the rain and clearing skies are one or two of the seven.
 
 ## How often each weather comes
 
-Over 30,000 simulated hours of play with the default settings:
+Over 30,000 simulated hours of play with the default settings and `seasons = 0`. A whole year has nearly the same,
+and [each season](#the-seasons) its own share of it:
 
 | Weather | Share | Weather | Share |
 |---|---|---|---|
@@ -303,7 +368,7 @@ Over 30,000 simulated hours of play with the default settings:
 | Drizzle | 4% | Tropical storm | 1% |
 | Heavy rain | 3% | Hurricane | 0.1% |
 
-The sky is open (sunny, clear or high pressure) for about a third of the time in every chapter, and
+Over the year the sky is open (sunny, clear or high pressure) for about a third of the time, and
 rain and storms take about a quarter. For more storms, lower `fair_share` and `light_share`. A mix
 counts for its stronger weather. To see the figures for other settings, see
 [development.md](development.md#simulating-the-weather).

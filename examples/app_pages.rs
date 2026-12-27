@@ -195,7 +195,7 @@ mod linux {
             r.end += days * DAY;
             r.spans.iter_mut().for_each(|s| s.from += days * DAY);
             r.later.iter_mut().for_each(|d| d.from += days * DAY);
-            r
+            in_season(r, Season::Summer, 10, 12)
         };
         let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)];
         // Days that have the rarer ones of the best moments: a storm and fog, sun between showers, a full moon
@@ -204,7 +204,7 @@ mod linux {
             let mut r = report(now, parts);
             [&mut r.now, &mut r.end].into_iter().for_each(|t| *t += days * DAY);
             r.spans.iter_mut().for_each(|s| s.from += days * DAY);
-            r
+            in_season(r, Season::Summer, 10, 12)
         };
         let special = [
             on_a_day(0, 9 * 60, &[(0, Clouds, None, 29), (240, Thunderstorm, None, 24), (390, Clouds, None, 25), (420, ScatteredClouds, None, 28), (700, Fog, None, 21), (1_300, Sunny, None, 27)]),

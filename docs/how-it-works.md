@@ -145,36 +145,87 @@ goes on by itself (somebody holds the clock for good), and when the clock runs a
 hours. Another mod's clock, in real time say, has the weathers planned at the hours they had, for as long as
 those last there. What is drawn later goes by the speed it has been timed at.
 
-The plan, the mod's clock, the game's at that moment and the figures timed are saved to
-`VarIableWeather.state`, which every later version has to read. (Up to 1.0.0 the plan was in minutes of play, by
-the figures timed until then. Such a file has no `time`, and its plan is taken over at the hours it had. Two
-builds in between could time a mission's clock as the game's own: their files have no `timed`, and where that
-shows, their figures are left out. If it was over four times as slow or fast, the plan is drawn anew after
-the weather there is.) `sure` is up to when the plan is sure; another version may have had more
+The plan, the mod's clock, the game's at that moment and the figures timed are saved to `VarIableWeather.state`, which
+every later version has to read. (Up to 1.0.0 the plan was in minutes of play, by the figures timed until then. Such a
+file has no `time`, and its plan is taken over at the hours it had. Two builds in between could time a mission's clock
+as the game's own: their files have no `timed`, and where that shows, their figures are left out. If it was over four
+times as slow or fast, the plan is drawn anew after the weather there is.) `season` is where the seasons are ([The
+mod's own seasons](#the-mods-own-seasons)). `sure` is up to when the plan is sure; another version may have had more
 or less of it, and all that was sure stays so. `unrest` is how steady the forecast is, from 0 to 1,000, where that is
-going and for how many more days. Without it (up to 1.1.0) one is drawn, and the plan stays.
-It also has the settings last played with: with others, the draft is drawn anew.
+going and for how many more days. Without it (up to 1.1.0) one is drawn, and the plan stays. It also has the settings
+last played with: with others, the draft is drawn anew.
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
 timed it (taken as 4 hours of play at most, so a clock slowed down to real time doesn't make it rain
 for two days of play). The odds that the next spell is a long one follow from that length too, so that
 they come as far apart with any spell lengths and at any speed of the clock.
 
-## Seasons, versions and names
+## The mod's own seasons
 
-The season still counts wherever the mod has let go of the weather, so with `SET_SEASON_AND_CYCLE`
+`src/season.rs` has them. All that is kept of the year is one line in the state file: the number of a season, counted on
+through the years, the midnight it began at on the mod's clock, how many days each lasts, and the `first_season` it was
+begun with. Which season there is at any minute follows from that, and so do the borders and the moods: they are
+random numbers that go with the season's number, so a restart changes none of them and nothing else has to be saved.
+The number begins in a random year. An older version of the mod leaves the line out, and the next one that
+knows seasons begins a year.
+
+What a season does is a list of odds (`Climate`): so much more or less for bright spells against unsettled ones, for
+fair against light ones, for storm systems, for each kind of long spell, for a storm straight out of the sun, for
+clear days behind a storm system, for how restless the forecast gets, for cooler air, and for each of the 24
+weathers. Each number is a logarithm that is added to that of the odds the settings give. So a season, its mood and
+its neighbour around a border add up, nothing gets impossible, and a season that has no say leaves the odds as they
+are. The numbers come from simulation (`examples/seasons.rs`), which gives the figures in
+[weather.md](weather.md#the-seasons), and tests hold the main ones.
+
+* **When it counts:** for what is drawn, by the time it is drawn for. The first season begins on the day there is when
+  the mod first runs with them (or gets another `first_season`). What is sure by then stays as it is, whatever
+  season its hours are in by the new settings, so the odds show from the draft on.
+* **Borders:** each has a width of its own, from a tenth to a quarter of a season to either side. Within it the odds go
+  from one season's to the other's, half and half at the border itself. Which season's versions a spell has is drawn
+  for the whole of it by the same share, so they don't take turns with every cloud.
+* **Cooler air** is drawn for a whole spell too: the cool versions come together.
+* **How well the days can be told:** a season moves the middle that the periods go to (`Unrest`), not each of them.
+* **Hurricanes** have a time of their own, around the end of summer, on top of the seasons.
+* **What follows what**, the lengths, the mixes and the fades don't know the seasons. The `FITTED` odds were
+  worked out without them, and the season's own come on top.
+
+The game's date is at another time of the year, and loads and missions move it. So the app leaves it out.
+
+**Sunrise and sunset** (`src/sun.rs`). The game's sky has a clock of its own, from 0 at midnight over a quarter at
+sunrise, a half at noon and three quarters at sunset back to midnight. Three numbers in its memory say when those
+are, and the light, the shadows and what counts as night go by the sky's clock. They lie next to how much of the
+moon is lit, a place the mod checks by the code's bytes. At the start it compares them with what the game's commands
+say of sunrise and sunset, and leaves all of it alone if they don't agree. From then on it writes the times of the day's
+season there, the noon in between as the game has it.
+
+It writes only where nobody sees the sun jump: at midnight, when the sky's clock is at 0 either way, on a dark screen,
+or while the change moves that clock by less than three minutes. In a mission, with the mod off or with
+`sun_times = 0`, the game's own times go back in the same way. Every tick it looks at what is there. If the game has
+written its own again, the mod puts its back at once and says so in the log. If that happens six times in a minute or
+twelve in half an hour, it leaves them to the game until the next start.
+
+That the sky goes by these numbers comes from reading the game's code. Whether it leaves the mod's there hasn't been
+seen in play yet, so the log tells each step, in lines that begin with "the sun:": the game's own times at the start,
+each change with the sky's clock before and after it, whether the times are still there a second, a minute and then
+each in-game hour later, and what the game's commands and the sky's clock say then. All is well if those agree: the
+sky's clock with what is worked out, and the commands with the times that were set. What the app and the alerts tell
+of sunrise and sunset goes by the seasons only as long as the mod holds them.
+
+## The game's seasons, versions and names
+
+The season of the game still counts wherever the mod has let go of the weather, so with `SET_SEASON_AND_CYCLE`
 (the command the game's own season script uses) the mod puts the game on the season of the chapter the
 save has reached (from the game's story flags, read with the read-only `IS_STORY_FLAG_SET`), as that
 script would. It does so only while nothing holds the weather: when the game starts, and in the
 moments after a mission that had it.
 
-The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`, `am_clear_w`...), so the mod
-can hold any of them in any chapter. Beside the seasons there are cool, thin and thick types
-(`am_clear_cool`, `am_shower_thin_su`), and the mod names a version by all of that: "Shower (thin, summer)".
-The spells are drawn in kinds of weather, and the version is drawn when a weather is planned, each as likely,
-so the plan, the phone, the schedule and the state file all know it. A shower has eleven versions, dark
-overcast one, and most kinds lack a season or two. The showers under an open sky exist only as seasonal
-types, so spring's stand in for a general one.
+The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`, `am_clear_w`...), so the mod can
+hold any of them in any chapter. Beside the seasons there are cool, thin and thick types (`am_clear_cool`,
+`am_shower_thin_su`), and the mod names a version by all of that: "Shower (thin, summer)". The spells are drawn in
+kinds of weather, and the version is drawn when a weather is planned, by the season and the air of its spell (`Air`),
+or each as likely with `seasons = 0`, so the plan, the phone, the schedule and the state file all know it. A shower
+has eleven versions, dark overcast one, and most kinds lack a season or two. The showers under an open sky exist only
+as seasonal types, so spring's stand in for a general one.
 
 What the phone shows for a weather (its icon by day and by night, the picture behind the Weather app,
 the words and the temperature) is in a record of the weather's own, and a few types have none: in
