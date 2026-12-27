@@ -140,7 +140,8 @@ A mix counts for both of its weathers, by their shares.
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 The number of days is the usual one, and in brackets is what eight in ten seasons have. Rain and storms count from 35% of
-the sky, sun from half of it, daytime is 8:00 to 20:00. The sky changes six or seven times a day.
+the sky, sun from half of it, daytime is 8:00 to 20:00. The warmest hours are read from the game's own curves, not
+simulated. The sky changes six or seven times a day.
 
 ## Examples
 
