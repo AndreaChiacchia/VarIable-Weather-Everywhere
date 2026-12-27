@@ -83,7 +83,7 @@ pub struct Config {
     /// Percent of the weathers that are a mix of two.
     pub mixes: u64,
     pub hurricanes: bool,
-    /// The game's spring, summer and autumn versions of the weathers come too, in any season.
+    /// The game's other versions of the weathers (seasonal, cool, thin and thick ones) come too, in any season.
     pub seasonal: bool,
     /// Rainy weathers whose precipitation preset is dry get the game's own rainy one.
     pub rain_fix: bool,
@@ -102,8 +102,8 @@ pub struct Config {
     pub dev: bool,
     /// With `dev`: the mod's timing runs twice as fast.
     pub dev_fast: bool,
-    /// With `dev`: first a tour of the rain and storm types, measuring the rain at the camera.
-    pub dev_tour: bool,
+    /// With `dev`: first a tour of some of the weathers, measuring the rain at the camera.
+    pub dev_tour: Option<Tour>,
     /// Development keys (virtual-key codes).
     pub key_next: u32,
     pub key_storm: u32,
@@ -113,6 +113,26 @@ pub struct Config {
     pub key_alert: u32,
     /// What `key_storm` starts with.
     pub storm_kind: Kind,
+}
+
+/// Which weathers the development tour shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tour {
+    /// Those with rain and storms.
+    Rain,
+    /// The versions that came to the mod last: cool, thin, thick and winter ones.
+    New,
+}
+
+impl Tour {
+    /// `Some(None)`: no tour.
+    fn parse(s: &str) -> Option<Option<Tour>> {
+        match s.to_ascii_lowercase().as_str() {
+            "rain" => Some(Some(Tour::Rain)),
+            "new" => Some(Some(Tour::New)),
+            _ => flag(s).map(|on| on.then_some(Tour::Rain)),
+        }
+    }
 }
 
 impl Default for Config {
@@ -139,7 +159,7 @@ impl Default for Config {
             force: None,
             dev: false,
             dev_fast: true,
-            dev_tour: false,
+            dev_tour: None,
             key_next: 0x21,   // Page Up
             key_storm: 0x22,  // Page Down
             key_spell: 0x24,  // Home
@@ -234,9 +254,9 @@ mixes = 33
 ; 1 = a rare hurricane in storm systems.
 hurricanes = 1
 
-; 1 = the weathers also come in the versions the game has for spring, summer and autumn: each time
-; the general version or one of those, at random, whatever your chapter. How likely each weather is
-; stays the same. 0 = the general versions only.
+; 1 = the weathers also come in the other versions the game has of them: for spring, summer, autumn and
+; winter, and cool, thin and thick ones. Each time it is one of them or the general one, at random,
+; whatever your chapter. How likely each weather is stays the same. 0 = the general versions only.
 seasonal = 1
 
 ; 1 = for a game where rain weathers bring the clouds but no rain. Most of their precipitation
@@ -267,8 +287,9 @@ sleep = 1
 schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
-; Thunderstorm, Rain, Rain (summer)...). It is there as soon as you load in. A mix of two works
-; too, any two, with the shares you give it: force = Clouds 60% + Overcast 40%
+; Thunderstorm, Rain, Rain (summer), Shower (thin, autumn)...). VarIableWeather.log lists the names of
+; all versions. It is there as soon as you load in. A mix of two works too, any two, with the shares
+; you give it: force = Clouds 60% + Overcast 40%
 ; Story missions still get their own weather. none = the spells as usual, from where they were.
 force = none
 
@@ -324,8 +345,10 @@ dev = 0
 ; In development mode: the mod's timing runs twice as fast (1), or as usual (0).
 fast = 1
 
-; In development mode: first a tour of the rain and storm types (about 21 minutes; stay outside
-; in free roam), each held 45 s while the log measures how much rain reaches the camera.
+; In development mode: first a tour of some of the game's weathers, each held 45 s with its name on
+; the screen and in the log (stay outside in free roam). rain = the rain and storm types, while the
+; log measures how much rain reaches the camera (about 21 minutes). new = the cool, thin, thick and
+; winter versions, the newest in the mod (about 30 minutes). 0 = no tour.
 tour = 0
 
 ; Keys (development mode only). Names: PageUp, PageDown, Home, End, Delete, Insert,
@@ -478,7 +501,7 @@ pub fn set(c: &mut Config, key: &str, v: &str) -> Option<bool> {
         }
         "dev" => flag(v).map(|b| c.dev = b).is_some(),
         "fast" => flag(v).map(|b| c.dev_fast = b).is_some(),
-        "tour" => flag(v).map(|b| c.dev_tour = b).is_some(),
+        "tour" => Tour::parse(v).map(|t| c.dev_tour = t).is_some(),
         "key_next_weather" => key_code(v).map(|x| c.key_next = x).is_some(),
         "key_storm" => key_code(v).map(|x| c.key_storm = x).is_some(),
         "key_new_spell" => key_code(v).map(|x| c.key_spell = x).is_some(),
@@ -585,7 +608,25 @@ mod tests {
         let mut p = Vec::new();
         let c = parse("seasonal = 0\nforce = Rain (summer) ; to look at it\n", &mut p);
         assert_eq!((c.seasonal, c.force.map(|f| f.0.name())), (false, Some("Rain (summer)".into())));
+        // Each by the name the log has for it, alone and in a mix.
+        for w in Weather::versions() {
+            let name = w.name();
+            assert_eq!(parse(&format!("force = {name}\n"), &mut p).force, Some((w, None)));
+            let other = if w.kind == Kind::Clouds { Kind::Rain } else { Kind::Clouds };
+            let (main, with) = parse(&format!("force = {name} 60% + {} 40%\n", other.name()), &mut p).force.unwrap();
+            assert_eq!((main, with.map(|p| (p.weather, p.percent))), (w, Some((other.into(), 40))));
+        }
         assert!(p.is_empty(), "{p:?}");
+    }
+
+    #[test]
+    fn there_are_two_tours() {
+        let mut p = Vec::new();
+        for (v, tour) in [("0", None), ("1", Some(Tour::Rain)), ("Rain", Some(Tour::Rain)), ("New", Some(Tour::New)), ("off", None)] {
+            assert_eq!(parse(&format!("tour = {v}\n"), &mut p).dev_tour, tour);
+        }
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!((parse("tour = both\n", &mut p).dev_tour, p.len()), (None, 1));
     }
 
     #[test]

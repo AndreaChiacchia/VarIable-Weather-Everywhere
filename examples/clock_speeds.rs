@@ -40,7 +40,7 @@ fn main() {
         .with_mixes(33)
         .with_fades(Fades::Varied);
     let mut e = Engine::new(tuning, seed, Kind::ALL.to_vec());
-    e.seasonal = Weather::seasonal().collect();
+    e.seasonal = Weather::versions().collect();
 
     // The game's: as long as in-game minutes usually are at each hour, times something else each day,
     // which changes at some minute of the hour.

@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
 use crate::phone::Question;
-use crate::{NAME, VERSION, app, game, hook, log, runtime, skip};
+use crate::{NAME, VERSION, app, game, hook, log, runtime, skip, stand_in};
 
 const ABI_VERSION: u32 = 1;
 
@@ -204,8 +204,15 @@ unsafe extern "C" fn forecast_asked(_user: usize, _hash: u64, args: *const u64, 
     }
     let ran = catch_unwind(|| {
         // SAFETY: the call's own argument cells, as many as the host says.
-        let q = Question::read(unsafe { std::slice::from_raw_parts(args, argc as usize) })?;
+        let args = unsafe { std::slice::from_raw_parts(args, argc as usize) };
         let h = host()?;
+        if let Some((q, answers)) = Question::about_now(args) {
+            for (weather, warm) in answers {
+                warm_as_another(h, weather, warm, q.players_unit);
+            }
+            return None;
+        }
+        let q = Question::read(args).filter(|_| FORECASTS.load(Ordering::Relaxed))?;
         let read = |at| {
             let mut v = [0u8; 4];
             // SAFETY: guarded by the host: a variable of the script's, into four bytes of ours.
@@ -218,6 +225,61 @@ unsafe extern "C" fn forecast_asked(_user: usize, _hash: u64, args: *const u64, 
     if ran.is_err() {
         hook::stop("a panic in the forecast");
     }
+}
+
+/// Puts a temperature into the game's answer (a weather at one address, how warm it is at the other), where the
+/// game has none for that weather.
+fn warm_as_another(h: &HostApi, weather: usize, warm: usize, players_unit: bool) -> Option<()> {
+    const TEMPERATURE: u64 = game::id::GET_WEATHER_TYPE_TEMPERATURE;
+    let mut v = [0u8; 4];
+    // SAFETY: guarded by the host: a variable of the script's, into four bytes of ours.
+    (weather != 0 && warm != 0 && unsafe { (h.memory.read)(weather, v.as_mut_ptr(), v.len()) }).then_some(())?;
+    let by = stand_in::of(TEMPERATURE, u32::from_le_bytes(v))?;
+    let t = look_up(h, TEMPERATURE, &[by as u64, players_unit as u64])? as u32;
+    // SAFETY: guarded by the host: the script's variable that the game has just written to.
+    unsafe { (h.memory.write)(warm, t.to_le_bytes().as_ptr(), 4) }.then_some(())
+}
+
+/// What the game has for a weather, in a script's call.
+fn look_up(h: &HostApi, id: u64, args: &[u64]) -> Option<u64> {
+    let mut out = [0u64; 4];
+    // SAFETY: on a script's thread; a look-up with the arguments it takes, and the slots are ours.
+    unsafe { (h.natives.invoke)(id, args.as_ptr(), args.len(), out.as_mut_ptr(), out.len()) }.then_some(out[0])
+}
+
+/// A script asks what the phone shows for a weather that the game has nothing for: another one's.
+unsafe extern "C" fn looked_up(_user: usize, id: u64, args: *const u64, argc: u32, results: *mut u64) -> bool {
+    if args.is_null() || results.is_null() || argc == 0 || hook::stopped() {
+        return false;
+    }
+    let ran = catch_unwind(|| {
+        // SAFETY: the call's own argument cells, as many as the host says.
+        let args = unsafe { std::slice::from_raw_parts(args, argc.min(4) as usize) };
+        let by = stand_in::of(id, args[0] as u32)?;
+        let mut asked = [0u64; 4];
+        asked[..args.len()].copy_from_slice(args);
+        asked[0] = by as u64;
+        look_up(host()?, id, &asked[..args.len()])
+    });
+    match ran {
+        Ok(Some(v)) => {
+            // SAFETY: the call's own result cell, which the game would write.
+            unsafe { *results = v };
+            true
+        }
+        Ok(None) => false,
+        Err(_) => {
+            hook::stop("a panic in a look-up of the phone's");
+            false
+        }
+    }
+}
+
+/// Whether the scripts' look-ups for the phone are watched, so that one weather can stand in for another.
+static LOOKUPS_WATCHED: AtomicBool = AtomicBool::new(false);
+
+pub fn lookups_watched() -> bool {
+    LOOKUPS_WATCHED.load(Ordering::Relaxed)
 }
 
 thread_local! {
@@ -281,7 +343,10 @@ fn watch(h: &HostApi, hash: u64, pre: Option<BeforeCall>, post: Option<AfterCall
     unsafe { (api.watch)(api.ctx, &desc) != 0 }
 }
 
-/// Has the phone's Weather app forecast the mod's weather. Whether it will.
+/// The phone's Weather app forecasts the mod's weather (the `phone_forecast` setting).
+static FORECASTS: AtomicBool = AtomicBool::new(false);
+
+/// Watches what the phone's Weather app asks. Whether that can be done.
 fn watch_forecast(h: &HostApi) -> bool {
     watch(h, game::id::GET_WEATHER_FORECAST, None, Some(forecast_asked))
 }
@@ -301,10 +366,12 @@ fn load(h: &HostApi) -> bool {
     };
     log!("VarIable Weather Everywhere {VERSION} ({NAME}.so) loaded from {}", dir.display());
     if let Some(mut cfg) = crate::settings(&dir) {
-        if cfg.phone_forecast && !watch_forecast(h) {
+        FORECASTS.store(cfg.phone_forecast, Ordering::Relaxed);
+        if !watch_forecast(h) && cfg.phone_forecast {
             cfg.phone_forecast = false;
             log!("the phone's Weather app keeps the game's own forecast: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
+        LOOKUPS_WATCHED.store(stand_in::LOOKUPS.iter().all(|&id| watch(h, id, Some(looked_up), None)), Ordering::Relaxed);
         // (Only while it loads: the setting may be turned on later, on the phone.)
         go_along(cfg.sleep);
         if (cfg.sleep || cfg.phone_app) && !watch_clock(h) {

@@ -116,7 +116,9 @@ Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
 * With `tour = 1`, it first runs a tour of the game's rain and storm types (`am_rain`,
   `am_thunder_storm`, `am_tropical_storm`...): each is held 45 s while the log measures the rain that
   reaches the camera (the weather engine's rain value LarpCity measured in #5574). Stay outside in
-  free roam for its 21 minutes.
+  free roam for its 21 minutes. With `tour = new` it shows the cool, thin, thick and winter versions and thin
+  overcast instead, 30 in 30 minutes. The name is on the screen for the first ten seconds of each, and in
+  the log.
 * The log records every spell and change, the rain at the camera, the game's weather whenever it
   changes, and a status line every 30 seconds.
 

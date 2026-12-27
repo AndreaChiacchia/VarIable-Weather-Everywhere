@@ -72,9 +72,10 @@ doesn't come next to a storm system.
   the mix lasts, some hardly at all, some so far that the other weather becomes the stronger one. A mostly
   sunny sky is whole, with nothing else in it, for about 70% of the time that it isn't changing. With more
   mixes it is less: 30% with `mixes = 70`.
-* **Every version of a weather.** The game has most weathers in up to four versions: a general one and
-  one each for spring, summer and autumn. Each time a weather comes, it is one of its versions at
-  random, whatever the chapter. How likely each weather is stays the same (`seasonal`).
+* **Every version of a weather.** The game has most weathers in several versions: a general one, one for a
+  season, and cool, thin or thick ones. Each time a weather comes, it is one of its versions at random,
+  whatever the chapter, also in a mix. How likely each weather is stays the same (`seasonal`).
+  [Their names](#names-of-the-weathers) are below.
 * **Lightning.** Thundery weathers add flashes, each at its own pace: now and then in plain thunder,
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
   or a hurricane. They start and stop halfway through a fade. In a mix they come further apart, the
@@ -306,6 +307,42 @@ The sky is open (sunny, clear or high pressure) for about a third of the time in
 rain and storms take about a quarter. For more storms, lower `fair_share` and `light_share`. A mix
 counts for its stronger weather. To see the figures for other settings, see
 [development.md](development.md#simulating-the-weather).
+
+## Names of the weathers
+
+These are the names that `VarIableWeather.log` and the schedule file have, and that `force` takes. A weather
+alone is its general version, and another one is the weather with its version in brackets: `force = Clear`,
+`force = Clear (winter)` or `force = Clear (cool, summer) 60% + Shower (thin, autumn) 40%`.
+
+| Weather | Its other versions |
+|---|---|
+| Sunny | spring; summer; autumn; winter |
+| Clear | spring; summer; autumn; winter; cool; cool, summer; cool, autumn |
+| High pressure | spring; summer; autumn; winter; cool |
+| Misty | spring; autumn; winter |
+| Fog | spring; autumn; winter |
+| Heat haze | summer; autumn; cool; cool, summer |
+| Scattered clouds | spring; summer; autumn; winter; cool, autumn |
+| Clouds | spring; summer; autumn |
+| Mixed sky | spring; summer; autumn; winter; cool, summer |
+| Light overcast | spring; summer; autumn; winter; thin; cool, summer |
+| Overcast | summer; autumn |
+| Heavy mixed sky | summer; autumn |
+| Dark overcast | none |
+| Drizzle | spring; summer; autumn; winter |
+| Clear-sky shower | summer; autumn |
+| Mixed-sky shower | summer; autumn |
+| Shower | spring; summer; autumn; winter; thin, spring; thin, summer; thin, autumn; thick, spring; thick, summer; thick, autumn |
+| Rain | spring; summer; autumn |
+| Heavy rain | spring; summer; autumn |
+| Thunder | summer; autumn; thick, summer; thick, autumn |
+| Thunder and lightning | summer; autumn |
+| Thunderstorm | summer; autumn |
+| Tropical storm | summer; autumn |
+| Hurricane | autumn |
+
+The versions with winter, cool, thin or thick in their names, and those of heavy mixed sky, are new in 1.2.0. To see
+them one after the other, a minute each, with the name on the screen, use `dev = 1` and `tour = new`.
 
 ## The schedule
 

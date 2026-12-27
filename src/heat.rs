@@ -64,6 +64,8 @@ impl Class {
             | "overcast_bright_su" | "thunder_su" | "thunder_thick_su" | "thunder_lightning_su" | "thunder_storm_su" | "sunny_au" => Class::Hot,
             "sunny_su" => Class::VeryHot,
             "highpressure" | "clear" | "fog" | "scattered_clouds" | "clouds" | "mixed" | "mixed_heavy" | "overcast_bright" | "overcast"
+            // (The game has none for the light one: as warm as the one that stands in for it.)
+            | "overcast_light"
             | "overcastdark" | "heavyrain" | "rain" | "shower" | "drizzle" | "thunder" | "mixed_w" | "clear_w" | "misty_w" | "fog_w"
             | "shower_w" | "highpressure_sp" | "clouds_sp" | "drizzle_sp" | "rain_sp" | "heavyrain_sp" | "shower_sp" | "shower_clear_sp"
             | "shower_mixed_sp" | "shower_thin_sp" | "shower_thick_sp" | "misty_sp" | "fog_sp" | "clear_cool_au"

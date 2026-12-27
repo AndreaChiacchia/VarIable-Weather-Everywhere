@@ -13,7 +13,7 @@ use crate::app::{place, sound::Sound, words::Language};
 use crate::brain::{self, Act, Coming, GameClock, Holder, Kind, Look, Mission, MissionFlag, MissionWeather, PartOf, Season, SpellKind, Weather};
 use crate::clock::{self, Follow, Hours, WeatherClock};
 use crate::clouds::Clouds;
-use crate::config::Config;
+use crate::config::{Config, Tour as WhichTour};
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::heat::{self, Heat};
@@ -24,6 +24,7 @@ use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
 use crate::schedule::{NEAR_MIN, Next, Schedule, Seen, Whose};
 use crate::skip::{self, Moved, Skips};
+use crate::stand_in;
 use crate::state::{self, State};
 use crate::{dlog, log, os};
 
@@ -54,16 +55,30 @@ const TOUR: &[&str] = &[
     "am_thunder", "am_thunder_lightning", "am_thunder_storm", "am_tropical_storm", "am_hurricane", "am_rain_su",
     "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au", "am_tropical_storm_au",
 ];
+/// The other tour, through the versions that came to the mod last: cool, thin, thick and winter ones.
+const TOUR_OF_VERSIONS: &[&str] = &[
+    "am_highpressure_cool", "am_highpressure_w", "am_clear_cool", "am_clear_cool_su", "am_clear_cool_au", "am_clear_w",
+    "am_sunny_w", "am_haze_cool", "am_haze_cool_su", "am_misty_w", "am_fog_w", "am_scattered_clouds_cool_au",
+    "am_scattered_clouds_w", "am_mixed_cool_su", "am_mixed_w", "am_mixed_heavy_su", "am_mixed_heavy_au",
+    "am_overcast_light", "am_overcast_bright_cool_su", "am_overcast_bright_w", "am_drizzle_w", "am_shower_w",
+    "am_shower_thin_sp", "am_shower_thin_su", "am_shower_thin_au", "am_shower_thick_sp", "am_shower_thick_su",
+    "am_shower_thick_au", "am_thunder_thick_su", "am_thunder_thick_au",
+];
 const TOUR_BLEND_MS: u64 = 15_000;
 const TOUR_HOLD_MS: u64 = 45_000;
+/// How long the screen says which one it is.
+const TOUR_SAYS_MS: u32 = 10_000;
 
 /// The development tour's progress.
 struct Tour {
+    types: &'static [&'static str],
     step: usize,
     /// When this type's blend started (game timer ms), and the weather it started from.
     started: u64,
     from: u32,
     held: bool,
+    /// The place in the type table of the last one it had held, which goes on while the next one comes up.
+    last: Option<i32>,
     samples: Vec<f32>,
     results: Vec<(String, f32, f32)>,
 }
@@ -219,7 +234,8 @@ pub struct Runtime {
     last_schedule: Option<u64>,
 }
 
-/// The weathers the game has: the kinds, their seasonal versions, and the kinds that have no other.
+/// The weathers the game has: the kinds, their other versions (seasonal ones, cool, thin, thick), and the
+/// kinds that come in those alone.
 #[derive(Clone, Default)]
 struct There {
     kinds: Vec<Kind>,
@@ -228,7 +244,7 @@ struct There {
 }
 
 impl There {
-    /// Those that come, with the seasonal versions or without them.
+    /// Those that come, with the other versions or without them.
     fn that_come(&self, seasonal: bool) -> There {
         if seasonal {
             return self.clone();
@@ -692,7 +708,7 @@ impl Runtime {
             }
         }
         let mut seasonal = Vec::new();
-        for w in Weather::seasonal() {
+        for w in Weather::versions() {
             if let Some(i) = self.eng.weather_index(w.hash) {
                 self.index.insert(w, i);
                 seasonal.push(w);
@@ -719,7 +735,12 @@ impl Runtime {
             available.iter().map(|k| k.name()).collect::<Vec<_>>().join(", "),
             if missing.is_empty() { String::new() } else { format!("; not in this game: {}", missing.join(", ")) }
         );
-        log!("spring, summer and autumn versions of them that come too: {}", seasonal.len());
+        let names: Vec<String> = seasonal.iter().map(|w| w.name()).collect();
+        log!("other versions of them that come too, {}: {}", names.len(), if names.is_empty() { "none".into() } else { names.join(", ") });
+        let missing: Vec<String> = Weather::versions().filter(|w| !self.index.contains_key(w)).map(|w| w.name()).collect();
+        if !missing.is_empty() {
+            log!("versions of them that this game hasn't got: {}", missing.join(", "));
+        }
         if available.iter().filter(|k| !k.is_fair()).count() >= 3 {
             let mut engine = brain::Engine::new(self.tuning(), self.seed, available);
             (engine.seasonal, engine.seasonal_only, engine.hours) = (seasonal, seasonal_only, self.hours);
@@ -766,13 +787,19 @@ impl Runtime {
             }
             self.weather = Some(engine);
             log!("weather spells: running");
-            if self.cfg.dev && self.cfg.dev_tour && self.eng.rain.is_some() {
-                self.tour = Some(Tour { step: 0, started: 0, from: 0, held: false, samples: Vec::new(), results: Vec::new() });
+            let types = match self.cfg.dev_tour {
+                Some(WhichTour::Rain) if self.cfg.dev && self.eng.rain.is_some() => Some(TOUR),
+                Some(WhichTour::New) if self.cfg.dev => Some(TOUR_OF_VERSIONS),
+                _ => None,
+            };
+            if let Some(types) = types {
+                self.tour = Some(Tour { types, step: 0, started: 0, from: 0, held: false, last: None, samples: Vec::new(), results: Vec::new() });
                 log!(
-                    "TOUR: {} rain and storm types, each blended to and held {} s while the rain at the camera is measured (about {} minutes). Stay outside in free roam. The spells start after it.",
-                    TOUR.len(),
+                    "TOUR: {} types, each blended to and held {} s while the rain at the camera is measured (about {} minutes). \
+                     Stay outside in free roam. The spells start after it.",
+                    types.len(),
                     TOUR_HOLD_MS / 1000,
-                    (TOUR.len() as u64 * (TOUR_BLEND_MS + TOUR_HOLD_MS)).div_ceil(60_000)
+                    (types.len() as u64 * (TOUR_BLEND_MS + TOUR_HOLD_MS)).div_ceil(60_000)
                 );
             }
         } else {
@@ -780,52 +807,67 @@ impl Runtime {
         }
     }
 
-    /// Which of these weathers the phone has no icon for, by day or by night. Its home screen and its
-    /// Weather app go by the weather there is, so in one of those they show no icon and 0 degrees. The
-    /// log gets what icon each has. None of them where it can't be asked, or where most would be left out:
-    /// then it isn't the weathers that are wrong.
+    /// Which of these weathers can't come, as the phone has no icon for them, by day or by night: its home screen
+    /// and its Weather app go by the weather there is. Where the scripts' look-ups are watched, another version
+    /// stands in for what one lacks ([`stand_in`]), and it comes. The log gets what icon each has. None of them
+    /// where it can't be asked, or where most would be left out: then it isn't the weathers that are wrong.
     fn without_icon(&mut self, all: impl Iterator<Item = Weather>) -> Vec<Weather> {
-        let (mut bare, mut icons, mut lacking) = (Vec::new(), Vec::<((u64, u64), Vec<String>)>::new(), Vec::new());
+        const WHAT: [&str; stand_in::LOOKUPS.len()] = ["icon", "icon by night", "background", "words", "temperature"];
+        let mut known: Vec<stand_in::Known> = Vec::new();
         for w in all {
             let args = [u32_arg(w.hash), bool_arg(false)];
-            // SAFETY: on a script's thread; (u32 weather) -> u64, and (u32 weather, bool in the player's
-            // unit) -> f32: lookups, of a weather the game has.
-            let mut ask = |id, n: usize| unsafe { self.n.ask(id, &args[..n]) }.map(|r| r[0]);
-            let (Some(day), Some(night)) = (ask(id::GET_WEATHER_ICON, 1), ask(id::GET_WEATHER_NIGHT_ICON, 1)) else {
+            let has = stand_in::LOOKUPS.map(|lookup| {
+                let n = if lookup == id::GET_WEATHER_TYPE_TEMPERATURE { 2 } else { 1 };
+                // SAFETY: on a script's thread; (u32 weather) -> u64, and (u32 weather, bool in the player's
+                // unit) -> f32: lookups, of a weather the game has.
+                unsafe { self.n.ask(lookup, &args[..n]) }.map(|r| r[0])
+            });
+            if has[0].is_none() || has[1].is_none() {
                 return Vec::new();
-            };
-            if day == 0 || night == 0 {
-                bare.push(w);
-                continue;
             }
-            match icons.iter_mut().find(|(icon, _)| *icon == (day, night)) {
+            known.push((w, has.map(|v| v.unwrap_or(1))));
+        }
+        let mut icons = Vec::<((u64, u64), Vec<String>)>::new();
+        let (bare, others): (Vec<_>, Vec<_>) = known.iter().copied().partition(|(_, has)| has[0] == 0 || has[1] == 0);
+        for (w, has) in &others {
+            match icons.iter_mut().find(|(icon, _)| *icon == (has[0], has[1])) {
                 Some((_, names)) => names.push(w.name()),
-                None => icons.push(((day, night), vec![w.name()])),
-            }
-            let rest = [
-                (id::GET_WEATHER_BACKGROUND, 1, "background"),
-                (id::GET_WEATHER_WORDS, 1, "words"),
-                (id::GET_WEATHER_TYPE_TEMPERATURE, 2, "temperature"),
-            ];
-            for (.., what) in rest.into_iter().filter(|&(id, n, _)| ask(id, n) == Some(0)) {
-                lacking.push(format!("{what} for {}", w.name()));
+                None => icons.push(((has[0], has[1]), vec![w.name()])),
             }
         }
-        let known: usize = icons.iter().map(|(_, names)| names.len()).sum();
         let list: Vec<String> = icons.iter().map(|((day, night), names)| format!("{day:#x}/{night:#x} {}", names.join(", "))).collect();
         log!("the phone's icons for them, by day/by night: {}", if list.is_empty() { "none".into() } else { list.join("; ") });
-        if !lacking.is_empty() {
-            log!("the phone has an icon, but no {}", lacking.join(", no "));
-        }
-        if bare.is_empty() {
-            return bare;
-        }
-        let names = bare.iter().map(|w| w.name()).collect::<Vec<_>>().join(", ");
-        if bare.len() >= known {
-            log!("the phone has no icon for {names}: too many to leave out, so they come all the same");
+        let names = |list: &[Weather]| list.iter().map(|w| w.name()).collect::<Vec<_>>().join(", ");
+        let mut bare: Vec<Weather> = bare.iter().map(|b| b.0).collect();
+        if !bare.is_empty() && bare.len() >= others.len() {
+            log!("the phone has no icon for {}: too many to leave out, so they come all the same", names(&bare));
             return Vec::new();
         }
-        log!("left out, as the phone has no icon for them: {names}");
+        let mut stand_ins = Vec::new();
+        for &(w, has) in &known {
+            let lacks: Vec<usize> = (0..has.len()).filter(|&i| has[i] == 0).collect();
+            let by: Vec<Option<Weather>> = lacks.iter().map(|&i| stand_in::find(w, i, &known)).collect();
+            if lacks.is_empty() {
+                continue;
+            }
+            let what = lacks.iter().map(|&i| WHAT[i]).collect::<Vec<_>>().join(", no ");
+            let said = match by.iter().flatten().next().filter(|_| os::lookups_watched()) {
+                Some(v) => {
+                    bare.retain(|b| *b != w || lacks.iter().zip(&by).any(|(&i, by)| i < 2 && by.is_none()));
+                    format!("{} stands in for that", v.name())
+                }
+                None => "and nothing stands in for that".into(),
+            };
+            log!("the phone has no {what} for {}: {said}", w.name());
+            for (&i, by) in lacks.iter().zip(&by) {
+                let lookup = stand_in::LOOKUPS[i];
+                stand_ins.extend(by.map(|by| stand_in::StandIn { lookup, weather: self.names.theirs(w.hash), by: self.names.theirs(by.hash) }));
+            }
+        }
+        stand_in::set(stand_ins);
+        if !bare.is_empty() {
+            log!("left out, as the phone has no icon for them: {}", names(&bare));
+        }
         bare
     }
 
@@ -1375,7 +1417,8 @@ impl Runtime {
             // A mission's weather can be one that the game has no temperature for: then the mod's own of
             // that kind tells it.
             let known = self.n.ask(id::GET_WEATHER_ICON, &[u32_arg(weather)]).is_none_or(|r| r[0] != 0);
-            let asked = if known { weather } else { Kind::of_sky(weather).map_or(weather, Kind::hash) };
+            let near = if known { weather } else { Kind::of_sky(weather).map_or(weather, Kind::hash) };
+            let asked = stand_in::of(id::GET_WEATHER_TYPE_TEMPERATURE, self.names.theirs(weather)).unwrap_or(near);
             self.n.u32(id::GET_WEATHER_TYPE_TEMPERATURE, &[u32_arg(asked), bool_arg(players_unit)]).map(f32::from_bits)
         };
         let t = of(weather)?;
@@ -1445,7 +1488,10 @@ impl Runtime {
         if self.held_under_mix.is_some() && persisting == self.held_under_mix && self.weather.as_ref().is_some_and(|w| w.held.is_some()) {
             return Holder::Us;
         }
-        let held = self.weather.as_ref().and_then(|w| w.held).and_then(|k| self.index.get(&k).copied());
+        let held = match &self.tour {
+            Some(tour) => tour.last,
+            None => self.weather.as_ref().and_then(|w| w.held).and_then(|k| self.index.get(&k).copied()),
+        };
         brain::holder_of(persisting, held, self.released)
     }
 
@@ -1674,7 +1720,7 @@ impl Runtime {
         }
         let rain = self.eng.rain_now().unwrap_or(0.0);
         loop {
-            let Some(name) = TOUR.get(tour.step) else {
+            let Some(name) = tour.types.get(tour.step) else {
                 let mut r = tour.results.clone();
                 r.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
                 log!("TOUR done. Rain at the camera while held (average / most), wettest first:");
@@ -1697,14 +1743,16 @@ impl Runtime {
                 tour.samples.clear();
                 // (Where that can't be read, the type is there at once.)
                 tour.from = Some(l.shown()).filter(|&h| self.eng.weather_index(h).is_some()).unwrap_or(hash);
-                log!("TOUR {}/{}: blending to {name}", tour.step + 1, TOUR.len());
+                let ours = Weather::from_hash(hash).map_or_else(|| name.to_string(), Weather::name);
+                log!("TOUR {}/{}: blending to {ours}, {name}", tour.step + 1, tour.types.len());
+                os::say(&format!("{}/{}: {ours}", tour.step + 1, tour.types.len()), TOUR_SAYS_MS);
                 break;
             }
             let age = l.now_ms.saturating_sub(tour.started);
             if !tour.held && age >= TOUR_BLEND_MS {
                 self.end_fade(hash);
                 self.hold_hash(hash);
-                tour.held = true;
+                (tour.held, tour.last) = (true, self.eng.weather_index(hash));
             }
             if !tour.held {
                 self.step_fade(tour.from, Goal { main: hash, with: None }, age as f32 / TOUR_BLEND_MS as f32, TOUR_BLEND_MS);
@@ -1716,7 +1764,7 @@ impl Runtime {
                 let n = tour.samples.len().max(1) as f32;
                 let avg = tour.samples.iter().sum::<f32>() / n;
                 let max = tour.samples.iter().cloned().fold(0.0f32, f32::max);
-                log!("TOUR {}/{}: {name}: rain at the camera {avg:.2} on average, {max:.2} at most", tour.step + 1, TOUR.len());
+                log!("TOUR {}/{}: {name}: rain at the camera {avg:.2} on average, {max:.2} at most", tour.step + 1, tour.types.len());
                 tour.results.push((name.to_string(), avg, max));
                 tour.step += 1;
                 tour.started = 0;

@@ -59,3 +59,11 @@ pub fn key_taken() {
     // SAFETY: a system sound.
     unsafe { MessageBeep(0) };
 }
+
+/// Shows a line on the screen for a while. (Not here: it is in the log.)
+pub fn say(_text: &str, _ms: u32) {}
+
+/// Whether what the scripts look up for the phone is watched, so that one weather can stand in for another.
+pub fn lookups_watched() -> bool {
+    false
+}

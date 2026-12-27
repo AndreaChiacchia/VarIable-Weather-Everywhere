@@ -34,6 +34,13 @@ impl Question {
         })
     }
 
+    /// A call about now, which the game answers itself: where that has a weather each and its temperature.
+    pub fn about_now(args: &[u64]) -> Option<(Question, [(usize, usize); 2])> {
+        let &[hours, from, to, _, warm_from, warm_to, unit, ..] = args else { return None };
+        let q = Question { hours: f32::from_bits(hours as u32), out: [0; 5], players_unit: unit & 0xFF != 0 };
+        (q.hours == 0.0).then_some((q, [(from as usize, warm_from as usize), (to as usize, warm_to as usize)]))
+    }
+
     /// The game's own answer: a weather and its temperature, through `read` (four bytes at an address).
     pub fn theirs(&self, mut read: impl FnMut(usize) -> Option<[u8; 4]>) -> Option<(u32, f32)> {
         let mut value = |at: usize| if at == 0 { None } else { read(at).map(u32::from_le_bytes) };

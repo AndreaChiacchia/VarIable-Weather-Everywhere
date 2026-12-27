@@ -32,7 +32,7 @@ fn main() {
         .with_mixes(33)
         .with_fades(Fades::Varied);
     let mut e = Engine::new(tuning, seed, Kind::ALL.to_vec());
-    e.seasonal = Weather::seasonal().collect();
+    e.seasonal = Weather::versions().collect();
     let step_ms = 60_000 / speed;
     e.minute_ms = Some(step_ms);
     let off = args.get(5).map_or("", |v| v.as_str()).split(',').filter(|k| !k.is_empty());

@@ -32,7 +32,8 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 * **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes.
 * **Mixes.** About one weather in three is two at once, such as 60% clouds and 40% overcast, and the
   shares wander while it lasts. A storm is mostly seen over a part of the sky, with the sun beside it.
-* **Spring, summer and autumn versions** of the weathers, at random in any chapter.
+* **Every version the game has of a weather**, for each season and cool, thin or thick, at random in any
+  chapter.
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
   its weather ahead and keeps to the plan.
 * **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
@@ -101,14 +102,14 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, about three quarters of them up to 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
-| `seasonal` | `1` | The spring, summer and autumn versions too. `0`: the general ones only. |
+| `seasonal` | `1` | The seasonal, cool, thin and thick versions too. `0`: the general ones only. |
 | `rain_fix` | `0` | `1`: for a game where rain weathers bring clouds but no rain. Under PengVIn it rains without it. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |
 | `phone_app` | `1` | The mod's own app on the phone, Weather+. `0`: no such app. |
 | `alerts` | `1` | Alerts of the weather to come, with Weather+. `0`: none. The settings under it have a switch for each kind, from how many degrees on heat is told, and how they look ([the alerts](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#alerts)). |
 | `sleep` | `1` | The weather moves on while you sleep or skip time. `0`: it waits for you. |
 | `schedule` | `1` | Keep a readable [schedule](#files) of the weather. `0`: no such file. |
-| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Rain (summer)`, or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |
+| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Shower (thin, summer)` ([all names](docs/weather.md#names-of-the-weathers)), or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |
 | `dev` | `0` | [Development mode](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md): keys to change the weather, and a detailed log. |
 
 ## Files
@@ -138,7 +139,7 @@ The original's fair spells hand the weather back to the game, and its changes us
 transition. On top of its version 0.2.3, this one has:
 
 * fair spells of its own, so that it controls all the weather in free roam, and light and long spells
-* ten more kinds of weather, the seasonal versions, and mixes of two
+* ten more kinds of weather, all their versions, and mixes of two
 * fades that move the whole sky, each with its own length
 * a plan for the days ahead, with the phone's forecast, sleep and the schedule file following it
 * free roam told apart from missions by the game's mission flag

@@ -168,19 +168,24 @@ save has reached (from the game's story flags, read with the read-only `IS_STORY
 script would. It does so only while nothing holds the weather: when the game starts, and in the
 moments after a mission that had it.
 
-The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`...), so the mod
-can hold any of them in any chapter. The spells are drawn in kinds of weather, and the version is
-drawn when a weather is planned, so the plan, the phone, the schedule and the state file all know it.
-Two kinds have a general version only (heavy mixed sky, dark overcast), and half of the rest lack a
-season or two. The showers under an open sky exist only as seasonal types, so spring's
-stand in for a general one.
+The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`, `am_clear_w`...), so the mod
+can hold any of them in any chapter. Beside the seasons there are cool, thin and thick types
+(`am_clear_cool`, `am_shower_thin_su`), and the mod names a version by all of that: "Shower (thin, summer)".
+The spells are drawn in kinds of weather, and the version is drawn when a weather is planned, each as likely,
+so the plan, the phone, the schedule and the state file all know it. A shower has eleven versions, dark
+overcast one, and most kinds lack a season or two. The showers under an open sky exist only as seasonal
+types, so spring's stand in for a general one.
 
 What the phone shows for a weather (its icon by day and by night, the picture behind the Weather app,
 the words and the temperature) is in a record of the weather's own, and a few types have none: in
-`am_overcast_light` the phone's home screen and Weather app show 0 degrees and no icon. So light overcast
-is `am_overcast_bright` here. When the game's data is loaded, the mod looks up the icons of every version
-it could bring and leaves out those without one. If most seem to have none, it isn't the weathers that are
-wrong, and nothing is left out.
+`am_overcast_light` the phone's home screen and Weather app would show 0 degrees and no icon. So another version of
+the same kind stands in there (`src/stand_in.rs`): one of the same season that has what is missing, else the
+general one, else any. When the game's data is loaded, the mod looks up all five for every version it could
+bring, and the log says what is missing. From then on it watches the scripts' calls of these five look-ups
+(PengVIn's native watch), and for a weather without a value it asks the game for the other one's. It does the
+same for the game's own answer about the weather there is now, by which the characters are cold or hot. Where the
+calls can't be watched, the mod leaves out the versions without an icon. If most seem to have none, it isn't
+the weathers that are wrong, and nothing is left out.
 
 Most weathers have two names. "drizzle" is another name for the game's type `am_drizzle`: the game
 takes both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game

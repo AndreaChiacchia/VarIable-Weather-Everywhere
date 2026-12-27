@@ -95,7 +95,7 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::Mixes, _) => one("How many weathers are two at once, such as clouds with some mist.", "Quante volte il tempo è doppio, come nuvole con un po' di foschia."),
         (Setting::Fades, "even") => one("One weather turns into the next in about a minute.", "Si passa da un tempo all'altro in circa un minuto."),
         (Setting::Fades, _) => one("One weather turns into the next in 3 to 6 minutes, sometimes more.", "Si passa da un tempo all'altro in 3-6 minuti, a volte di più."),
-        (Setting::Seasonal, _) => one("The game's spring, summer and autumn weathers come too.", "Arriva anche il meteo di primavera, estate e autunno del gioco."),
+        (Setting::Seasonal, _) => one("Weathers of all seasons come, also cooler, thinner and thicker ones.", "Arriva il meteo di ogni stagione, anche più fresco, leggero o fitto."),
         (Setting::Sleep, "0") => one("The weather waits for you until you wake up.", "Il tempo si ferma e ti aspetta fino al risveglio."),
         (Setting::Sleep, _) => one("The weather goes on: you wake up in what was forecast.", "Il tempo va avanti: al risveglio trovi quello previsto."),
         (Setting::Alerts, "0") => one("The phone tells you nothing.", "Il telefono non ti avvisa di nulla."),

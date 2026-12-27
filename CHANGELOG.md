@@ -40,6 +40,10 @@
   moments and the alerts tell of them. They come now and then in long spells too. Rain, sun and fog keep fewer hard
   rules, only odds: some fog lasts past the morning, once in a long while. Fair and light spells still have no
   rain of their own (#22).
+- 30 more versions of the weathers: the game's winter ones, its cool, thin and thick ones, and a second light
+  overcast. They come at random in any chapter, alone and in mixes, like the seasonal ones, and each weather is
+  as common as before. Where the phone has no icon, words or temperature for a version, it shows those of a near
+  one. `tour = new` in development mode shows them one after the other (#22).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather

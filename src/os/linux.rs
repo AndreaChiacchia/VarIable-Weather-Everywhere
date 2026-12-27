@@ -179,6 +179,16 @@ pub fn key_taken() {
     crate::pengvin::toast("VarIable Weather: key taken");
 }
 
+/// Shows a line on the screen for a while.
+pub fn say(text: &str, ms: u32) {
+    crate::pengvin::toast_for(text, ms);
+}
+
+/// Whether what the scripts look up for the phone is watched, so that one weather can stand in for another.
+pub fn lookups_watched() -> bool {
+    crate::pengvin::lookups_watched()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

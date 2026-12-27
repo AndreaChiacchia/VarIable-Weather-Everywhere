@@ -21,8 +21,8 @@
 //! back out of clouds or a passing shower. Now and then it doesn't: a storm grows straight out of the sun.
 //! After a mix the next sky mostly keeps one of its two weathers. The odds of all that are in [`crate::flow`].
 //!
-//! The game has most kinds of weather in several versions, a general one and seasonal ones
-//! ([`Weather`]): each time a kind comes, it is one of them at random, whatever the season.
+//! The game has most kinds of weather in several versions, a general one, seasonal ones, cooler, thinner and
+//! thicker ones ([`Weather`]): each time a kind comes, it is one of them at random, whatever the season.
 //!
 //! About one weather in three (`mixes`) is a **mix** of two ([`Partner`]): mostly of two that are
 //! close, storms mostly with the sun, and any two can come together ([`joins`], [`partner_weight`]). A mix
@@ -72,8 +72,9 @@ pub mod hash {
     pub const FOG: u32 = 0xD61B_DE01;
     /// `am_haze`: the thick hot air of a still afternoon.
     pub const HAZE: u32 = 0x1FE6_D881;
-    /// `am_overcast_bright`: a thin overcast, the most a light spell clouds over. Not the other thin one,
-    /// `am_overcast_light` (0xCD489A71): the phone has no icon, no words and no temperature for that.
+    /// `am_overcast_bright`: a thin overcast, the most a light spell clouds over. The other thin one,
+    /// `am_overcast_light`, is a version of it: the phone has no icon, no words and no temperature for that
+    /// ([`crate::stand_in`]).
     pub const LIGHT_OVERCAST: u32 = 0xBCA2_F75C;
     pub const CLOUDS: u32 = 0x30FD_AF5C;
     pub const SCATTERED_CLOUDS: u32 = 0x4C62_4F34; // am_scattered_clouds
@@ -199,12 +200,7 @@ impl Kind {
     /// its cycle and its missions use, also per season).
     pub fn of_sky(h: u32) -> Option<Kind> {
         Kind::from_hash(h).or_else(|| {
-            let name = type_name(h)?;
-            let name = name.strip_prefix("am_").unwrap_or(name);
-            let name = VERSIONS.iter().find_map(|(end, _)| name.strip_suffix(end)).unwrap_or(name);
-            let name = name.strip_suffix("_w").unwrap_or(name);
-            let name = name.strip_suffix("_cool").unwrap_or(name);
-            Some(match name {
+            Some(match taken_apart(type_name(h)?).0 {
                 "sunny" => Kind::Sunny,
                 "clear" => Kind::Clear,
                 "highpressure" => Kind::HighPressure,
@@ -214,17 +210,17 @@ impl Kind {
                 "scattered_clouds" => Kind::ScatteredClouds,
                 "clouds" => Kind::Clouds,
                 "mixed" => Kind::MixedSky,
-                "overcast_light" | "overcast_bright" => Kind::LightOvercast,
+                "overcast_bright" => Kind::LightOvercast,
                 "overcast" => Kind::Overcast,
                 "mixed_heavy" => Kind::MixedHeavy,
                 "overcastdark" => Kind::DarkOvercast,
                 "drizzle" => Kind::Drizzle,
                 "shower_clear" => Kind::ShowerClear,
                 "shower_mixed" => Kind::ShowerMixed,
-                "shower" | "shower_thin" | "shower_thick" => Kind::Shower,
+                "shower" => Kind::Shower,
                 "rain" | "hail" => Kind::Rain,
                 "heavyrain" => Kind::HeavyRain,
-                "thunder" | "thunder_thick" => Kind::Thunder,
+                "thunder" => Kind::Thunder,
                 "thunder_lightning" => Kind::ThunderLightning,
                 "thunder_storm" | "thunderstorm" => Kind::Thunderstorm,
                 "tropical_storm" => Kind::TropicalStorm,
@@ -332,11 +328,28 @@ fn plain(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase()
 }
 
-/// The versions of a weather the game has beside the general one: how their type names end, and
-/// their season. The type table holds them all at once, so each can be held in any chapter.
-const VERSIONS: [(&str, &str); 3] = [("_sp", "spring"), ("_su", "summer"), ("_au", "autumn")];
+/// The versions of a weather the game has beside the general one: how their type names end, and what that
+/// says. Their season comes last, before it what else they are. The type table holds them all at once, so
+/// each can be held in any chapter.
+const OF_SEASON: [(&str, &str); 4] = [("_sp", "spring"), ("_su", "summer"), ("_au", "autumn"), ("_w", "winter")];
+const SORTS: [(&str, &str); 3] = [("_cool", "cool"), ("_thin", "thin"), ("_thick", "thick")];
 
-/// A weather as the game shows it: a kind, in its general version or a seasonal one. The spells are
+/// The name of a type of the game's in its parts: what it is, then what sort of that and its season, if it
+/// says so.
+fn taken_apart(name: &str) -> (&str, Option<&'static str>, Option<&'static str>) {
+    fn end<'a>(name: &'a str, ends: &[(&str, &'static str)]) -> (&'a str, Option<&'static str>) {
+        ends.iter().find_map(|&(end, says)| Some((name.strip_suffix(end)?, Some(says)))).unwrap_or((name, None))
+    }
+    let name = name.strip_prefix("am_").unwrap_or(name);
+    let (name, season) = end(name, &OF_SEASON);
+    let (name, sort) = end(name, &SORTS);
+    match name {
+        "overcast_light" => ("overcast_bright", Some("thin"), season),
+        _ => (name, sort, season),
+    }
+}
+
+/// A weather as the game shows it: a kind, in its general version or another one. The spells are
 /// drawn in kinds; which version comes makes no difference to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Weather {
@@ -351,40 +364,47 @@ impl From<Kind> for Weather {
     }
 }
 
-/// Every seasonal version, with its season. Not every kind has all three, and some have none.
-static SEASONAL: LazyLock<Vec<(Weather, &str)>> = LazyLock::new(|| {
+/// Every version but the general ones, with what it says beside the kind: "summer", "cool, summer". No two
+/// kinds have the same ones, and dark overcast has none.
+static VERSIONS: LazyLock<Vec<(Weather, String)>> = LazyLock::new(|| {
     let version = |name: &&str| {
-        let (_, season) = VERSIONS.iter().find(|(end, _)| name.ends_with(end))?;
+        let (_, sort, season) = taken_apart(name);
+        let says: Vec<&str> = sort.into_iter().chain(season).collect();
         let hash = joaat(name);
         // Spring's showers under an open sky are the general ones.
-        let kind = Kind::of_sky(hash).filter(|k| k.hash() != hash)?;
-        Some((Weather { kind, hash }, *season))
+        let kind = Kind::of_sky(hash).filter(|k| k.hash() != hash && !says.is_empty())?;
+        Some((Weather { kind, hash }, says.join(", ")))
     };
     GAME_TYPE_NAMES.iter().filter_map(version).collect()
 });
 
 impl Weather {
-    /// The spring, summer and autumn versions of all kinds.
-    pub fn seasonal() -> impl Iterator<Item = Weather> {
-        SEASONAL.iter().map(|&(w, _)| w)
+    /// All versions of all kinds but the general ones: those of the seasons, and the cool, thin and thick ones.
+    pub fn versions() -> impl Iterator<Item = Weather> {
+        VERSIONS.iter().map(|&(w, _)| w)
     }
 
     /// The weather of a type of the game's that the mod uses.
     pub fn from_hash(h: u32) -> Option<Weather> {
-        Kind::from_hash(h).map(Weather::from).or_else(|| Weather::seasonal().find(|w| w.hash == h))
+        Kind::from_hash(h).map(Weather::from).or_else(|| Weather::versions().find(|w| w.hash == h))
     }
 
-    /// "Rain", or "Rain (summer)".
+    /// "Rain", "Rain (summer)" or "Shower (thin, summer)".
     pub fn name(self) -> String {
-        match SEASONAL.iter().find(|(w, _)| *w == self) {
-            Some((_, season)) => format!("{} ({season})", self.kind.name()),
+        match VERSIONS.iter().find(|(w, _)| *w == self) {
+            Some((_, says)) => format!("{} ({says})", self.kind.name()),
             None => self.kind.name().into(),
         }
     }
 
+    /// The season it is a version for, if it is for one.
+    pub fn season(self) -> Option<&'static str> {
+        type_name(self.hash).and_then(|name| taken_apart(name).2)
+    }
+
     pub fn parse(s: &str) -> Option<Weather> {
         let t = plain(s);
-        Kind::parse(s).map(Weather::from).or_else(|| Weather::seasonal().find(|w| plain(&w.name()) == t))
+        Kind::parse(s).map(Weather::from).or_else(|| Weather::versions().find(|w| plain(&w.name()) == t))
     }
 }
 
@@ -402,8 +422,8 @@ pub fn joaat(s: &str) -> u32 {
 }
 
 /// The game's own weather type names on 1.0.2.1 (found by hashing candidate names against its
-/// type table): the `am_` types (the generic names map onto these: [`crate::names`]), each also per
-/// season.
+/// type table): the `am_` types (the generic names map onto these: [`crate::names`]), most of them also per
+/// season. The winter ones (`_w`), the cool, thin and thick ones and `am_overcast_light` came last to the mod.
 pub const GAME_TYPE_NAMES: &[&str] = &[
     "highpressure", "sunny", "misty", "fog", "clouds", "overcast", "overcastdark", "drizzle", "rain", "thunder",
     "thunderstorm", "hurricane", "shower", "hail", "sandstorm", "clear",
@@ -420,20 +440,16 @@ pub const GAME_TYPE_NAMES: &[&str] = &[
     "am_heavyrain_au", "am_shower_au", "am_shower_clear_au", "am_shower_mixed_au", "am_drizzle_au", "am_thunder_au",
     "am_thunder_lightning_au", "am_thunder_storm_au", "am_tropical_storm_au", "am_hurricane_au", "am_misty_au",
     "am_fog_au", "am_overcast_bright_sp", "am_overcast_bright_su", "am_overcast_bright_au",
-];
-
-/// More of them, which the mod doesn't bring but the game's cycle and missions do: cool versions, the
-/// winter ones (`_w`), and the thin overcast that the phone has no icon for.
-const MORE_TYPE_NAMES: &[&str] = &[
-    "am_overcast_light", "am_overcast_bright_w", "am_overcast_bright_cool_su", "am_mixed_heavy_su", "am_mixed_heavy_au", "am_mixed_cool_su", "am_highpressure_cool",
-    "am_clear_cool", "am_clear_cool_su", "am_clear_cool_au", "am_scattered_clouds_cool_au", "am_haze_cool", "am_haze_cool_su",
-    "am_shower_thin_sp", "am_shower_thick_sp", "am_shower_thin_su", "am_shower_thick_su", "am_shower_thin_au",
-    "am_shower_thick_au", "am_thunder_thick_su", "am_thunder_thick_au", "am_highpressure_w", "am_clear_w", "am_sunny_w",
-    "am_misty_w", "am_fog_w", "am_scattered_clouds_w", "am_mixed_w", "am_shower_w", "am_drizzle_w",
+    "am_overcast_light", "am_overcast_bright_w", "am_overcast_bright_cool_su", "am_mixed_heavy_su", "am_mixed_heavy_au",
+    "am_mixed_cool_su", "am_highpressure_cool", "am_clear_cool", "am_clear_cool_su", "am_clear_cool_au",
+    "am_scattered_clouds_cool_au", "am_haze_cool", "am_haze_cool_su", "am_shower_thin_sp", "am_shower_thick_sp",
+    "am_shower_thin_su", "am_shower_thick_su", "am_shower_thin_au", "am_shower_thick_au", "am_thunder_thick_su",
+    "am_thunder_thick_au", "am_highpressure_w", "am_clear_w", "am_sunny_w", "am_misty_w", "am_fog_w",
+    "am_scattered_clouds_w", "am_mixed_w", "am_shower_w", "am_drizzle_w",
 ];
 
 fn type_name(h: u32) -> Option<&'static str> {
-    GAME_TYPE_NAMES.iter().chain(MORE_TYPE_NAMES).copied().find(|n| joaat(n) == h)
+    GAME_TYPE_NAMES.iter().copied().find(|n| joaat(n) == h)
 }
 
 /// A name for any weather hash the game reports (its own type name when known).
@@ -2065,7 +2081,8 @@ pub struct Engine {
     pub tuning: Tuning,
     pub rng: Rng,
     pub available: Vec<Kind>,
-    /// The seasonal versions that come too, in any season (none: only the general ones).
+    /// The versions that come beside the general ones, seasonal and others, in any season (none: only the
+    /// general ones).
     pub seasonal: Vec<Weather>,
     /// The kinds that come in their seasonal versions alone.
     pub seasonal_only: Vec<Kind>,
@@ -3112,8 +3129,7 @@ impl Engine {
         self.rng.pick(&build)
     }
 
-    /// The version of `k` that comes: the general one or a seasonal one, each as likely, whatever the
-    /// season.
+    /// The version of `k` that comes: the general one or another one, each as likely, whatever the season.
     fn draw_version(&mut self, k: Kind) -> Weather {
         let versions: Vec<Weather> = self.versions(k).collect();
         let i = self.rng.below(versions.len() as u64) as usize;
@@ -3817,7 +3833,7 @@ mod tests {
 
     #[test]
     fn the_games_own_skies_are_told_apart() {
-        for n in GAME_TYPE_NAMES.iter().chain(MORE_TYPE_NAMES) {
+        for n in GAME_TYPE_NAMES {
             assert_eq!(Kind::of_sky(joaat(n)).is_none(), *n == "sandstorm", "{n}");
         }
         assert_eq!(Kind::of_sky(joaat("am_highpressure_su")), Some(Kind::HighPressure));
@@ -3857,9 +3873,9 @@ mod tests {
     #[test]
     fn every_version_round_trips() {
         // All the game has but spring's showers under an open sky, which stand for the general ones.
-        let seasonal = GAME_TYPE_NAMES.iter().filter(|n| VERSIONS.iter().any(|(end, _)| n.ends_with(end))).count();
-        assert_eq!((seasonal, Weather::seasonal().count()), (56, 54));
-        for w in Weather::seasonal().chain(Kind::ALL.map(Weather::from)) {
+        let named = |n: &&&str| taken_apart(n).1.or(taken_apart(n).2).is_some();
+        assert_eq!((GAME_TYPE_NAMES.iter().filter(named).count(), Weather::versions().count()), (86, 84));
+        for w in Weather::versions().chain(Kind::ALL.map(Weather::from)) {
             assert_eq!((Weather::from_hash(w.hash), Weather::parse(&w.name())), (Some(w), Some(w)), "{}", w.name());
             assert!(Kind::of_sky(w.hash) == Some(w.kind));
         }
@@ -3871,6 +3887,17 @@ mod tests {
             assert_eq!(Weather::parse(none), None, "{none}");
         }
         assert_eq!(Weather::from_hash(joaat("am_rain")), None);
+        for (theirs, ours) in [
+            ("am_shower_thin_su", "Shower (thin, summer)"),
+            ("am_thunder_thick_au", "Thunder (thick, autumn)"),
+            ("am_haze_cool_su", "Heat haze (cool, summer)"),
+            ("am_highpressure_cool", "High pressure (cool)"),
+            ("am_clear_w", "Clear (winter)"),
+            ("am_mixed_heavy_su", "Heavy mixed sky (summer)"),
+            ("am_overcast_light", "Light overcast (thin)"),
+        ] {
+            assert_eq!(Weather::from_hash(joaat(theirs)).map(Weather::name).as_deref(), Some(ours));
+        }
     }
 
     /// Runs the engine over `days` in-game days, a tick every 5 in-game minutes (blends finish at
@@ -4132,16 +4159,16 @@ mod tests {
     fn a_long_rain_comes_in_every_version() {
         let mut e = versioned(shipped(), 4);
         let spell = e.draw_spell(SpellKind::LongRainy, 0, false);
-        for k in [Kind::Drizzle, Kind::Shower, Kind::Rain] {
+        for (k, versions) in [(Kind::Drizzle, 5), (Kind::Shower, 11), (Kind::Rain, 4)] {
             let mut drawn = |_| e.draw_weather(spell, k, k.into(), At { min: 0, hour: 12 }, None, false, false).weather;
-            assert_eq!((0..200).map(&mut drawn).collect::<std::collections::HashSet<_>>().len(), 4, "{k:?}");
+            assert_eq!((0..200).map(&mut drawn).collect::<std::collections::HashSet<_>>().len(), versions, "{k:?}");
         }
     }
 
-    /// An engine that brings the seasonal versions too, as shipped.
+    /// An engine that brings all the versions, as shipped.
     fn versioned(t: Tuning, seed: u64) -> Engine {
         let mut e = Engine::new(t, seed, Kind::ALL.to_vec());
-        e.seasonal = Weather::seasonal().collect();
+        e.seasonal = Weather::versions().collect();
         e.in_game.extend(&e.seasonal);
         e
     }
@@ -6875,16 +6902,58 @@ mod tests {
     #[test]
     fn each_version_of_a_weather_is_as_likely() {
         let mut e = versioned(shipped(), 5);
-        for (k, versions) in [(Kind::Rain, 4), (Kind::Overcast, 3), (Kind::ShowerClear, 3), (Kind::Hurricane, 2), (Kind::MixedHeavy, 1), (Kind::LightOvercast, 4)] {
+        let counts = [(Kind::Rain, 4), (Kind::Overcast, 3), (Kind::Hurricane, 2), (Kind::DarkOvercast, 1), (Kind::LightOvercast, 7), (Kind::Shower, 11)];
+        for (k, versions) in counts {
             let mut came: HashMap<Weather, u32> = HashMap::new();
-            for _ in 0..4_000 {
+            for _ in 0..8_000 {
                 *came.entry(e.draw_version(k)).or_default() += 1;
             }
             assert!(came.contains_key(&k.into()) && came.keys().all(|w| w.kind == k));
             assert_eq!(came.len(), versions, "{k:?}: {came:?}");
-            let share = 4_000 / versions as u32;
+            let share = 8_000 / versions as u32;
             assert!(came.values().all(|n| n.abs_diff(share) < share / 5), "{k:?}: {came:?}");
         }
+    }
+
+    #[test]
+    fn every_version_comes_alone_and_in_mixes_but_never_with_its_own_kind() {
+        // Those that came to the mod last.
+        const LAST: [&str; 30] = [
+            "am_overcast_light", "am_overcast_bright_w", "am_overcast_bright_cool_su", "am_mixed_heavy_su", "am_mixed_heavy_au",
+            "am_mixed_cool_su", "am_highpressure_cool", "am_clear_cool", "am_clear_cool_su", "am_clear_cool_au",
+            "am_scattered_clouds_cool_au", "am_haze_cool", "am_haze_cool_su", "am_shower_thin_sp", "am_shower_thick_sp",
+            "am_shower_thin_su", "am_shower_thick_su", "am_shower_thin_au", "am_shower_thick_au", "am_thunder_thick_su",
+            "am_thunder_thick_au", "am_highpressure_w", "am_clear_w", "am_sunny_w", "am_misty_w", "am_fog_w",
+            "am_scattered_clouds_w", "am_mixed_w", "am_shower_w", "am_drizzle_w",
+        ];
+        let mut e = versioned(shipped(), 3);
+        let mut l = look(0, 1_000_000, false, Holder::Nobody);
+        // By version: how often it came alone, as the most of a mix, and as the rest of one, with which kinds.
+        let mut came: HashMap<Weather, ([u32; 3], std::collections::HashSet<Kind>)> = HashMap::new();
+        e.tick(&l);
+        for _ in 0..3_000 {
+            e.plan(&l, 10_000, |m| hour_at(l.clock_min + m));
+            for p in std::mem::take(&mut e.planned) {
+                let with = p.partner.map(|w| w.weather);
+                assert!(with.is_none_or(|w| w.kind != p.weather.kind), "{p:?}");
+                let of = came.entry(p.weather).or_default();
+                of.0[with.is_some() as usize] += 1;
+                of.1.extend(with.map(|w| w.kind));
+                if let Some(w) = with {
+                    let of = came.entry(w).or_default();
+                    of.0[2] += 1;
+                    of.1.insert(p.weather.kind);
+                }
+                e.turn_to(p);
+                l.clock_min = p.start_min;
+            }
+        }
+        for name in LAST {
+            let w = Weather::from_hash(joaat(name)).unwrap();
+            let (n, kinds) = came.get(&w).cloned().unwrap_or_default();
+            assert!(n.iter().all(|&n| n > 0) && kinds.len() >= 8, "{}: {n:?} {kinds:?}", w.name());
+        }
+        assert!(Weather::versions().chain(Kind::ALL.map(Weather::from)).all(|w| came.contains_key(&w)));
     }
 
     #[test]
@@ -6924,7 +6993,7 @@ mod tests {
         };
         let (with, without) = (shares(versioned(shipped(), 9)), shares(Engine::new(shipped(), 9, Kind::ALL.to_vec())));
         assert_eq!(without.1, 0);
-        assert!((55..75).contains(&with.1), "{}%", with.1);
+        assert!((70..90).contains(&with.1), "{}%", with.1);
         for (what, share) in &without.0 {
             let now = with.0.get(what).copied().unwrap_or(0);
             assert!((now - share).abs() <= 4 + share / 10, "{what:?}: {share} -> {now}");

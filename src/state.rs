@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn every_weather_is_read_back() {
-        for w in Kind::ALL.into_iter().map(Weather::from).chain(Weather::seasonal()) {
+        for w in Kind::ALL.into_iter().map(Weather::from).chain(Weather::versions()) {
             let state = State { weather_ms: 5, time: Time::Even(77), saved: saved(Some(w)), pace: Pace::default() };
             assert_eq!(parse(&to_text(&state)).map(|s| s.saved.current), Some(Some(w)));
         }
@@ -373,7 +373,7 @@ next = long_rainy 1606 6555 Drizzle 2277 126309
         let clock_min = (s.weather_ms / 60_000) as i64;
         let tuning = Tuning::new(Variance::Low, false, 40, (600, 3_000), false).with_sun(10, SunnyBreaks::Few);
         let mut e = Engine::new(tuning.with_long(LongSpells::Rare).with_fades(Fades::Varied).with_mixes(20), 1, Kind::ALL.to_vec());
-        e.seasonal = Weather::seasonal().collect();
+        e.seasonal = Weather::versions().collect();
         e.in_game.extend(&e.seasonal);
         assert!(e.restore(s.saved.clone(), clock_min));
         assert_ne!(e.settings(), s.saved.settings);
@@ -450,7 +450,7 @@ next = unsettled 2470 2862 Shower_(spring) 2669 52062 Dark_overcast 46 7 1284039
         assert_eq!(s.saved.current.map(Weather::name).as_deref(), Some("Clear (spring)"));
         assert_eq!((s.saved.current_end_min, s.weather_ms / 60_000), (2_165, 2_053));
         let mut e = crate::brain::Engine::new(crate::brain::Tuning::new(crate::brain::Variance::Medium, true, 30, (1_200, 10_800), false), 1, Kind::ALL.to_vec());
-        e.seasonal = Weather::seasonal().collect();
+        e.seasonal = Weather::versions().collect();
         assert!(e.restore(s.saved.clone(), 2_053));
         // Written by this one, it is the same again, and its plan stays from then on.
         assert_eq!(parse(&to_text(&s)), Some(s));
