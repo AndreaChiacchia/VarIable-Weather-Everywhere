@@ -179,7 +179,9 @@ are. The numbers come from simulation (`examples/seasons.rs`), which gives the f
 
 * **When it counts:** for what is drawn, by the time it is drawn for. The first season begins on the day there is when
   the mod first runs with them (or gets another `first_season`). What is sure by then stays as it is, whatever
-  season its hours are in by the new settings, so the odds show from the draft on.
+  season its hours are in by the new settings, so the odds show from the draft on. As a save comes in, the game may
+  not know its chapter yet. So the mod asks for it until the game has been in sight for a minute, and if the
+  seasons have just begun with another one, they begin anew with the right one. Later chapters change nothing.
 * **Borders:** each has a width of its own, from a tenth to a quarter of a season to either side. Within it the odds go
   from one season's to the other's, half and half at the border itself. Which season's versions a spell has is drawn
   for the whole of it by the same share, so they don't take turns with every cloud.
@@ -207,9 +209,10 @@ twelve in half an hour, it leaves them to the game until the next start.
 That the sky goes by these numbers comes from reading the game's code. Whether it leaves the mod's there hasn't been
 seen in play yet, so the log tells each step, in lines that begin with "the sun:": the game's own times at the start,
 each change with the sky's clock before and after it, whether the times are still there a second, a minute and then
-each in-game hour later, and what the game's commands and the sky's clock say then. All is well if those agree: the
-sky's clock with what is worked out, and the commands with the times that were set. What the app and the alerts tell
-of sunrise and sunset goes by the seasons only as long as the mod holds them.
+each in-game hour later (after two days or so once a day, at 15:00), and what the game's commands and the sky's clock
+say then. All is well if those agree: the sky's clock with what is worked out, and the commands with the times that
+were set. What the app and the alerts tell of sunrise and sunset goes by the seasons only as long as the mod holds
+them.
 
 ## The game's seasons, versions and names
 

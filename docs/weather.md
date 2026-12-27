@@ -47,7 +47,8 @@ chapter the story reaches, and missions keep the game's.
 
 A season is a matter of odds. The versions of a weather that the game made for a season come only in it.
 Everything else can come at any time of the year: rain, storms and the sun aren't tied to a season, some only
-have more of them. Over 1,000 simulated years, with the default settings:
+have more of them. (Two kinds of light rain, the showers out of a clear and out of a mixed sky, exist only for spring,
+summer and autumn, so winter goes without them.) Over 1,000 simulated years, with the default settings:
 
 | | Winter | Spring | Summer | Autumn |
 |---|---|---|---|---|

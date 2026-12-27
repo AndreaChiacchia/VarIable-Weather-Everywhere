@@ -107,18 +107,22 @@ const MOST_TRIES: u32 = 30;
 const TAKEN: [(usize, u64); 2] = [(6, 60_000), (12, 1_800_000)];
 /// So often a write may fail.
 const MOST_FAILED: u32 = 3;
-/// After a change, the log says how it stands this much later, and then once an in-game hour.
+/// After a change, the log says how it stands this much later, and then once an in-game hour. After so many lines it
+/// does so once a day, in the afternoon.
 const LOOKS_MS: [u64; 2] = [1_000, 60_000];
+const HOURLY: u32 = 40;
 /// No more lines in the log than this a session: on how it stands, and on all else.
-const MOST_LINES: [u32; 2] = [40, 80];
+const MOST_LINES: [u32; 2] = [100, 80];
 
 /// See the top of the file.
 #[derive(Debug, Default)]
 pub struct Sun {
     /// `None`: nothing is known of the game's sun, and nothing is done.
     at: Option<At>,
-    /// How often the three numbers weren't what they are taken for, and when they were looked at.
+    /// How often the three numbers were looked at in vain, and when last. How often they were times, but others
+    /// than the commands said.
     tries: (u32, u64),
+    others: u32,
     /// The game's own times, once they are known.
     own: Option<Times>,
     /// The mod's times that are there, and since when.
@@ -192,9 +196,13 @@ impl Sun {
             return true;
         }
         self.tries = (self.tries.0 + 1, now.ms);
-        if self.tries.0 >= MOST_TRIES {
+        // (Nothing sensible, or no answer: the game may not have loaded them yet.)
+        self.others += (there.plausible() && told.is_some()) as u32;
+        if self.others >= MOST_TRIES {
             self.at = None;
             self.say(1, format!("its times aren't where this build has them, so they stay the game's: {state}"));
+        } else if self.tries.0 == MOST_TRIES {
+            self.say(1, format!("its times aren't there yet: the mod goes on looking for them. So far {state}"));
         }
         false
     }
@@ -272,6 +280,7 @@ impl Sun {
         let Some((_, since)) = self.ours.filter(|_| !now.unseen) else { return };
         let hour = now.game_min.div_euclid(60);
         let due = match LOOKS_MS.get(self.looks) {
+            _ if self.lines[0] >= HOURLY => self.hour != Some(hour) && hour.rem_euclid(24) == 15,
             Some(&ms) => now.ms.wrapping_sub(since) >= ms,
             None => self.hour != Some(hour),
         };
@@ -415,7 +424,11 @@ mod tests {
         // Once a day.
         assert!((12..=13).contains(&days), "{days}");
         assert!(g.has(want(g.min - 1)));
-        assert!(g.log.len() as u32 <= MOST_LINES[0] + MOST_LINES[1] && g.log.iter().any(|l| l.contains("still there")));
+        assert!(g.log.len() as u32 <= MOST_LINES[0] + MOST_LINES[1]);
+        // How it stands is told by the hour at first, and then once a day.
+        let stands: Vec<&String> = g.log.iter().filter(|l| l.contains("still there")).collect();
+        assert_eq!(stands.len() as u32, HOURLY + 10, "{stands:?}");
+        assert!(stands[HOURLY as usize..].iter().all(|l| l.contains("at 15:")));
     }
 
     #[test]
@@ -472,13 +485,16 @@ mod tests {
             g.ms += 1_000;
         }
         assert!(g.sun.at.is_none() && !g.sun.holds() && g.times() == OWN);
-        // No sensible times, as before the game has loaded them.
+        assert!(g.sun.said.is_empty() && g.sun.others == MOST_TRIES);
+        // No sensible times, as before the game has loaded them: however long that takes, they are waited for.
         let mut g = Game::at(0);
         g.write(Times::default());
-        g.go(5, Some(WINTER));
-        assert_eq!(g.times(), Times::default());
+        g.go(5 * MOST_TRIES as i64, Some(WINTER));
+        assert_eq!((g.times(), g.log.len()), (Times::default(), 1));
+        assert!(g.log[0].contains("aren't there yet"));
         g.write(OWN);
         g.go(5, Some(WINTER));
+        g.tick(true, Some(WINTER));
         assert!(g.has(WINTER));
         g.write(Times { rise: f32::NAN, ..OWN });
         g.go(1, Some(WINTER));

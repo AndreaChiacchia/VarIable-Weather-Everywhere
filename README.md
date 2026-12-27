@@ -27,9 +27,9 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 
 * **Seasons of its own.** Winter, spring, summer and autumn follow each other, two in-game weeks each. They only shift
   the odds: winter has the most sun and now and then a cold front, summer sudden storms, autumn long rain and a
-  forecast that is hard to trust. Any weather stays possible at any time, one season goes over into the next, and no
-  two years are alike. The sun rises and sets by them too, from 17:45 in the middle of winter to 20:29 in the middle
-  of summer.
+  forecast that is hard to trust. Rain, storms and sun stay possible at any time, one season goes over into the next,
+  and no two years are alike. The sun rises and sets by them too, from 17:45 in the middle of winter to 20:29 in the
+  middle of summer.
 
 * **No two spells are the same.** Each next weather is drawn, not taken from a list. The time of day counts:
   mist towards dawn, haze at midday, thunderstorms in the afternoon.

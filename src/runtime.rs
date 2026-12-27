@@ -41,6 +41,9 @@ const DATA_CHECK_MS: u64 = 1_000;
 const RAIN_CHECK_MS: u64 = 2_000;
 /// After a mission, how often the season is checked (the mission may have changed it).
 const SEASON_CHECK_MS: u64 = 10_000;
+/// The chapter that the mod's seasons begin with is asked for once a second, until the game has been in sight for so long.
+const CHAPTER_CHECK_MS: u64 = 1_000;
+const CHAPTER_KNOWN_MS: u64 = 60_000;
 /// A gap in the game timer longer than this (a pause, a load) doesn't count as play time.
 const MAX_TICK_GAP_MS: u64 = 2_000;
 /// How often the weather is written to the state file (and at every change).
@@ -138,6 +141,9 @@ pub struct Runtime {
     /// Something else holds a weather outside a mission: said once until it lets go.
     other_hold_logged: bool,
     last_season_check: u64,
+    /// The same for the chapter that the mod's seasons begin with, and since when the game is in sight with it.
+    last_chapter_check: u64,
+    chapter_in_sight: Option<u64>,
     last_status: u64,
     last_idle: Option<brain::Idle>,
     last_spell: Option<(SpellKind, i64)>,
@@ -361,6 +367,8 @@ impl Runtime {
             lost_in_load: false,
             other_hold_logged: false,
             last_season_check: 0,
+            last_chapter_check: 0,
+            chapter_in_sight: None,
             last_status: 0,
             last_idle: None,
             last_spell: None,
@@ -1882,6 +1890,30 @@ impl Runtime {
         found.map(|(_, s)| s)
     }
 
+    /// The mod's seasons begin with that of the chapter, but the save's story may not be there yet as the weather
+    /// begins. So it is asked for again, before the first days are planned and then for a minute in sight.
+    fn settle_chapter(&mut self, now: u64, quiet: bool, clock_min: i64) {
+        if self.weather.as_ref().is_none_or(|w| w.begun_by.is_none()) {
+            return;
+        }
+        let comes_in = !quiet && self.chapter_in_sight.is_none();
+        if comes_in {
+            self.chapter_in_sight = Some(now);
+        } else if now.wrapping_sub(self.last_chapter_check) < CHAPTER_CHECK_MS {
+            return;
+        }
+        self.last_chapter_check = now;
+        let (season, cycle) = self.season();
+        let Some(chapter) = self.chapter_season(season, cycle).filter(|_| season != 0) else { return };
+        let Some((w, season)) = self.weather.as_mut().zip(season::Season::of_game(chapter.season)) else { return };
+        if w.chapter_is(season, clock_min) {
+            log!("the seasons begin anew with the chapter's, which wasn't known yet: {}", chapter.name);
+        }
+        if self.chapter_in_sight.is_some_and(|since| now.wrapping_sub(since) >= CHAPTER_KNOWN_MS) {
+            w.begun_by = None;
+        }
+    }
+
     /// Puts the game on the season of the chapter reached, if it isn't on it.
     fn ensure_story_season(&mut self) {
         let (s0, c0) = self.season();
@@ -2134,6 +2166,7 @@ impl Runtime {
         let skipped = moved.is_some_and(|moved| self.clock_moved(moved, &mut look));
         self.last_look = Some((look, game_min));
         self.keep_schedule(moved.is_some() || self.jumped.is_some(), skipped);
+        self.settle_chapter(now, quiet, clock_min);
         self.keep_sun(now, game_min, quiet);
         if moved.is_some() {
             return; // what was read before may no longer hold
