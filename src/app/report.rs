@@ -8,7 +8,7 @@ use super::words::{Day, Language, capital};
 use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
-use crate::season::{Cycle, Season, Spot};
+use crate::season::{Cycle, Season, Spot, is_cold_front};
 
 /// The days after this one that the app tells of: tomorrow by the hour, the others as the draft has them
 /// ([`Later`]).
@@ -490,6 +490,17 @@ impl Report {
     /// Where in the seasons it is at this minute.
     pub fn season(&self, min: i64) -> Option<Spot> {
         self.seasons.map(|seasons| seasons.cycle.at(min, DAY))
+    }
+
+    /// The next cold front as far as is known, or the one that goes through now: when it comes, and the number of its
+    /// winter.
+    pub fn cold_front(&self) -> Option<(i64, i64)> {
+        let behind = self.spans.windows(2).position(|s| {
+            let season = self.season(s[1].from).map(Spot::season);
+            season.is_some_and(|season| s[0].spell.zip(s[1].spell).is_some_and(|(a, b)| is_cold_front(season, a, b)))
+        })?;
+        let first = self.spans[..=behind].iter().rposition(|s| s.spell != self.spans[behind].spell).map_or(0, |i| i + 1);
+        Some((self.spans[first].from, self.season(self.spans[behind + 1].from)?.number))
     }
 
     /// The season that begins at this midnight, if one does.

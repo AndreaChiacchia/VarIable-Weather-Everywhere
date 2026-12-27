@@ -1143,6 +1143,9 @@ impl Runtime {
                 c.sudden,
                 c.unrest
             );
+            for s in seasons.stretches(w.hours.game_min(look.clock_min), clock::DAY).filter(|s| s.to > now.gone) {
+                log!("the season: {} likely from day {:.1} to day {:.1} of it", s.what.name(), s.from + 1.0, s.to + 1.0);
+            }
         }
     }
 

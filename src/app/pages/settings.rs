@@ -130,7 +130,7 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::TellTomorrow, _) => one("Tomorrow in a line, in the evening.", "La giornata di domani in una riga, la sera."),
         (Setting::TellStormAhead, _) => one("A storm or a hurricane has become likely on a day that isn't sure yet.", "Un temporale o un uragano è diventato probabile in un giorno ancora incerto."),
         (Setting::TellChanged, _) => one("A fine day of the next four is rainy now, or the other way round.", "Uno dei prossimi quattro giorni era bello e ora è piovoso, o viceversa."),
-        (Setting::TellSeason, _) => one("In the morning of its first day.", "La mattina del suo primo giorno."),
+        (Setting::TellSeason, _) => one("In the morning of its first day. And a winter's first cold front.", "La mattina del suo primo giorno. E il primo fronte freddo dell'inverno."),
         (Setting::TellLongSpells, _) => one("Rain, grey skies or sun that stay for a day or so.", "Pioggia, grigio o sole che durano circa un giorno."),
     }
 }

@@ -2316,7 +2316,8 @@ impl Engine {
     }
 
     /// The versions of `k` that come: the general one and the seasonal ones. (Showers under an open sky have no
-    /// general one, spring's stands in for it. With seasons that one is spring's alone, so theirs come always.)
+    /// general one, spring's stands in for it. With seasons that one is for winter and spring alone, so those of
+    /// the seasons come always.)
     fn versions(&self, k: Kind) -> impl Iterator<Item = Weather> {
         let general = Some(Weather::from(k)).filter(|_| !self.seasonal_only.contains(&k));
         let lacks = self.tuning.seasons.is_some() && general.is_some_and(|w| w.season().is_some());
@@ -7511,7 +7512,9 @@ mod tests {
             let plan = skies(seasoned(120, first), seed, 80);
             let from = plan.iter().position(|p| p.start_min > 35 * DAY_MIN).unwrap();
             for w in plan[from..].iter().flat_map(|p| [Some(p.weather), p.partner.map(|p| p.weather)]).flatten() {
-                assert!(w.season().is_none_or(|s| s == first.name()), "{} in {first:?}", w.name());
+                // (Winter has spring's showers under an open sky.)
+                let lent = first == Season::Winter && w.kind.is_sun_shower() && w.season() == Some("spring");
+                assert!(lent || w.season().is_none_or(|s| s == first.name()), "{} in {first:?}", w.name());
                 own[first as usize] += w.season().is_some() as usize;
             }
             assert!(plan[from..].iter().any(|p| p.weather.season().is_none()));
@@ -7632,7 +7635,7 @@ mod tests {
     }
 
     #[test]
-    fn showers_under_an_open_sky_come_in_all_seasons_that_have_them() {
+    fn showers_under_an_open_sky_come_in_all_seasons() {
         use season::Season;
         let open = |t: Tuning, all: bool| {
             let mut e = versioned(t, 5);
@@ -7643,9 +7646,9 @@ mod tests {
             let air = |season| Air { season: Some(season), near: None, cool: false };
             (of.len(), Season::ALL.map(|season| e.kinds(air(season)).iter().filter(|k| matches!(k, Kind::ShowerClear | Kind::ShowerMixed)).count()))
         };
-        // With the general versions alone as well. (The game has none for the winter.)
-        assert_eq!(open(seasoned(14, Season::Winter), true), (3, [0, 2, 2, 2]));
-        assert_eq!(open(seasoned(14, Season::Winter), false), (3, [0, 2, 2, 2]));
+        // With the general versions alone as well. (The game has none for the winter: spring's come.)
+        assert_eq!(open(seasoned(14, Season::Winter), true), (3, [2; 4]));
+        assert_eq!(open(seasoned(14, Season::Winter), false), (3, [2; 4]));
         // Without seasons spring's stand in for general ones.
         assert_eq!(open(Tuning { seasons: None, ..shipped() }, false).0, 1);
     }

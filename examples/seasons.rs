@@ -2,7 +2,8 @@
 //! `cargo run --release --example seasons -- [years] [days in a season, 0: no seasons] [variance] [fair share] [light share]`
 
 use VarIableWeather::brain::{Engine, Fades, Holder, Kind, Look, LongSpells, SpellKind, SunnyBreaks, Tuning, Variance, Weather, hash};
-use VarIableWeather::season::{First, Season};
+use VarIableWeather::heat::ByHour;
+use VarIableWeather::season::{First, Season, is_cold_front};
 
 /// A day of the game's on the weather clock, and how often it is looked at the sky.
 const DAY: i64 = 3_600;
@@ -21,6 +22,23 @@ struct Was {
     hurricanes: usize,
     /// Storms that came out of the sun, and settled sunny weather behind a storm system.
     sudden: usize,
+    /// Showers under an open sky.
+    bright_showers: usize,
+    /// Cold fronts, and the days of heat waves or late summer: how many, how much sun they had, how often there was
+    /// a storm on the day behind them.
+    fronts: usize,
+    unlike: usize,
+    unlike_looks: f64,
+    unlike_sun: f64,
+    unlike_storms: f64,
+    broke: usize,
+    /// How many of the days got as hot as 32 degrees, and as 34.
+    hot: usize,
+    hottest: usize,
+    /// The same of the days that are unlike the rest at noon, and how many those are.
+    unlike_days: usize,
+    unlike_hot: usize,
+    unlike_hottest: usize,
     systems: usize,
     cleared: usize,
     /// How much of the time in a version of the season's own.
@@ -35,11 +53,14 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
     let storm = |k: Kind| k.is_stormy() || k == Kind::HeavyRain;
     let mut sky = (hash::SUNNY, hash::SUNNY, 0.0);
     let mut all = Vec::new();
-    let (mut sunny, mut spell) = (false, None);
+    let (mut sunny, mut showers, mut spell) = (false, false, None);
+    // Whether these are days unlike the rest, and how many looks ago the last ones ended, until a storm came.
+    let (mut in_them, mut behind) = (false, None);
     for season in 0..many * 4 {
         let mut was = Was::default();
         for day in 0..days {
-            let (mut stormy, mut rainy, mut hurricane) = (false, false, false);
+            let (mut stormy, mut rainy, mut hurricane, mut warmest) = (false, false, false, 0.0_f32);
+            let mut unlike_day = false;
             for i in 0..DAY / EVERY {
                 let clock_min = (1_000 + season * days + day) * DAY + i * EVERY;
                 let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
@@ -50,7 +71,9 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
                 e.plan_days(&l);
                 sky = e.sky(now_ms).unwrap_or(sky);
                 let Some(w) = e.current else { continue };
-                was.season = e.seasons_by_the_clock().map_or(0, |c| c.at(e.hours.game_min(clock_min), 1_440).season() as usize);
+                let cycle = e.seasons_by_the_clock();
+                was.season = cycle.map_or(0, |c| c.at(e.hours.game_min(clock_min), 1_440).season() as usize);
+                let unlike = cycle.is_some_and(|c| c.unlike(e.hours.game_min(clock_min), 1_440).is_some());
                 let share = e.partner.map_or(0.0, |p| p.share_at(clock_min) as f64);
                 let parts = [Some((w, 1.0 - share)), e.partner.map(|p| (p.weather, share))];
                 let mut sun = 0.0;
@@ -69,10 +92,30 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
                 let storms = parts.into_iter().flatten().any(|(w, share)| storm(w.kind) && share > 0.1);
                 was.sudden += (sunny && storms) as usize;
                 sunny = sun > 0.6 && !storms;
+                was.unlike += (unlike && !in_them) as usize;
+                unlike_day |= unlike && e.hours.hour(clock_min) == 14;
+                behind = if unlike { None } else if in_them { Some(0) } else { behind.map(|n| n + 1).filter(|&n| n <= DAY / EVERY) };
+                in_them = unlike;
+                let storm_share: f64 = parts.into_iter().flatten().filter(|(w, _)| storm(w.kind)).map(|(_, share)| share).sum();
+                if unlike {
+                    was.unlike_looks += 1.0;
+                    was.unlike_sun += sun;
+                    was.unlike_storms += storm_share;
+                }
+                if behind.is_some() && storm_share >= 0.35 {
+                    was.broke += 1;
+                    behind = None;
+                }
+                let mix = e.partner.map(|p| (p.weather.hash, (p.share_at(clock_min) * 100.0) as u8));
+                warmest = ByHour::new(w.hash, mix, 0, false).map_or(warmest, |by| warmest.max(by.at(e.hours.game_min(clock_min))));
+                let shower = parts.into_iter().flatten().any(|(w, share)| w.kind.is_sun_shower() && share > 0.1);
+                was.bright_showers += (shower && !showers) as usize;
+                showers = shower;
                 let now = e.spell.map(|s| (s.kind, s.start_min));
                 if spell != now {
                     let kind = |s: Option<(SpellKind, i64)>| s.map(|s| s.0);
                     was.systems += (kind(spell) == Some(SpellKind::StormSystem)) as usize;
+                    was.fronts += kind(spell).zip(kind(now)).is_some_and(|(a, b)| is_cold_front(Season::ALL[was.season], a, b)) as usize;
                     was.cleared += (kind(spell) == Some(SpellKind::StormSystem) && kind(now) == Some(SpellKind::LongSunny)) as usize;
                     spell = now;
                 }
@@ -80,6 +123,11 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
             was.stormy += stormy as usize;
             was.rainy += rainy as usize;
             was.hurricanes += hurricane as usize;
+            was.hot += (warmest >= 31.5) as usize;
+            was.hottest += (warmest >= 33.5) as usize;
+            was.unlike_days += unlike_day as usize;
+            was.unlike_hot += (unlike_day && warmest >= 31.5) as usize;
+            was.unlike_hottest += (unlike_day && warmest >= 33.5) as usize;
         }
         all.push(was);
     }
@@ -126,8 +174,14 @@ fn main() {
             part(&|k| matches!(k, Kind::Drizzle | Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower)),
             part(&|k| matches!(k, Kind::Rain | Kind::HeavyRain)),
             part(&|k| k.is_stormy()));
-        println!("        stormy days {:?}  rainy days {:?} (5, 10, 50, 90, 95 of 100 years); out of the sun {:.1}; storm systems {:.1}, {:.1} with sunny days behind; a hurricane in {:.0}% of them; unrest {:.0}; own versions {:.0}%",
-            spread(&|w| w.stormy), spread(&|w| w.rainy), each(&|w| w.sudden), each(&|w| w.systems), each(&|w| w.cleared),
+        println!("        stormy days {:?}  rainy days {:?} (5, 10, 50, 90, 95 of 100 years); out of the sun {:.1}; showers under an open sky {:.1}; storm systems {:.1}, {:.1} with sunny days behind; a hurricane in {:.0}% of them; unrest {:.0}; own versions {:.0}%",
+            spread(&|w| w.stormy), spread(&|w| w.rainy), each(&|w| w.sudden), each(&|w| w.bright_showers), each(&|w| w.systems), each(&|w| w.cleared),
             each(&|w| (w.hurricanes > 0) as usize) * 100.0, sum(&|w| w.unrest) / looks, sum(&|w| w.own) * 100.0 / looks);
+        let per = |f: &dyn Fn(&Was) -> f64, of: f64| if of > 0.0 { sum(f) / of } else { 0.0 };
+        let (many, there) = (sum(&|w| w.unlike as f64), sum(&|w| w.unlike_looks));
+        println!("        days of 32 degrees {:.1}, of 34 {:.1}; a cold front in {:.0}% of them; {:.2} times unlike the rest, {:.1} days each, sun {:.0}%, storms {:.1}% of it, a storm on the day behind {:.0}%, 32 degrees on {:.0}% of the days, 34 on {:.0}%",
+            each(&|w| w.hot), each(&|w| w.hottest), each(&|w| (w.fronts > 0) as usize) * 100.0, each(&|w| w.unlike),
+            per(&|w| w.unlike_looks, many) * EVERY as f64 / DAY as f64, per(&|w| w.unlike_sun, there) * 100.0, per(&|w| w.unlike_storms, there) * 100.0, per(&|w| w.broke as f64, many) * 100.0,
+            per(&|w| w.unlike_hot as f64, sum(&|w| w.unlike_days as f64)) * 100.0, per(&|w| w.unlike_hottest as f64, sum(&|w| w.unlike_days as f64)) * 100.0);
     }
 }
