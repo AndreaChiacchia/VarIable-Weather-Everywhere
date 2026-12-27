@@ -203,10 +203,13 @@ The game's date is at another time of the year, and loads and missions move it. 
 the mod adds the weather there has been to a diary of this season and the one before it (`Diary`): the kind, if it
 rained or stormed, and the least and the most degrees, by the minutes of the season instead of the game's date. An
 older save takes back what comes after it, a mission's weather and time are left out, and a night slept through counts
-with the weather that was planned for it. It is in `VarIableWeather.days`, beside the state file, written once a minute
-and when the game closes. Without the file, or without a state file, it starts afresh. Nothing in the plan goes by it.
-The page (`Recap`) is worked out from it each time. A heat wave or late summer days are told if the season was to have
-them (`Stretch`) and at least two of those days in a row came out sunny, and for a heat wave hot. What is usual
+with the weather that was planned for it. After a load the game's clock is the save's at once and the plan follows some
+seconds later, so there is no look in between (`Report::astray`): the season would seem to be on another day, or over.
+It is in `VarIableWeather.days`, beside the state file, written once a minute if there is anything new, and when the
+game closes. Without the file, or without a state file, it starts afresh. Nothing in the plan goes by it.
+The page (`Recap`) is worked out from it each time. A heat wave is told as the player saw it: three sunny days in a row
+in summer or more, each with 32 °C (90 °F), whether or not the season was to have one (`Stretch`). Where it was, two are
+enough. Late summer days are told if the autumn was to have them and at least two in a row came out sunny. What is usual
 (`USUAL`) are the figures of `examples/seasons.rs`.
 
 **Sunrise and sunset** (`src/sun.rs`). The game's sky has a clock of its own, from 0 at midnight over a quarter at
@@ -378,7 +381,8 @@ days that the player's own settings have changed are taken in without a word.
 What it has told of whole days (the morning, the evening, the heat, storms ahead, and what the days ahead were
 like) is in `VarIableWeather.alerts`, beside the state file, so that a restart doesn't tell it again. A save from less than a
 day before, as with a mission tried again, keeps it too. With one from longer ago, or from over two days later,
-whose days have other weathers, all of it is forgotten.
+whose days have other weathers, all of it is forgotten, except what goes by the season: that it began, how the last one
+was, and a winter's first cold front. The season goes on over any save, so each of these is told once in it.
 
 How one is shown is in `src/app/notice.rs`. There are three ways, each where the one before can't be had:
 

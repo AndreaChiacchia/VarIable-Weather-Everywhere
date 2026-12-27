@@ -234,9 +234,9 @@ at a time and six moments ahead; this one shows the plan itself.
   weather it had most of from 6:00 to 22:00 and its warmest hour. A hurricane, by night too, makes it a hurricane's
   day, in red, and the hottest days are marked. From 22 days on there is only the weather, and from 36 on only a colour
   for it. Under them is how many days were sunny, cloudy, rainy and stormy, and how many are as a rule, by the
-  simulation with the default settings. Then come the things that stood out: a heat wave, the hottest days, the coolest
-  nights of a winter, the longest rain, hurricanes. It stays until the next season is over. Only days that were
-  played count, for eight hours between 6:00 and 22:00 at least, and there is a page from three of them on. So the
+  simulation with the default settings. Then come the things that stood out: a heat wave (three sunny days of 32 °C
+  (90 °F) or more on end), the hottest days, the coolest nights of a winter, the longest rain, hurricanes. It stays until
+  the next season is over. Only days that were played count, for eight hours between 6:00 and 22:00 at least, and there is a page from three of them on. So the
   first one comes after the season that was going on when you put this version in, and may have fewer days. If you
   change `season_days`, the season you are in is counted anew.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.

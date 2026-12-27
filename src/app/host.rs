@@ -481,9 +481,10 @@ struct Watch {
     /// What it has told that is to last over a restart, as the file has it.
     kept: Kept,
     file: PathBuf,
-    /// What the days of the seasons were like, when that was last written down, and whether it could be.
+    /// What the days of the seasons were like, how it was last written down and when, and whether it could be.
     diary: Diary,
-    written: Option<u64>,
+    written: Diary,
+    wrote: Option<u64>,
     unwritten: bool,
     /// How many of the kinds the player has had a look at.
     samples: usize,
@@ -499,7 +500,7 @@ impl Watch {
         if kept != Kept::default() {
             alerts.recall(kept.clone());
         }
-        Watch { alerts, notices, looked: None, past: Past::default(), kept, file, diary, written: None, unwritten: false, samples: 0 }
+        Watch { alerts, notices, looked: None, past: Past::default(), kept, file, written: diary.clone(), diary, wrote: None, unwritten: false, samples: 0 }
     }
 
     /// Writes down what was told, if there is anything new.
@@ -512,11 +513,15 @@ impl Watch {
         }
     }
 
-    /// Writes down what the weather was like.
+    /// Writes down what the weather was like, if there is anything new.
     fn write_diary(&mut self) {
+        if self.diary == self.written {
+            return;
+        }
         let file = self.file.with_extension(DIARY);
-        let written = self.diary == Diary::default() || runtime::write_whole(&file, &self.diary.to_text());
-        if !written && !std::mem::replace(&mut self.unwritten, true) {
+        if runtime::write_whole(&file, &self.diary.to_text()) {
+            self.written = self.diary.clone();
+        } else if !std::mem::replace(&mut self.unwritten, true) {
             log!("{} can't be written: after a restart the recap of this season has fewer days", file.display());
         }
     }
@@ -535,8 +540,8 @@ impl Watch {
         let first = self.looked.replace(now).is_none();
         let Some(mut report) = report else { return };
         self.diary.look(&report);
-        if now.wrapping_sub(*self.written.get_or_insert(now)) >= DIARY_MS {
-            self.written = Some(now);
+        if now.wrapping_sub(*self.wrote.get_or_insert(now)) >= DIARY_MS {
+            self.wrote = Some(now);
             self.write_diary();
         }
         // (The seasons' days are kept without the alerts as well.)

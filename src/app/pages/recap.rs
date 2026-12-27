@@ -71,7 +71,7 @@ fn colour(sort: Sort) -> Ink {
 fn days(c: &mut Canvas, y: f32, recap: &Recap, metric: bool) {
     let tiles = Tiles::of(recap.days.len());
     let wide = (WIDE - 2.0 * SIDE - (tiles.across - 1) as f32 * GAP) / tiles.across as f32;
-    let marked = recap.marked();
+    let marked = recap.marked(metric);
     for (i, day) in recap.days.iter().enumerate() {
         let (x, y) = (LEFT + SIDE + (wide + GAP) * (i % tiles.across) as f32, y + SIDE + (tiles.tall + GAP) * (i / tiles.across) as f32);
         let ink = match day {

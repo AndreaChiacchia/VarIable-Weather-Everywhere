@@ -85,6 +85,7 @@ mod linux {
             language: Language::kept(),
             place: Some("Vice-Dale County".into()),
             now,
+            astray: false,
             clock24: true,
             metric: true,
             sun: (6 * 60 + 50, 19 * 60 + 30),

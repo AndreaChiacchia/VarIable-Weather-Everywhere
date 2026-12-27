@@ -218,9 +218,10 @@ pub struct Runtime {
     /// The chances of the days that aren't sure.
     #[cfg(target_os = "linux")]
     outlook: crate::app::outlook::Outlook,
-    /// What the app was last told: the weathers it had since are what there was ([`Report::remember`]).
+    /// What the app was last told, and the hours then: the weathers it had since are what there was
+    /// ([`Report::remember`]).
     #[cfg(target_os = "linux")]
-    reported: Option<Report>,
+    reported: Option<(Report, Hours)>,
     /// The log has the phone's own words for the weathers.
     #[cfg(target_os = "linux")]
     words_logged: bool,
@@ -1392,6 +1393,7 @@ impl Runtime {
             language,
             place,
             now: game_min,
+            astray: !self.hours_known || self.jumped.is_some_and(|(by, _)| by.abs() >= skip::LEAST_MIN),
             clock24,
             metric,
             sun,
@@ -1411,10 +1413,14 @@ impl Runtime {
         report.name_nights();
         let sure = self.weather.as_ref().and_then(brain::Engine::sure_to).unwrap_or(report.tomorrow() + (brain::SURE_DAYS - 1) * report::DAY);
         report.draw_the_line(sure, self.outlook.chances().as_ref().map(|all| &all[..]));
-        if let Some(old) = &self.reported {
-            report.remember(old);
+        if !report.astray {
+            let hours = self.hours_held.unwrap_or(self.hours);
+            if let Some((old, then)) = &self.reported {
+                let moved = hours.game_min(look.clock_min) - then.game_min(look.clock_min);
+                report.remember(old, (moved + report::DAY / 2).div_euclid(report::DAY) * report::DAY);
+            }
+            self.reported = Some((report.clone(), hours));
         }
-        self.reported = Some(report.clone());
         Some(report)
     }
 
