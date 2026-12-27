@@ -99,6 +99,9 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 * **Sunrise and sunset** move by some minutes a day, from 7:10 and 17:45 in the middle of winter to 6:26 and 20:29 in the
   middle of summer (`src/sun.rs`). Whether the game leaves these times alone hasn't been seen in play yet. The log
   tells, in lines that begin with "the sun:".
+* **In Weather+:** a page for the season there is, and "How summer was" for the one that is over, with a short alert. The
+  days for that are kept in a file of their own, `VarIableWeather.days` (`src/app/recap.rs`). Nothing in the plan goes
+  by it.
 * **What stays the same all year:** how the spells work, how long everything lasts, the mixes and the fades.
 * **Settings:** `seasons`, `season_days`, `first_season`, `sun_times`, `alert_season`.
 
@@ -253,7 +256,7 @@ in °C.
 | How likely a weather is in a spell, or by the hour | `base_weight`, `hour_percent` in `src/brain.rs` | The new shares go into the test `each_weather_is_as_common_as_without_all_that`, and `FITTED` in `src/flow.rs` is fitted by simulating until it passes. Raise `ODDS` there, which redraws the draft |
 | Which spell comes, and how often | `draw_spell_kind`, `draw_long` in `src/brain.rs` | Raise `ODDS`, simulate |
 | What follows what, mixes, storms out of the sun | `src/flow.rs`, `draw_on` and `draw_storm` in `src/brain.rs` | The same as in the first line |
-| What a season is like | `Climate::made_of`, `percent`, `tropics`, `Stretch` in `src/season.rs` | `examples/seasons.rs`: what it says goes into `Cycle::against_the_year` and the table in `weather.md`. Raise `ODDS`. `FITTED` stays |
+| What a season is like | `Climate::made_of`, `percent`, `tropics`, `Stretch` in `src/season.rs` | `examples/seasons.rs`: what it says goes into `Cycle::against_the_year`, `USUAL` in `src/app/recap.rs` and the table in `weather.md`. Raise `ODDS`. `FITTED` stays |
 | Sunrise and sunset | `sun_at` in `src/season.rs`, `src/sun.rs` | Look at the log's lines "the sun:" in the game |
 | How long weathers and fades last | `weather_minutes`, `fade_ms` in `src/brain.rs` | `examples/clock_speeds.rs` |
 | The versions of a weather | `GAME_TYPE_NAMES` in `src/brain.rs` | A curve in `src/heat.rs`, the names in `weather.md`, raise `ODDS` |
