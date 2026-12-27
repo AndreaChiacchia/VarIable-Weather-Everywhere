@@ -112,7 +112,7 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `seasons` | `1` | The mod's own [seasons](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-seasons). `0`: the same odds all year. |
 | `season_days` | `14` | How many in-game days a season lasts, 4 to 120. |
 | `first_season` | `chapter` | The one it begins with: that of your `chapter`, `winter`, `spring`, `summer`, `autumn` or `random`. Changing it begins the year anew. |
-| `sun_times` | `1` | Sunrise and sunset by the seasons. `0`: the game's own, 6:50 and 19:30 all year. |
+| `sun_times` | `1` | Sunrise and sunset by the seasons. `0`: the game's own times. |
 | `seasonal` | `1` | The seasonal, cool, thin and thick versions too. `0`: the general ones only. |
 | `rain_fix` | `0` | `1`: for a game where rain weathers bring clouds but no rain. Under PengVIn it rains without it. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |

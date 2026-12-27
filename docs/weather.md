@@ -77,7 +77,7 @@ own sunny weathers.)
 * **A time of hurricanes.** They are likeliest from late summer to the middle of autumn, and rare but possible
   in the rest of the year.
 * **Sunrise and sunset** move by some minutes each day (`sun_times`): from about 7:10 and 17:45 in the middle of
-  winter to 6:26 and 20:29 in the middle of summer. The game has 6:50 and 19:30 all year. The light, the shadows and
+  winter to 6:26 and 20:29 in the middle of summer. The light, the shadows and
   the night go along. Missions have the game's own times. The sun isn't seen to jump: a new day's times come at
   midnight, and what has to change at once waits for a dark screen or for a time of day when it doesn't show.
   If the game doesn't keep them, its own stay.
