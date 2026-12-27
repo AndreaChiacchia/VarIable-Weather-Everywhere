@@ -345,10 +345,10 @@ dev = 0
 ; In development mode: the mod's timing runs twice as fast (1), or as usual (0).
 fast = 1
 
-; In development mode: first a tour of some of the game's weathers, each held 45 s with its name on
-; the screen and in the log (stay outside in free roam). rain = the rain and storm types, while the
-; log measures how much rain reaches the camera (about 21 minutes). new = the cool, thin, thick and
-; winter versions, the newest in the mod (about 30 minutes). 0 = no tour.
+; In development mode: first a tour of some of the game's weathers, one after the other, each with its
+; name on the screen and in the log (stay outside in free roam). rain = the rain and storm types, 45 s
+; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the cool, thin,
+; thick and winter versions, the newest in the mod, 20 s each (about 13 minutes). 0 = no tour.
 tour = 0
 
 ; Keys (development mode only). Names: PageUp, PageDown, Home, End, Delete, Insert,

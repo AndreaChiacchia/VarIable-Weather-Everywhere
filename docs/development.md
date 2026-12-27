@@ -117,8 +117,8 @@ Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
   `am_thunder_storm`, `am_tropical_storm`...): each is held 45 s while the log measures the rain that
   reaches the camera (the weather engine's rain value LarpCity measured in #5574). Stay outside in
   free roam for its 21 minutes. With `tour = new` it shows the cool, thin, thick and winter versions and thin
-  overcast instead, 30 in 30 minutes. The name is on the screen for the first ten seconds of each, and in
-  the log.
+  overcast instead, 20 s each and 5 s for the change to it, all 30 in 12 and a half minutes. The name is on the
+  screen for ten seconds from the start of each change, and in the log.
 * The log records every spell and change, the rain at the camera, the game's weather whenever it
   changes, and a status line every 30 seconds.
 

@@ -64,14 +64,18 @@ const TOUR_OF_VERSIONS: &[&str] = &[
     "am_shower_thin_sp", "am_shower_thin_su", "am_shower_thin_au", "am_shower_thick_sp", "am_shower_thick_su",
     "am_shower_thick_au", "am_thunder_thick_su", "am_thunder_thick_au",
 ];
-const TOUR_BLEND_MS: u64 = 15_000;
-const TOUR_HOLD_MS: u64 = 45_000;
+/// How long the change to each takes, and how long each is up then: the rain and storm types long enough to
+/// measure the rain, the versions only to be looked at.
+const TOUR_MS: (u64, u64) = (15_000, 45_000);
+const TOUR_OF_VERSIONS_MS: (u64, u64) = (5_000, 20_000);
 /// How long the screen says which one it is.
 const TOUR_SAYS_MS: u32 = 10_000;
 
 /// The development tour's progress.
 struct Tour {
     types: &'static [&'static str],
+    blend_ms: u64,
+    hold_ms: u64,
     step: usize,
     /// When this type's blend started (game timer ms), and the weather it started from.
     started: u64,
@@ -787,19 +791,20 @@ impl Runtime {
             }
             self.weather = Some(engine);
             log!("weather spells: running");
-            let types = match self.cfg.dev_tour {
-                Some(WhichTour::Rain) if self.cfg.dev && self.eng.rain.is_some() => Some(TOUR),
-                Some(WhichTour::New) if self.cfg.dev => Some(TOUR_OF_VERSIONS),
+            let tour = match self.cfg.dev_tour {
+                Some(WhichTour::Rain) if self.cfg.dev && self.eng.rain.is_some() => Some((TOUR, TOUR_MS)),
+                Some(WhichTour::New) if self.cfg.dev => Some((TOUR_OF_VERSIONS, TOUR_OF_VERSIONS_MS)),
                 _ => None,
             };
-            if let Some(types) = types {
-                self.tour = Some(Tour { types, step: 0, started: 0, from: 0, held: false, last: None, samples: Vec::new(), results: Vec::new() });
+            if let Some((types, (blend_ms, hold_ms))) = tour {
+                let (samples, results) = (Vec::new(), Vec::new());
+                self.tour = Some(Tour { types, blend_ms, hold_ms, step: 0, started: 0, from: 0, held: false, last: None, samples, results });
                 log!(
                     "TOUR: {} types, each blended to and held {} s while the rain at the camera is measured (about {} minutes). \
                      Stay outside in free roam. The spells start after it.",
                     types.len(),
-                    TOUR_HOLD_MS / 1000,
-                    (types.len() as u64 * (TOUR_BLEND_MS + TOUR_HOLD_MS)).div_ceil(60_000)
+                    hold_ms / 1000,
+                    (types.len() as u64 * (blend_ms + hold_ms)).div_ceil(60_000)
                 );
             }
         } else {
@@ -1749,18 +1754,18 @@ impl Runtime {
                 break;
             }
             let age = l.now_ms.saturating_sub(tour.started);
-            if !tour.held && age >= TOUR_BLEND_MS {
+            if !tour.held && age >= tour.blend_ms {
                 self.end_fade(hash);
                 self.hold_hash(hash);
                 (tour.held, tour.last) = (true, self.eng.weather_index(hash));
             }
             if !tour.held {
-                self.step_fade(tour.from, Goal { main: hash, with: None }, age as f32 / TOUR_BLEND_MS as f32, TOUR_BLEND_MS);
+                self.step_fade(tour.from, Goal { main: hash, with: None }, age as f32 / tour.blend_ms as f32, tour.blend_ms);
             }
             if tour.held {
                 tour.samples.push(rain);
             }
-            if age >= TOUR_BLEND_MS + TOUR_HOLD_MS {
+            if age >= tour.blend_ms + tour.hold_ms {
                 let n = tour.samples.len().max(1) as f32;
                 let avg = tour.samples.iter().sum::<f32>() / n;
                 let max = tour.samples.iter().cloned().fold(0.0f32, f32::max);

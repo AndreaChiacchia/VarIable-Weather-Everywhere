@@ -342,7 +342,7 @@ alone is its general version, and another one is the weather with its version in
 | Hurricane | autumn |
 
 The versions with winter, cool, thin or thick in their names, and those of heavy mixed sky, are new in 1.2.0. To see
-them one after the other, a minute each, with the name on the screen, use `dev = 1` and `tour = new`.
+them one after the other, 20 seconds each, with the name on the screen, use `dev = 1` and `tour = new`.
 
 ## The schedule
 
