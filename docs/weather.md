@@ -71,7 +71,7 @@ doesn't come next to a storm system.
   five a step or two further off, and one in six the sun with a storm or heavy rain. The shares wander while
   the mix lasts, some hardly at all, some so far that the other weather becomes the stronger one. A mostly
   sunny sky is whole, with nothing else in it, for about 70% of the time that it isn't changing. With more
-  mixes it is less: 31% with `mixes = 70`.
+  mixes it is less: 30% with `mixes = 70`.
 * **Every version of a weather.** The game has most weathers in up to four versions: a general one and
   one each for spring, summer and autumn. Each time a weather comes, it is one of its versions at
   random, whatever the chapter. How likely each weather is stays the same (`seasonal`).

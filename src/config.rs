@@ -227,7 +227,7 @@ fades = varied
 ; say. Mostly of two that are close to each other, storms mostly with the sun, and now and then of any
 ; two. The shares wander while the mix lasts, some hardly at all, some so far that the other weather
 ; gets the stronger one. 0 = no mixes. The more mixes, the less often a sunny sky is all sunny: with 33
-; for 70% of the time, with 70 for 31%, with 90 for 14%.
+; for 70% of the time, with 70 for 30%, with 90 for 13%.
 ; The phone's own app and the game know only one weather at a time: they show the stronger one.
 mixes = 33
 
