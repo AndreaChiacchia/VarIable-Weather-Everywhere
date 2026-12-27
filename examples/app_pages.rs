@@ -59,17 +59,18 @@ mod linux {
         (8_300, Overcast, None, 23),
         (8_600, Clouds, None, 23),
     ];
-    const CHANCES: [Chances; 6] = [
-        Chances { rain: 0.93, storm: 0.04, hurricane: 0.0, same: 0.92 },
-        Chances { rain: 0.18, storm: 0.09, hurricane: 0.0, same: 0.81 },
-        Chances { rain: 0.79, storm: 0.63, hurricane: 0.0, same: 0.66 },
-        Chances { rain: 0.71, storm: 0.24, hurricane: 0.01, same: 0.52 },
-        Chances { rain: 0.48, storm: 0.21, hurricane: 0.01, same: 0.41 },
-        Chances { rain: 0.67, storm: 0.29, hurricane: 0.01, same: 0.3 },
-    ];
+    /// How likely rain and storms are on them, and that they come as they are, in a steady week, in a usual one and
+    /// in a restless one: about as the engine has them.
+    const STEADY: [[f32; 3]; 6] = [[0.98, 0.02, 0.98], [0.04, 0.01, 0.96], [0.95, 0.91, 0.94], [0.92, 0.1, 0.91], [0.1, 0.03, 0.88], [0.89, 0.07, 0.84]];
+    const USUAL: [[f32; 3]; 6] = [[0.93, 0.04, 0.92], [0.18, 0.09, 0.81], [0.79, 0.63, 0.66], [0.71, 0.24, 0.52], [0.48, 0.21, 0.41], [0.67, 0.29, 0.3]];
+    const RESTLESS: [[f32; 3]; 6] = [[0.85, 0.05, 0.85], [0.31, 0.12, 0.66], [0.7, 0.42, 0.43], [0.58, 0.23, 0.3], [0.55, 0.19, 0.22], [0.6, 0.22, 0.14]];
 
     /// A report from `now` on (minutes of the day), with these weathers from so many minutes on.
     fn report(now: i64, parts: &[Part]) -> Report {
+        in_a_week(USUAL, now, parts)
+    }
+
+    fn in_a_week(chances: [[f32; 3]; 6], now: i64, parts: &[Part]) -> Report {
         // 27 August 2019, a Tuesday.
         let now = clock_minutes(2019, 7, 27, 0, 0) + now;
         let over = (now.div_euclid(DAY) + 2) * DAY;
@@ -93,12 +94,11 @@ mod linux {
             later: Vec::new(),
             before: Vec::new(),
             retuned: 0,
-            unrest: None,
             alerts: None,
             // As the real one was then.
             moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
         };
-        report.draw_the_line(over, Some(&CHANCES));
+        report.draw_the_line(over, Some(&chances.map(|[rain, storm, same]| Chances { rain, storm, hurricane: 0.0, same })));
         report
     }
 
@@ -148,6 +148,7 @@ mod linux {
             (1_700, Clear, None, 26),
         ];
         let storm = report(18 * 60 + 3, &evening);
+        let [steady, restless] = [STEADY, RESTLESS].map(|week| in_a_week(week, 18 * 60 + 3, &evening));
         let hurricane = report(
             15 * 60 + 20,
             &[
@@ -204,7 +205,7 @@ mod linux {
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 66] = [
+        let pages: [(&str, Option<&Report>, Ui); 70] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -215,6 +216,10 @@ mod linux {
             ("days", Some(&storm), at(Page::Days, Card::Days)),
             ("days-hours", Some(&storm), Ui { scroll: 780.0, ..at(Page::Days, Card::Days) }),
             ("days-end", Some(&storm), Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) }),
+            ("steady-days", Some(&steady), Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) }),
+            ("steady-end", Some(&steady), at(Page::Now, Card::Days)),
+            ("restless-days", Some(&restless), Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) }),
+            ("restless-end", Some(&restless), at(Page::Now, Card::Days)),
             ("half-day-clock-days", Some(&half), Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) }),
             ("half-day-clock-end", Some(&half), at(Page::Now, Card::Days)),
             ("warning", Some(&hurricane), at(Page::Now, Card::Warning)),

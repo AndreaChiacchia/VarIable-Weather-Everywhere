@@ -23,8 +23,9 @@
   (#19, #22).
 - The next seven days in Weather+: the card at the end of its first page has them, and opens tomorrow as before,
   and six days that may still change, each less sure than the one before it. They have what the day is mostly
-  like, its degrees, how likely rain, storms or a hurricane are, and how sure that is. The chances hold: they
-  are counted by playing the days ahead over and over (#22).
+  like, its degrees, how likely rain, storms or a hurricane are, and a line for how sure the day is: calm for a sure
+  one, wavy for one that may change. A phrase says it for the whole week, from "Very reliable forecast" to "Anything
+  can happen". The chances hold: they are counted by playing the days ahead over and over (#22).
 - The weather is planned further ahead: today and tomorrow for sure (it was about a day), and six more in-game days
   as a draft, some of which may change at midnight. How often each weather and each spell comes stays the same.
   How much changes goes up and down over the days: in steady periods even a storm six days ahead is all but

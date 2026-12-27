@@ -2,7 +2,7 @@
 //! ([`Later`]).
 
 use super::*;
-use crate::app::report::{DAYS, Faith, Later, UP};
+use crate::app::report::{DAYS, Later, UP};
 
 /// The afternoon that stands for a day, in minutes of it.
 pub(super) const AFTERNOON: i64 = 14 * 60;
@@ -10,6 +10,12 @@ pub(super) const AFTERNOON: i64 = 14 * 60;
 const EACH: f32 = 58.0;
 const TALL: f32 = 120.0;
 const NOTE: f32 = 34.0;
+/// What the card on the first page has under its heading.
+const UNDER: f32 = 42.0;
+/// How long the lines are that tell how sure a day is, and where they end on the first page.
+const LONG: f32 = 104.0;
+const SHORT: f32 = 76.0;
+const LINE_AT: f32 = 274.0;
 const CHANCE: Ink = ([0x9C, 0xD4, 0xFF], 1.0);
 
 /// The days after tomorrow that are told by the hour: one, on the day of an update from a version that had
@@ -18,9 +24,22 @@ fn sure(r: &Report) -> impl Iterator<Item = i64> {
     (r.tomorrow() + DAY..r.end).step_by(DAY as usize).filter(|&day| r.at(day + AFTERNOON).is_some())
 }
 
+/// How much of the days after tomorrow may come out differently, in a phrase: by how many of the six are likely
+/// to change, one or none to over three.
+fn changes(r: &Report) -> &'static str {
+    let l = r.language;
+    match r.sureness() {
+        Some(0.89..) => l.say("Very reliable forecast", "Previsioni molto affidabili"),
+        Some(0.76..) => l.say("Few changes expected", "Pochi cambiamenti previsti"),
+        None | Some(0.53..) => l.say("Some days may change", "Alcuni giorni possono cambiare"),
+        Some(0.45..) => l.say("Expect changes", "Aspettati cambiamenti"),
+        _ => l.say("Anything can happen", "Può succedere di tutto"),
+    }
+}
+
 /// How high the card of the first page is.
 pub(super) fn card_height(r: &Report) -> f32 {
-    TITLE + EACH * (2 + sure(r).count() + r.later.len()) as f32
+    TITLE + UNDER + EACH * (2 + sure(r).count() + r.later.len()) as f32
 }
 
 /// The card of the first page: a row for each day.
@@ -35,11 +54,15 @@ pub(super) fn card(c: &mut Canvas, y: f32, r: &Report) {
     let then = |day: i64, name: String| (name, r.at(day + AFTERNOON), day + AFTERNOON);
     let tomorrow = then(r.tomorrow(), l.say("Tomorrow", "Domani").into());
     let mut y = y + TITLE;
+    c.text(changes(r), WIDTH as f32 / 2.0, y, UNDER, 22.0, Weight::Bold, Align::Middle);
+    y += UNDER;
+    line_over(c, y);
     for (i, (name, sky, min)) in [today, tomorrow].into_iter().chain(sure(r).map(|day| then(day, r.weekday(day)))).enumerate() {
         if i > 0 {
             line_over(c, y);
         }
         row(c, y, EACH, &name, sky.map(|s| s.icon(r.night(min))), |c, right| {
+            sureness(c, LINE_AT, y + EACH / 2.0, SHORT, None);
             c.text(&degrees(sky, min), right, y, EACH, 26.0, Weight::Bold, Align::Right);
         });
         y += EACH;
@@ -49,6 +72,7 @@ pub(super) fn card(c: &mut Canvas, y: f32, r: &Report) {
         row(c, y, EACH, &r.weekday(day.from), Some(day.icon()), |c, right| {
             c.text_ink(&day.heat.map_or("–".into(), |(_, most)| format!("{most}°")), right, y, EACH, 26.0, Weight::Bold, Align::Right, glass(0.8));
             if let Some(chances) = day.chances {
+                sureness(c, LINE_AT, y + EACH / 2.0, SHORT, Some(chances.same));
                 c.text_ink(&l.percent(chances.rain), RIGHT - 142.0, y, EACH, 22.0, Weight::Bold, Align::Right, CHANCE);
             }
         });
@@ -56,31 +80,11 @@ pub(super) fn card(c: &mut Canvas, y: f32, r: &Report) {
     }
 }
 
-const fn word(faith: Faith, l: Language) -> &'static str {
-    match faith {
-        Faith::Sure => l.say("Sure", "Sicuro"),
-        Faith::Likely => l.say("Likely", "Probabile"),
-        Faith::Possible => l.say("Possible", "Possibile"),
-        Faith::Uncertain => l.say("Uncertain", "Incerto"),
-        Faith::VeryUncertain => l.say("Very uncertain", "Molto incerto"),
-    }
-}
-
-/// How sure a day is, up to `right`. Where the mark begins.
-fn mark(c: &mut Canvas, right: f32, y: f32, line: f32, faith: Faith, l: Language) -> f32 {
-    const HIGH: f32 = 28.0;
-    let (text, size) = (word(faith, l), 19.0);
-    let left = right - c.font.width(text, size, Weight::Bold) - 22.0;
-    let strong = match faith {
-        Faith::Sure => 0.34,
-        Faith::Likely => 0.24,
-        Faith::Possible => 0.17,
-        Faith::Uncertain => 0.11,
-        Faith::VeryUncertain => 0.06,
-    };
-    c.card(left, y + (line - HIGH) / 2.0, right - left, HIGH, HIGH / 2.0, glass(strong));
-    c.text(text, left + 11.0, y, line, size, Weight::Bold, Align::Left);
-    left
+/// How sure it is that a day comes as told, as a line up to `right` with its middle at `y`: straight where nothing
+/// changes any more, in low waves for a day that is `sure` to stay by so much (0 to 1), in high ones where anything
+/// may come.
+fn sureness(c: &mut Canvas, right: f32, y: f32, long: f32, sure: Option<f32>) {
+    c.wave(right - long, y, long, sure.map_or(0.0, |sure| 1.2 + 12.0 * (1.0 - sure)));
 }
 
 /// The weathers of a day from when people get up on: the one then may have come before.
@@ -118,14 +122,13 @@ pub(super) fn days_page(r: &Report) -> Layout<'_> {
         let tall = TITLE + ROW * list.len() as f32;
         page.add(26.0, tall, None, move |c, y| {
             panel(c, y, tall, Some((&r.weekday(day), HEAD)));
-            mark(c, RIGHT - 16.0, y, TITLE, Faith::Sure, l);
+            sureness(c, RIGHT - 18.0, y + TITLE / 2.0, LONG, None);
             coming(c, y + TITLE, r, &list);
         });
     }
     if !r.later.is_empty() {
         page.add(26.0, NOTE, None, move |c, y| {
-            let note = l.say("These days may still change", "Questi giorni possono ancora cambiare");
-            c.text_ink(note, WIDTH as f32 / 2.0, y, NOTE, 22.0, Weight::Medium, Align::Middle, glass(0.85));
+            c.text(changes(r), WIDTH as f32 / 2.0, y, NOTE, 24.0, Weight::Bold, Align::Middle);
         });
     }
     for (i, day) in r.later.iter().enumerate() {
@@ -146,11 +149,64 @@ fn later(c: &mut Canvas, y: f32, r: &Report, day: &Later) {
         c.text_ink(&least, right, y + 13.0, 32.0, 26.0, Weight::Medium, Align::Right, glass(0.65));
         c.text(&format!("{most}°"), right - wide - 12.0, y + 13.0, 32.0, 26.0, Weight::Bold, Align::Right);
     }
-    let edge = day.faith().map_or(right, |faith| mark(c, right, y + 47.0, 28.0, faith, l) - 10.0);
-    c.text_in(&[l.mostly(day.sort)], edge - at, at, y + 47.0, 28.0, 23.0, Weight::Medium);
+    if let Some(chances) = day.chances {
+        sureness(c, right, y + 62.0, LONG, Some(chances.same));
+    }
+    c.text_in(&[l.mostly(day.sort)], right - LONG - 14.0 - at, at, y + 47.0, 28.0, 23.0, Weight::Medium);
     if let Some(chances) = &day.chances {
         let [long, short] = l.chances(chances);
         let text = if c.fitting(&long, right - at, 22.0, Weight::Bold).is_some() { long } else { short };
         c.text_ink(&text, at, y + 78.0, 28.0, 22.0, Weight::Bold, Align::Left, CHANCE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::outlook::Chances;
+    use crate::app::report::tests::with_days;
+
+    /// A week whose days stay as told with this likelihood each.
+    fn week(same: f32, language: Language) -> Report {
+        Report { language, ..with_days(&[(0, Kind::Clouds)], Chances { same, ..Chances::default() }) }
+    }
+
+    #[test]
+    fn a_phrase_tells_how_much_may_change() {
+        let art = Art::new().unwrap();
+        let said = |same| changes(&week(same, Language::English));
+        assert_eq!(
+            [0.95, 0.8, 0.6, 0.5, 0.4].map(said),
+            ["Very reliable forecast", "Few changes expected", "Some days may change", "Expect changes", "Anything can happen"]
+        );
+        for language in [Language::English, Language::Italian] {
+            assert!([0.95, 0.8, 0.6, 0.5, 0.4].iter().all(|&same| art.font.width(changes(&week(same, language)), 24.0, Weight::Bold) < WIDE - 20.0));
+        }
+        // Before the chances are worked out.
+        let mut unknown = week(0.95, Language::English);
+        unknown.later[2].chances = None;
+        assert_eq!(changes(&unknown), "Some days may change");
+    }
+
+    #[test]
+    fn the_less_sure_a_day_the_higher_the_waves() {
+        let font = Font::new().unwrap();
+        let height = |sure| {
+            let mut c = Canvas::new(&font, 200, 60).unwrap();
+            sureness(&mut c, 190.0, 30.0, LONG, sure);
+            c.bytes().chunks(200 * 4).filter(|row| row.chunks(4).any(|p| p[3] > 150)).count()
+        };
+        let all = [None, Some(1.0), Some(0.9), Some(0.7), Some(0.5), Some(0.3), Some(0.1)].map(height);
+        assert!(all.is_sorted_by(|a, b| a < b) && all[0] <= 4 && all[6] < EACH as usize - 20, "{all:?}");
+    }
+
+    #[test]
+    fn the_line_leaves_room_for_the_name_of_a_day() {
+        let font = Font::new().unwrap();
+        for l in [Language::English, Language::Italian] {
+            let names = (0..7).map(|day| l.weekday(day).to_string()).chain([l.say("Tomorrow", "Domani").into()]);
+            names.for_each(|name| assert!(LEFT + 20.0 + font.width(&name, 26.0, Weight::Medium) < LINE_AT - SHORT - 6.0, "{name}"));
+        }
+        assert!(font.width(">95%", 22.0, Weight::Bold) < RIGHT - 142.0 - LINE_AT - 6.0);
     }
 }

@@ -1307,7 +1307,6 @@ impl Runtime {
             later: Vec::new(),
             before: Vec::new(),
             retuned: self.weather.as_ref().map_or(0, |w| w.retuned),
-            unrest: self.weather.as_ref().map(|w| w.unrest),
             alerts: None,
         };
         report.name_nights();

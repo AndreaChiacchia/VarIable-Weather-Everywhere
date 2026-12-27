@@ -95,7 +95,6 @@ fn main() {
             later: Vec::new(),
             before: Vec::new(),
             retuned: e.retuned,
-            unrest: Some(e.unrest),
             alerts: None,
             moon: Some(moon),
         };

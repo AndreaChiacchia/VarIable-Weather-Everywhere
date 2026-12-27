@@ -549,6 +549,29 @@ impl<'a> Canvas<'a> {
         self.stroke(along(points), ink, width, Transform::identity());
     }
 
+    /// A line from `x` to `x + w` that goes `high` up and down around `y`, highest in its middle. It fades and
+    /// comes to rest towards its ends, with a glow around it.
+    pub fn wave(&mut self, x: f32, y: f32, w: f32, high: f32) {
+        // (With a half one it is the same from both ends.)
+        const WAVES: f32 = 2.5;
+        let points: Vec<(f32, f32)> = (0..=w as i32)
+            .map(|i| {
+                let at = i as f32 / w;
+                let run = (at * std::f32::consts::PI).sin().max(0.0).powf(0.7);
+                (x + i as f32, y - high * run * (at * WAVES * std::f32::consts::TAU).sin())
+            })
+            .collect();
+        let across = |ink: Ink, ends: f32| {
+            let stops = stops([(0.0, (ink.0, ends)), (0.22, ink), (0.78, ink), (1.0, (ink.0, ends))]);
+            shaded(LinearGradient::new(Point::from_xy(x, y), Point::from_xy(x + w, y), stops, SpreadMode::Pad, Transform::identity()), ink)
+        };
+        let Some(path) = along(&points) else { return };
+        for (ink, ends, width) in [(glass(0.07), 0.0, 13.0), (glass(0.09), 0.0, 8.0), (WHITE, 0.3, 4.0)] {
+            let stroke = Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+            self.map.stroke_path(&path, &across(ink, ends), &stroke, Transform::identity(), None);
+        }
+    }
+
     /// The same, in dots so far apart.
     pub fn dotted(&mut self, points: &[(f32, f32)], ink: Ink, width: f32, apart: f32) {
         let Some(path) = along(points) else { return };

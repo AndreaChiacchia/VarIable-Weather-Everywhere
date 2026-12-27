@@ -136,12 +136,21 @@ at a time and six moments ahead; this one shows the plan itself.
   is sure. Under it are the six days that may still change, each as a whole: what it is mostly like, the most
   and the least degrees, and how likely rain is, and storms or a hurricane if one may come. The chances are
   for the time from 6:00 to 22:00, in tens, and they hold: of ten days told with 60%, it rains on about six.
-  Each day has a mark for how likely it is to stay mostly as told: *likely* (75% or more), *possible* (60%),
-  *uncertain* (45%) or *very uncertain* (less). The day after tomorrow is the surest of them and the seventh
-  the least. In a steady period all six can be likely, in a restless one hardly any.
+  A white line tells how likely each day is to stay mostly as told, here and in the list on the first page:
+  straight for a day that is sure, with low waves for one that is likely, and the higher they are, the more it may
+  change. It has nothing to do with rain: a day can be sure to be wet, or likely wet and still open. The day after
+  tomorrow is the surest of the six and the seventh the least. A phrase over them says it for the whole week:
+
+  | It says | How many of the six days change, on average | How often you see it |
+  |---|---|---|
+  | Very reliable forecast | Less than one | 8% of the days |
+  | Few changes expected | One | 19% |
+  | Some days may change | Two or three | 47% |
+  | Expect changes | Three | 17% |
+  | Anything can happen | More than three | 9% |
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
 
-![The next seven days on the first page, tomorrow by the hour, and the days that may still change](weather-plus-days.jpg)
+![The next seven days on the first page, tomorrow by the hour, and the days that may still change: in a steady period, and in a restless one](weather-plus-days.jpg)
 
 The other pages are tabs at the bottom. LB and RB go from one to the next, on any page. They are L1 and R1 on
 a PlayStation pad, L and R on a Switch one, and Q and E on a keyboard: the bar shows those of what you use.

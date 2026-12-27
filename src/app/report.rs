@@ -5,7 +5,7 @@ use super::alerts::Past;
 use super::draw::Icon;
 use super::outlook::Chances;
 use super::words::{Day, Language, capital};
-use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, Unrest, calendar};
+use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
 
@@ -56,16 +56,6 @@ pub struct Later {
     pub chances: Option<Chances>,
 }
 
-/// How sure what is told of a day is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Faith {
-    Sure,
-    Likely,
-    Possible,
-    Uncertain,
-    VeryUncertain,
-}
-
 /// Whose weather there is now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Whose {
@@ -104,8 +94,6 @@ pub struct Report {
     pub later: Vec<Later>,
     /// How often other settings had those drawn anew ([`crate::brain::Engine::retuned`]).
     pub retuned: u32,
-    /// How steady the forecast is just now: how much of those a midnight changes.
-    pub unrest: Option<Unrest>,
     /// The mod's weathers of the last day, as far as they are known ([`Report::remember`]): from when, to when
     /// and what.
     pub before: Vec<(i64, i64, Sky)>,
@@ -361,22 +349,18 @@ impl Sort {
 }
 
 impl Later {
-    /// How sure it is that the day comes out much as it is told.
-    pub fn faith(&self) -> Option<Faith> {
-        self.chances.map(|c| match c.same {
-            0.75.. => Faith::Likely,
-            0.6.. => Faith::Possible,
-            0.45.. => Faith::Uncertain,
-            _ => Faith::VeryUncertain,
-        })
-    }
-
     pub fn icon(&self) -> Icon {
         Sky { kind: self.kind, mix: None, heat: None }.icon(false)
     }
 }
 
 impl Report {
+    /// How sure the days are that may still change, taken together (0 to 1). `None` until it is worked out.
+    pub fn sureness(&self) -> Option<f32> {
+        let same = self.later.iter().map(|d| Some(d.chances?.same)).collect::<Option<Vec<f32>>>()?;
+        (!same.is_empty()).then(|| same.iter().sum::<f32>() / same.len() as f32)
+    }
+
     /// Keeps the hours of the days that are sure, up to midnight at `sure`, and of those behind it what the
     /// draft has for each as a whole. With the `chances` of those, if they are known.
     pub fn draw_the_line(&mut self, sure: i64, chances: Option<&[Chances]>) {
@@ -697,7 +681,6 @@ pub mod tests {
             later: Vec::new(),
             before: Vec::new(),
             retuned: 0,
-            unrest: None,
             alerts: None,
         }
     }
@@ -740,20 +723,19 @@ pub mod tests {
         assert_eq!((r.later[1].heat, r.later[3].heat), (Some((25, 26)), Some((28, 29))));
         assert_eq!(r.weekday(r.later[0].from), Language::English.weekday(calendar(r.now).2 + 2));
         // How sure they are, once that is worked out.
-        let faith = |same: f32| with_days(&list, Chances { same, ..chances }).later[0].faith().unwrap();
-        assert_eq!([0.9, 0.7, 0.5, 0.3].map(faith), [Faith::Likely, Faith::Possible, Faith::Uncertain, Faith::VeryUncertain]);
+        assert!((r.sureness().unwrap() - 0.8).abs() < 1e-6);
         // One that was told as sure by a version that had one more of them.
         let two = |chances: Option<&[Chances]>| {
             let mut r = Report { later: Vec::new(), ..stormy() };
             r.end = r.tomorrow() + 3 * DAY;
             r.draw_the_line(r.end - DAY, chances);
-            (r.later.len(), r.later[0].faith(), r.at(r.end - 1).is_some())
+            (r.later.len(), r.sureness(), r.at(r.end - 1).is_some())
         };
-        assert_eq!([two(Some(&[chances; 6])), two(None)], [(1, Some(Faith::Likely), true), (1, None, true)]);
+        assert_eq!([two(Some(&[chances; 6])), two(None)], [(1, Some(0.8), true), (1, None, true)]);
         // Without a plan there are none.
         let mut none = with(&[]);
         none.draw_the_line(over, None);
-        assert!(none.later.is_empty());
+        assert!(none.later.is_empty() && none.sureness().is_none());
     }
 
     #[test]
