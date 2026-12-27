@@ -3,7 +3,7 @@
 //! come out is tried here many times over, by the very rules the engine goes by, and counted: of the days
 //! that are told to have rain with 60%, it rains on 6 in 10.
 
-use super::report::{DAY, Sort, UP};
+use super::report::{COUNTS, DAY, Sort, UP};
 use crate::brain::{DRAFT_DAYS, Engine, Kind, Look, Rng};
 
 const DAYS: usize = DRAFT_DAYS as usize;
@@ -57,11 +57,16 @@ fn days(w: &Engine) -> [Outcome; DAYS] {
                 now = Some((k, partner));
             }
             let (main, partner) = now?;
-            let k = partner.filter(|p| p.share_at(min) > 0.5).map_or(main, |p| p.weather.kind);
-            day.rain |= k.is_wet();
-            day.storm |= k.is_stormy();
-            day.hurricane |= k == Kind::Hurricane;
-            Some((k, EVERY))
+            let share = partner.map_or(0.0, |p| p.share_at(min));
+            // (Of a mix also the weaker one, if there is a good part of it.)
+            let counts = |k: &Kind| if *k == main { 1.0 - share } else { share } >= COUNTS as f32 / 100.0;
+            let there = [Some(main), partner.map(|p| p.weather.kind)];
+            for k in there.into_iter().flatten().filter(counts) {
+                day.rain |= k.is_wet();
+                day.storm |= k.is_stormy();
+                day.hurricane |= k == Kind::Hurricane;
+            }
+            Some((there[(share > 0.5) as usize].unwrap_or(main), EVERY))
         });
         let most = Sort::most(kinds).map(|(sort, _)| sort);
         Outcome { most, ..day }

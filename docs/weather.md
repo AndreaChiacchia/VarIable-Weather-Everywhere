@@ -10,8 +10,8 @@ inner workings in [how-it-works.md](how-it-works.md).
 | **Fair** | about 23% (`fair_share`) | Settled: long stretches of sunny, clear or high pressure skies, with scattered clouds, a few clouds, some haze or an early morning mist passing through | High pressure → scattered clouds → sunny |
 | **Light** | about 18% (`light_share`) | On the move: sunny, clear, scattered clouds, clouds, sometimes a light overcast, a little haze or mist | Sunny → clouds → sunny |
 | **Changeable** | about 34% | Anything from sunny breaks (`sunny_breaks`) to thunderstorms, with mixed skies and showers under an open sky | Sunny → clouds → overcast → sunny → clouds → showers |
-| **Storm system** | about 17% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; no sun, but for a very rare mix with it | Overcast → rain → thunderstorm → rain |
-| **Long spell** (rare) | about 8% (`long_spells`) | One of three, for half an in-game day to two: *rainy* (drizzle, showers and rain, with short overcast breaks), *grey* (overcast, clouds and mist) or *sunny* (sunny, clear and high pressure skies, with a few clouds); no storms | Drizzle → rain → shower → overcast → rain |
+| **Storm system** | about 17% | Overcast, a heavy mixed sky, rain, heavy rain, thunder, storms, a rare hurricane; the sun only beside a storm | Overcast → rain → thunderstorm → rain |
+| **Long spell** (rare) | about 8% (`long_spells`) | One of three, for half an in-game day to two: *rainy* (drizzle, showers and rain, with short overcast breaks), *grey* (overcast, clouds and mist) or *sunny* (sunny, clear and high pressure skies, with a few clouds); a storm now and then | Drizzle → rain → shower → overcast → rain |
 
 All of it is the mod's: the game's own weather for the chapter doesn't play in free roam, so a fair
 spell is the same in every chapter. Missions keep their own weather.
@@ -26,41 +26,52 @@ usually does has half as much of a weather in it. The changes don't get quicker 
 a half minutes, but where the weather itself is soon over.
 
 **What follows what.** A fair or light spell is always followed by a changeable one or a storm system
-(unless their shares come to more than half). One stretch of steady rain and storms never outlasts
-about three hours of play.
+(unless their shares come to more than half). One stretch of steady rain and storms hardly ever outlasts
+about three hours of play, which is a day and a half in the game.
 
 **Long spells.** About once in 10 in-game days a long spell comes: rainy (almost half of them), grey
 or sunny. It lasts half an in-game day to a day, one in seven up to two, so it can rain for a day or
 two on end. An in-game day is about two hours of play. The weather still changes now and then,
 but only among that spell's few (one in a mix may be from outside them, mostly a close one), and a
-long rain eases to showers and drizzle in between. There is no thunder and no storm in one, there are
-never two in a row, and a rainy one doesn't come next to a storm system.
+long rain eases to showers and drizzle in between. Storms and heavy rain come in them too, for about 6% of
+the time in a rainy one and 2% in the others. There are never two long spells in a row, and a rainy one
+doesn't come next to a storm system.
 
 ## From one weather to the next
 
 * **Nothing is a fixed preset.** Each next weather in a spell is drawn. It moves back and forth
-  freely, not in a line, and similar weathers are likelier.
-* **Changes develop.** The sun goes in behind clouds, mist or an overcast, never straight into rain.
-  It comes back out of clouds or a passing shower: steady rain or a storm eases off first, also when a
-  fair spell follows. A shower under an open sky comes out of clouds too.
-* **The day has a shape.** Mist gathers towards dawn and thins by day, fog forms overnight and is gone
-  by mid-morning (10 o'clock), heat haze hangs over the midday hours. Thunderstorms build through the
-  afternoon and fade overnight, showers favour the morning and the afternoon, and heavy rain comes in
-  the afternoon.
-* **A storm has to build.** Out of a light sky (mist, haze, low cloud or overcast) thunder and worse
-  never drop straight away: clouds thicken, or rain starts first. Loading partway into a storm can
-  still land on any weather.
+  freely, not in a line, and similar weathers are likelier. Little is ruled out, but some of it is rare.
+* **One sky grows out of the other.** When the sky is a mix, the next one mostly keeps one of the two (85% of
+  the times): sunny with clouds, then clouds, then clouds with rain. So most changes move the sky by one
+  weather, at an even pace.
+* **Changes mostly develop.** The sun goes in behind clouds, mist or an overcast, and comes back out of
+  clouds or a passing shower. Clouds mostly come before rain, and steady rain mostly eases off first. Once in
+  a while they don't.
+* **Storms build up slowly, or grow straight out of the sun.** About every four in-game days a storm or heavy
+  rain comes as it should: clouds thicken, rain starts, then it thunders. And about every seven or eight days one
+  grows out of a blue sky, over a part of it at first. That is an average: four weeks in ten have none of these,
+  one in fourteen has three or more.
+* **The sun beside a storm.** A storm is mostly seen over a part of the sky: together with the sun about
+  every four in-game days, over the whole map about every six or seven.
+* **The day has a shape.** Mist gathers towards dawn and thins by day, fog forms overnight and is mostly gone
+  by mid-morning (10 o'clock; about one day in 150 has some around midday), heat haze hangs over the midday
+  hours. Thunderstorms build through the afternoon and fade overnight, showers favour the morning and the
+  afternoon, and heavy rain comes in the afternoon.
+* **Fair and light spells stay dry.** They have no rain and no storm of their own, only as a part of a mix now
+  and then: a storm beside the sun, or a few drops.
 * **No two fades alike.** Every change takes its own time, whatever the two weathers are: about three
-  quarters take 2.5 to 6 minutes, and one in eight or nine is a slow one of 10 to 24. A fade takes half
+  quarters take 2.5 to 6 minutes, and one in eight or nine is a slow one of 10 to 24. One that has further to
+  go, from a mix to a sky with neither of its two, takes longer for it. A fade takes half
   of the time the new weather lasts at most, a slow one two thirds. Only for a weather that is over
   within four minutes it is quicker, down to one minute. `fades = even` always takes 45 to 90 seconds.
   The mod moves the sky along a little every frame, so that all of it fades and nothing jumps at the
   end. Only loading in and dark screens are instant.
 * **Mixes of two.** About one weather in three is two at once: clouds 60% and overcast 40%, say. Who
   goes with whom is a matter of odds, with nothing ruled out for being odd: mostly a close one, one in
-  five or so a step further off, a few further still, and once in a long while sun with a storm. The
-  shares wander while the mix lasts, some hardly at all, some so far that the other weather becomes
-  the stronger one. In a long spell neither of the two is a storm.
+  five a step or two further off, and one in six the sun with a storm or heavy rain. The shares wander while
+  the mix lasts, some hardly at all, some so far that the other weather becomes the stronger one. A mostly
+  sunny sky is whole, with nothing else in it, for about 70% of the time that it isn't changing. With more
+  mixes it is less: 31% with `mixes = 70`.
 * **Every version of a weather.** The game has most weathers in up to four versions: a general one and
   one each for spring, summer and autumn. Each time a weather comes, it is one of its versions at
   random, whatever the chapter. How likely each weather is stays the same (`seasonal`).
@@ -280,10 +291,10 @@ Over 30,000 simulated hours of play with the default settings:
 |---|---|---|---|
 | Clear | 13% | Mist | 2.5% |
 | Sunny | 12.5% | Mixed sky | 2% |
-| Clouds | 9.5% | Heavy mixed sky | 2% |
-| High pressure | 7.5% | Thunderstorm | 2% |
+| Clouds | 10% | Heavy mixed sky | 2% |
+| High pressure | 7% | Thunderstorm | 1.5% |
 | Overcast | 7.5% | Heat haze | 2% |
-| Scattered clouds | 6.5% | Thunder | 2% |
+| Scattered clouds | 7% | Thunder | 1.5% |
 | Rain | 5% | Thunder and lightning | 1.5% |
 | Shower | 4.5% | Clear-sky shower | 1% |
 | Light overcast | 4.5% | Mixed-sky shower | 1% |

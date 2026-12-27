@@ -160,19 +160,20 @@ pub const DEFAULT_INI: &str = "\
 ;   fair spells       settled: long sunny or clear stretches, now and then some clouds or haze
 ;   light spells      sunny, clear and cloudy by turns, sometimes a light overcast
 ;   changeable spells anything from sunny breaks to thunderstorms, moving back and forth freely
-;   storm systems     overcast, rain, thunder and storms, with no sun of their own until they are over
+;   storm systems     overcast, rain, thunder and storms, with no sun but beside a storm
 ;   long spells       rare: rainy, grey or sunny weather that settles in for half a day of the game's
-;                     to a day, now and then two; it keeps changing a little, and has no storms
+;                     to a day, now and then two; it keeps changing a little, with a rare storm
 ; All of it is the mod's: the game's own weather for your chapter no longer plays in free roam.
-; Each next weather is drawn, so no two spells are the same; similar weathers are likelier.
+; Each next weather is drawn, so no two spells are the same; similar weathers are likelier, and after
+; a mix the next sky mostly keeps one of its two weathers.
 ; About one weather in three is a mix of two, such as clouds and overcast, whose shares wander while
 ; it lasts.
 ; A spell lasts from spell_minutes_min to spell_minutes_max (about 75 minutes on average).
-; The time of day shapes the weather: mist and fog gather before dawn and fog is gone by
-; mid-morning, heat haze hangs over midday, thunderstorms build in the afternoon and fade
-; overnight, and a storm never breaks straight out of a light sky (clouds or rain come first).
-; The sun goes in behind clouds, never straight into rain, and comes back out of clouds or a
-; passing shower, never straight out of a storm.
+; The time of day shapes the weather: mist and fog gather before dawn and fog is mostly gone by
+; mid-morning, heat haze hangs over midday, thunderstorms build in the afternoon and fade overnight.
+; Storms mostly build up slowly, by way of clouds and rain. About every seven or eight in-game days a
+; storm or heavy rain grows straight out of the sun, over a part of the sky: none in some weeks,
+; three in others. Fair and light spells have no rain or storm of their own, only in a mix.
 ; The weather carries on where it was after a save loads, a mission or a restart of the game
 ; (VarIableWeather.state remembers it; delete that file to start afresh).
 ; Today and tomorrow are planned for sure, and six more days as a draft that may still change at
@@ -200,7 +201,7 @@ spell_minutes_max = 180
 
 ; Long spells, on top of those: rainy (drizzle, showers and rain, with short breaks), grey (overcast,
 ; clouds and mist) or sunny (open skies and a few clouds), for half a day of the game's to a day, now
-; and then up to two. No thunder or storms, and never two in a row.
+; and then up to two. Storms are rare in them, and there are never two in a row.
 ;   off       = none
 ;   rare      = one in about 10 in-game days
 ;   sometimes = one in about 4
@@ -223,11 +224,11 @@ variance = high
 fades = varied
 
 ; Percent of the weathers that are a mix of two instead of one alone: 60% clouds and 40% overcast,
-; say. Mostly of two that are close to each other, now and then of two further apart, and once in a
-; while of any two, such as sun with a little rain. The shares wander while the mix lasts, some
-; hardly at all, some so far that the other weather gets the stronger one. 0 = no mixes.
-; (A fair spell can get a little rain this way, and a storm system some sun, but hardly ever.) The
-; phone and the game know only one weather at a time: they show the stronger one.
+; say. Mostly of two that are close to each other, storms mostly with the sun, and now and then of any
+; two. The shares wander while the mix lasts, some hardly at all, some so far that the other weather
+; gets the stronger one. 0 = no mixes. The more mixes, the less often a sunny sky is all sunny: with 33
+; for 70% of the time, with 70 for 31%, with 90 for 14%.
+; The phone's own app and the game know only one weather at a time: they show the stronger one.
 mixes = 33
 
 ; 1 = a rare hurricane in storm systems.

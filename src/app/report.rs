@@ -19,6 +19,10 @@ pub const UP: (i64, i64) = (6 * HOUR, 22 * HOUR);
 
 /// The other weather of a mix from this share on (percent) shows in the icon.
 const SHOWS: u8 = 25;
+/// The other one counts as there from this share on (percent): a storm over a part of the sky, with sun beside it.
+pub const COUNTS: u8 = 35;
+/// From so much rain on (of the most there is) it rains, where only the other one has any.
+const ENOUGH: f32 = 0.22;
 
 /// A weather, or a mix of two.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,7 +109,7 @@ pub struct Report {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wet {
     Dry,
-    /// Only the weaker weather of a mix has rain: some of it, or none.
+    /// Only the weaker weather of a mix has rain, and little: some of it, or none.
     Maybe,
     /// This much of the most there is (0 to 1), as the weather is as a rule.
     Rain(f32),
@@ -142,6 +146,7 @@ impl Sky {
         let (main, other) = (rain_of(self.kind), self.mix.map_or((0.0, 0.0), |(k, share)| (rain_of(k), share as f32 / 100.0)));
         match (main > 0.0, other.0 > 0.0) {
             (true, _) => Wet::Rain((main * (1.0 - other.1) + other.0 * other.1).max(main * 0.7)),
+            (false, true) if other.0 * other.1 >= ENOUGH => Wet::Rain(other.0 * other.1),
             (false, true) => Wet::Maybe,
             (false, false) => Wet::Dry,
         }
@@ -149,6 +154,11 @@ impl Sky {
 
     pub fn rains(&self) -> bool {
         matches!(self.wet(), Wet::Rain(_))
+    }
+
+    /// Whether there is a storm, over all of the sky or a good part of it.
+    pub fn is_stormy(&self) -> bool {
+        self.kind.is_stormy() || self.mix.is_some_and(|(k, share)| k.is_stormy() && share >= COUNTS)
     }
 
     /// The other weather of a mix, unless a sentence has the same word for both: "showers, some showers".
@@ -501,7 +511,7 @@ impl Report {
     pub fn rain_change(&self) -> Option<Change> {
         let raining = self.spans.first()?.sky.as_ref()?.rains();
         let (from, _, span, sky) = self.until(self.now + DAY).find(|(.., sky)| sky.rains() != raining)?;
-        Some(Change { stops: raining, storm: sky.kind.is_stormy(), at: from, play: span.play })
+        Some(Change { stops: raining, storm: sky.is_stormy(), at: from, play: span.play })
     }
 
     /// The line under the weather now: what matters most of what comes.

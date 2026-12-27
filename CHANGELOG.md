@@ -32,6 +32,14 @@
   certain, in restless ones little is, and no two of them are alike (#22).
   New settings now show after the days that are sure, also what they turn off (it was gone at once), or right away
   with "New forecast". The plan of an older version is taken over as it is (#22).
+- One sky grows out of the other: after a mix, the next sky mostly keeps one of its two weathers (85% of the times,
+  it was 13%). So changes move the sky at a more even pace, and one that has further to go takes longer. Each weather
+  is as common as before (#22).
+- Storms and heavy rain can grow straight out of the sun, about every seven or eight in-game days: none in some
+  weeks, three in others. Storms are seen beside the sun more often than over the whole map, and Weather+, the best
+  moments and the alerts tell of them. They come now and then in long spells too. Rain, sun and fog keep fewer hard
+  rules, only odds: some fog lasts past the morning, once in a long while. Fair and light spells still have no
+  rain of their own (#22).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather

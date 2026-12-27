@@ -152,7 +152,7 @@ impl Grade {
         Some(match (sky.kind, sky.wet()) {
             (Kind::Hurricane, _) => Grade::Hurricane,
             (Kind::TropicalStorm, _) => Grade::Tropical,
-            (k, _) if k.is_stormy() => Grade::Storm,
+            _ if sky.is_stormy() => Grade::Storm,
             (_, Wet::Rain(r)) if r < 0.48 => Grade::Light,
             (_, Wet::Rain(r)) if r < 0.8 => Grade::Rain,
             (_, Wet::Rain(_)) => Grade::Heavy,
@@ -665,7 +665,7 @@ impl Alerts {
         let told = self.moments.iter().any(|(what, from)| *what == m.what && (from - m.from).abs() < MOMENT_AGAIN);
         let before = r.at(m.from - 1);
         // (The page has a storm that goes on over midnight on both days.)
-        let goes_on = m.what == What::Lightning && before.is_some_and(|s| s.kind.is_stormy());
+        let goes_on = m.what == What::Lightning && before.is_some_and(Sky::is_stormy);
         let grade = Grade::of(&m.sky).filter(|g| before.is_some_and(|s| Grade::of(s) < Some(*g)));
         let fog = m.sky.kind == Kind::Fog && before.is_some_and(|s| s.kind != Kind::Fog) && Topic::Fog.wanted(&self.settings);
         let fog = fog || matches!(m.what, What::Dawn | What::Moody) && self.fog.is_some_and(|until| until >= m.from);

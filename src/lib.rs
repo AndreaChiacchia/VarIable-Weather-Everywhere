@@ -16,6 +16,7 @@ pub mod config;
 #[cfg(windows)]
 pub mod dll;
 pub mod fade;
+pub mod flow;
 pub mod game;
 pub mod heat;
 pub mod hook;

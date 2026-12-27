@@ -135,7 +135,7 @@ fn misty(sky: &Sky) -> bool {
 }
 
 fn lightning(sky: &Sky) -> bool {
-    sky.kind.is_stormy() && !rough(sky)
+    sky.is_stormy() && !rough(sky)
 }
 
 /// A stretch of time with such a weather all through it, and the one there is most of then.

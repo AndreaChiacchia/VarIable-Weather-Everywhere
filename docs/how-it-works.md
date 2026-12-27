@@ -78,7 +78,15 @@ overwritten, and missions that set their own weather get the game's presets back
 The weathers are drawn ahead and kept as a plan, up to eight midnights from now. Today and tomorrow are sure:
 that part only grows at its end, by a day at each midnight. A weather gives way only where it can't come any
 more: one that can't come out of the sky a mission left, or fog planned for what has become midday. Then a
-short one leads back to the plan.
+short one leads back to the plan. A sudden change that is planned comes as it was told.
+
+What follows what is a matter of odds (`src/flow.rs`). After a mix, the next sky keeps one of its two weathers in 78
+to 100% of the cases: each spell has its own figure, which goes with the time it began, so there is nothing to save.
+Such a sky passes its weathers on, and so they would last longer than others and get more common. The odds of
+each weather in each spell make up for that (`FITTED`). They come from simulating thousands of days again and again,
+until each weather was as common as before, and tests hold them against the plain odds. They go with the setting
+`mixes`, as do the odds of a weather to be a mix, so that the share of mixes is the one that is set. A storm
+or heavy rain straight out of the sun begins as a small part of the sky and grows: its shares are picked for that.
 
 The six days behind that are a draft. At each midnight the mod draws a number: with odds of 10% the draft is
 drawn anew from its first day on (the one that is sure from then on), with 8% from the second, with 8% from the

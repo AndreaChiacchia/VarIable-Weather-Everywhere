@@ -27,10 +27,11 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 
 * **No two are the same.** Each next weather is drawn, not taken from a list. The time of day counts:
   mist towards dawn, haze at midday, thunderstorms in the afternoon.
-* **It builds up and clears.** Clouds come before rain, and rain eases off before the sun is back.
+* **One sky grows out of the other.** Clouds mostly come before rain, and rain mostly eases off before the sun is
+  back. Storms build up slowly, or now and then grow straight out of a blue sky.
 * **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes.
 * **Mixes.** About one weather in three is two at once, such as 60% clouds and 40% overcast, and the
-  shares wander while it lasts.
+  shares wander while it lasts. A storm is mostly seen over a part of the sky, with the sun beside it.
 * **Spring, summer and autumn versions** of the weathers, at random in any chapter.
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
   its weather ahead and keeps to the plan.
@@ -38,8 +39,9 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
   a mix of, when it rains and how much, the next 24 hours, the next seven days, and a warning a day ahead of a
   hurricane. Tomorrow is sure, hour by hour. The six days after it may still change, each more than the one
   before, much in some weeks and hardly in others: a line by each day is calm or wavy for how sure it is. They
-  have a chance of rain and storms that holds. It has tabs for the temperature, the sun and moon, the best moments of the day (a perfect day, a sunset, the calm
-  before a storm), the alerts and the settings. In English, and in Italian as Meteo+.
+  have a chance of rain and storms that holds. It has tabs for the temperature, the sun and moon, the best
+  moments of the day (a perfect day, a sunset, the calm before a storm), the alerts and the settings. In English,
+  and in Italian as Meteo+.
 * **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
   hurricane, and just before a good sunset or a night for the stars. In the evening they tell tomorrow's weather,
   and in the days before when a storm has become likely or the forecast has changed. Each kind has a switch.

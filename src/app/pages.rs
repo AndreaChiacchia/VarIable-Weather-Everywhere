@@ -609,8 +609,8 @@ fn shower(c: &mut Canvas, y: f32, r: &Report, (from, to): (i64, i64), sky: &Sky)
     let right = c.text(much, RIGHT - 20.0, y, 84.0, 24.0, Weight::Bold, Align::Right);
     let room = right - c.font.width(much, 24.0, Weight::Bold) - 12.0 - (LEFT + 88.0);
     // Only the other one of the mix has rain: that is what the list is about.
-    let (words, less, least) = match (sky.wet(), sky.mix, sky.other_words(l)) {
-        (Wet::Maybe, Some((other, _)), Some(words)) => (words, capital(l.noun(other)), l.name(other)),
+    let (words, less, least) = match (sky.kind.is_wet(), sky.mix, sky.other_words(l)) {
+        (false, Some((other, _)), Some(words)) => (words, capital(l.noun(other)), l.name(other)),
         _ => (sky.words(l), sky.short_words(l), l.name(sky.kind)),
     };
     c.text_in(&[&words, &less, least], room, LEFT + 88.0, y + 12.0, 31.0, 26.0, Weight::Bold);
