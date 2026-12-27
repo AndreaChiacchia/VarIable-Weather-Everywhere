@@ -152,7 +152,9 @@ impl Cycle {
             return self;
         }
         let now = self.at(midnight, day);
-        let gone = ((now.gone * days as f64 / self.days as f64).round() as i64).min(days as i64 - 1);
+        // (It doesn't begin a second time.)
+        let first = (now.gone >= 1.0) as i64;
+        let gone = ((now.gone * days as f64 / self.days as f64).round() as i64).clamp(first, days as i64 - 1);
         Cycle { start: midnight - gone * day, number: now.number, days, ..self }
     }
 
@@ -586,6 +588,8 @@ mod tests {
                 let (was, now) = (c.at(midnight, DAY), c.lasting(days, midnight, DAY).at(midnight, DAY));
                 assert_eq!((was.number, now.days), (now.number, days));
                 assert!((was.gone / 14.0 - now.gone / days as f64).abs() <= 1.0 / days as f64, "{day} {days}");
+                // The day it begins on comes once.
+                assert!(now.day() > 1 || was.day() == 1);
                 assert_eq!(now.gone.fract(), 0.0);
             }
         }

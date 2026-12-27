@@ -2153,6 +2153,9 @@ pub struct Engine {
     /// (It goes on while the settings have none.)
     pub cycle: Option<Cycle>,
     pub chapter: Option<season::Season>,
+    /// The chapter's season that the seasons were begun with, as long as it may turn out to be another one
+    /// ([`Engine::chapter_is`]).
+    pub begun_by: Option<season::Season>,
     /// How often the draft behind that was drawn, or some of it: it goes up by one each time.
     pub drafts: u32,
     /// How often that was for other settings, and not at a midnight.
@@ -2241,6 +2244,7 @@ impl Engine {
             unrest: Unrest::new(Rng::new(!seed)),
             cycle: None,
             chapter: None,
+            begun_by: None,
             drafts: 0,
             retuned: 0,
             held: None,
@@ -2311,10 +2315,13 @@ impl Engine {
             }
     }
 
-    /// The versions of `k` that come: the general one and the seasonal ones.
+    /// The versions of `k` that come: the general one and the seasonal ones. (Showers under an open sky have no
+    /// general one, spring's stands in for it. With seasons that one is spring's alone, so theirs come always.)
     fn versions(&self, k: Kind) -> impl Iterator<Item = Weather> {
-        let general = (!self.seasonal_only.contains(&k)).then(|| k.into());
-        general.into_iter().chain(self.seasonal.iter().copied().filter(move |w| w.kind == k))
+        let general = Some(Weather::from(k)).filter(|_| !self.seasonal_only.contains(&k));
+        let lacks = self.tuning.seasons.is_some() && general.is_some_and(|w| w.season().is_some());
+        let others = if lacks { &self.in_game } else { &self.seasonal };
+        general.into_iter().chain(others.iter().copied().filter(move |&w| w.kind == k && Some(w) != general))
     }
 
     /// A saved weather as the game has it: in another version if it lacks this one, `None` if it has none.
@@ -2355,9 +2362,12 @@ impl Engine {
     /// off: those count from the draft on ([`Engine::cut_draft`]). Only what this game lacks doesn't come: the
     /// plan ends there and is drawn on from there, and if it is the weather now, a new spell starts. A spell
     /// that has run out (a long mission held it up) carries on with what the plan has next. `true` if the
-    /// weather carries on.
+    /// weather carries on. The seasons do in any case, and so does how well the days can be told.
     pub fn restore(&mut self, s: Saved, clock_min: i64) -> bool {
         self.rng = Rng::resume(s.rng);
+        // (Those go on without the weather, too.)
+        self.unrest = s.unrest.unwrap_or(self.unrest);
+        self.cycle = s.cycle.or(self.cycle);
         let Some(mut spell) = s.spell else { return false };
         // (No weather: a fair spell saved by a version that left those to the game.)
         let Some(now) = s.current.and_then(|w| self.as_there(w)) else { return false };
@@ -2391,8 +2401,6 @@ impl Engine {
         self.last_clock = Some(clock_min);
         self.planned = plan.into();
         self.sure_min = sure_min;
-        self.unrest = s.unrest.unwrap_or(self.unrest);
-        self.cycle = s.cycle.or(self.cycle);
         self.drafts += 1;
         if s.settings != self.settings() {
             self.cut_draft();
@@ -2683,9 +2691,23 @@ impl Engine {
                 First::Chapter => self.chapter.unwrap_or(season::Season::Winter),
                 First::Random => season::Season::ALL[(any % 4) as usize],
             };
+            self.begun_by = (first == First::Chapter).then_some(season);
             Cycle::new(season, any >> 2, midnight, days, first)
         });
         self.cycle = Some(cycle.aligned(midnight, day).lasting(days, midnight, day));
+    }
+
+    /// The story turns out to be in a chapter of this season. While a save comes in it may not be known yet: if
+    /// the seasons have just begun with another one, they begin anew with this. Whether they did.
+    pub fn chapter_is(&mut self, season: season::Season, now: i64) -> bool {
+        self.chapter = Some(season);
+        if self.begun_by.is_none_or(|by| by == season) || self.tuning.seasons.is_none_or(|(_, first)| first != First::Chapter) {
+            return false;
+        }
+        self.cycle = None;
+        self.keep_seasons(now);
+        self.cut_draft();
+        true
     }
 
     /// The seasons, if the settings have any.
@@ -7559,6 +7581,76 @@ mod tests {
     }
 
     #[test]
+    fn the_year_goes_on_where_the_weather_cannot() {
+        use season::Season;
+        let (_, mut l) = midway(3);
+        let mut e = versioned(seasoned(14, Season::Autumn), 3);
+        play_days(&mut e, &mut l, 20 * DAY_MIN, |_, _| ());
+        let s = || e.saved();
+        let over = e.spell.map(|spell| Spell { end_min: l.clock_min - 5, ..spell });
+        for saved in [Saved { spell: None, ..s() }, Saved { current: None, ..s() }, Saved { spell: over, planned: Vec::new(), ..s() }] {
+            let mut again = versioned(seasoned(14, Season::Autumn), 9);
+            assert!(!again.restore(saved, l.clock_min));
+            again.tick(&l);
+            again.plan_days(&l);
+            assert_eq!((again.cycle, again.unrest), (e.cycle, e.unrest));
+        }
+    }
+
+    #[test]
+    fn a_chapter_that_is_known_late_still_begins_the_year() {
+        use season::Season;
+        let begun = |chapter| {
+            let (_, l) = midway(4);
+            let mut e = versioned(shipped().with_seasons(14, First::Chapter), 4);
+            e.chapter = chapter;
+            e.tick(&l);
+            e.plan_days(&l);
+            (e, l)
+        };
+        let now = |e: &Engine, l: &Look| e.cycle.unwrap().at(l.clock_min, DAY_MIN);
+        // Not known at first, or taken for the one that the game is on before the save is there.
+        for chapter in [None, Some(Season::Winter), Some(Season::Spring)] {
+            let (mut e, l) = begun(chapter);
+            let sure = planned_until(&e, &l, e.sure_min.unwrap());
+            assert!(e.chapter_is(Season::Summer, l.clock_min));
+            assert_eq!((now(&e, &l).season(), now(&e, &l).day()), (Season::Summer, 1));
+            assert_eq!(planned_until(&e, &l, e.sure_min.unwrap()), sure);
+            assert!(!e.chapter_is(Season::Summer, l.clock_min));
+            e.plan_days(&l);
+            assert_eq!(planned_until(&e, &l, e.sure_min.unwrap()), sure);
+        }
+        // It was right, or the seasons went on from the last time: another chapter begins nothing anew.
+        let (mut e, l) = begun(None);
+        let was = e.cycle;
+        assert!(!e.chapter_is(Season::Winter, l.clock_min));
+        let mut again = versioned(e.tuning, 5);
+        assert!(again.restore(e.saved(), l.clock_min));
+        again.plan_days(&l);
+        assert!(!again.chapter_is(Season::Summer, l.clock_min));
+        assert_eq!((e.cycle, again.cycle), (was, was));
+    }
+
+    #[test]
+    fn showers_under_an_open_sky_come_in_all_seasons_that_have_them() {
+        use season::Season;
+        let open = |t: Tuning, all: bool| {
+            let mut e = versioned(t, 5);
+            if !all {
+                e.seasonal.clear();
+            }
+            let of: std::collections::HashSet<_> = [Kind::ShowerClear, Kind::ShowerMixed].into_iter().flat_map(|k| e.versions(k).collect::<Vec<_>>()).map(|w| w.season().unwrap()).collect();
+            let air = |season| Air { season: Some(season), near: None, cool: false };
+            (of.len(), Season::ALL.map(|season| e.kinds(air(season)).iter().filter(|k| matches!(k, Kind::ShowerClear | Kind::ShowerMixed)).count()))
+        };
+        // With the general versions alone as well. (The game has none for the winter.)
+        assert_eq!(open(seasoned(14, Season::Winter), true), (3, [0, 2, 2, 2]));
+        assert_eq!(open(seasoned(14, Season::Winter), false), (3, [0, 2, 2, 2]));
+        // Without seasons spring's stand in for general ones.
+        assert_eq!(open(Tuning { seasons: None, ..shipped() }, false).0, 1);
+    }
+
+    #[test]
     fn the_seasons_count_from_the_draft_on() {
         use season::Season;
         let sets = [None, Some((14, First::Chapter)), Some((40, First::Chapter)), Some((14, First::Of(Season::Autumn))), Some((14, First::Random))];
@@ -7600,6 +7692,7 @@ mod tests {
         }
         let mut e = versioned(seasoned(14, Season::Spring), 1);
         e.plan_days(&look(0, 5 * DAY_MIN + 100, false, Holder::Nobody));
+        assert!(!e.chapter_is(Season::Summer, 5 * DAY_MIN + 100));
         let c = e.seasons_by_the_clock().unwrap();
         assert_eq!((c.start.rem_euclid(DAY), c.at(e.hours.game_min(5 * DAY_MIN + 100), DAY).season()), (0, Season::Spring));
     }
