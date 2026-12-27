@@ -8,6 +8,7 @@ mod alerts;
 mod bar;
 mod days;
 mod moments;
+mod season;
 mod settings;
 mod sky;
 mod temperature;
@@ -19,11 +20,12 @@ use tiny_skia::{IntSize, Pixmap};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 
-use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WHITE, WIDTH, Weight, glass};
+use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WHITE, WIDTH, Weight, glass, season_ink};
 use super::report::{DAY, Report, Sky, Time, Warning, Wet};
 use super::words::{Day, Language, capital};
 use super::{Card, Hands, Page, Tab, Ui};
 use crate::brain::Kind;
+use crate::season::Season;
 
 /// Where the cards are, and how round.
 const LEFT: f32 = 27.0;
@@ -125,6 +127,8 @@ struct Block<'a> {
 struct Layout<'a> {
     sign: Option<Sign>,
     title: String,
+    /// A season and a line, under that.
+    under: Option<(Season, String)>,
     /// How much darker it is behind the page (0 to 1), before it is scrolled.
     shade: f32,
     blocks: Vec<Block<'a>>,
@@ -137,7 +141,7 @@ struct Layout<'a> {
 
 impl<'a> Layout<'a> {
     fn new(sign: Option<Sign>, title: &str) -> Layout<'a> {
-        Layout { sign, title: title.into(), shade: 0.0, blocks: Vec::new(), end: HEADER, chosen: None, foot: None }
+        Layout { sign, title: title.into(), under: None, shade: 0.0, blocks: Vec::new(), end: HEADER, chosen: None, foot: None }
     }
 
     /// Adds a part `gap` under the last one.
@@ -198,6 +202,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         (Some(r), Page::Rain) => rain_page(r),
         (Some(r), Page::Hours) => hours_page(r),
         (Some(r), Page::Days) => days::days_page(r),
+        (Some(r), Page::Season) => season::season_page(r),
         (Some(r), Page::Temperature) => temperature::temperature_page(r),
         (Some(r), Page::Sky) => sky::sky_page(r),
         (Some(r), Page::Moments) => moments::moments_page(r),
@@ -238,7 +243,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
     // What has gone up under the heading.
     c.cover_top(behind, HEADER as u32);
     c.rect(0.0, 0.0, WIDTH as f32, HEADER, ([8, 18, 26], 0.26));
-    heading(&mut c, layout.sign, &layout.title);
+    heading(&mut c, layout.sign, &layout.title, layout.under.as_ref());
     if ui.most > 0.0 {
         let floor = layout.floor();
         let (room, whole) = (floor - HEADER - 20.0, floor + ui.most);
@@ -254,15 +259,22 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
     Some(c)
 }
 
-fn heading(c: &mut Canvas, sign: Option<Sign>, title: &str) {
+fn heading(c: &mut Canvas, sign: Option<Sign>, title: &str, under: Option<&(Season, String)>) {
     let (w, h) = sign.map_or((0.0, 0.0), Sign::size);
     let gap = if sign.is_some() { w + 11.0 } else { 0.0 };
-    let size = c.fitting(title, WIDTH as f32 - 40.0 - gap, 35.0, Weight::Bold).unwrap_or(24.0);
+    // (With a line under it, it goes up and is a little smaller.)
+    let (top, line, large) = if under.is_some() { (5.0, 44.0, 31.0) } else { (0.0, HEADER, 35.0) };
+    let size = c.fitting(title, WIDTH as f32 - 40.0 - gap, large, Weight::Bold).unwrap_or(24.0);
     let x = (WIDTH as f32 - gap - c.font.width(title, size, Weight::Bold)) / 2.0;
     if let Some(sign) = sign {
-        c.sign(sign, x, (HEADER - h) / 2.0);
+        c.sign(sign, x, top + (line - h) / 2.0);
     }
-    c.text(title, x + gap, 0.0, HEADER, size, Weight::Bold, Align::Left);
+    c.text(title, x + gap, top, line, size, Weight::Bold, Align::Left);
+    if let Some((season, words)) = under {
+        let x = (WIDTH as f32 - 30.0 - c.font.width(words, 21.0, Weight::Bold)) / 2.0;
+        c.season(*season, x, 50.0, 22.0, season_ink(*season));
+        c.text_ink(words, x + 30.0, 47.0, 28.0, 21.0, Weight::Bold, Align::Left, glass(0.92));
+    }
 }
 
 // --- Parts ----------------------------------------------------------------------------------------
@@ -452,6 +464,7 @@ impl Bars<'_> {
 fn first_page(r: &Report) -> Layout<'_> {
     let (l, place) = (r.language, r.place.as_deref());
     let mut page = Layout::new(place.map(|_| Sign::Pin), place.unwrap_or(l.app()));
+    page.under = season::line(r);
     let warning = r.warning();
     if let Some(w) = warning {
         page.add(14.0, 158.0, Some(Card::Warning), move |c, y| warn(c, y, r, &w));
@@ -504,6 +517,9 @@ fn first_page(r: &Report) -> Layout<'_> {
         }
     });
     page.add(16.0, days::card_height(r), Some(Card::Days), |c, y| days::card(c, y, r));
+    if let Some(now) = r.season(r.now) {
+        page.add(16.0, season::CARD, Some(Card::Season), move |c, y| season::card(c, y, r, now));
+    }
     with_wind(page, r)
 }
 
@@ -704,15 +720,16 @@ fn no_weather<'a>() -> Layout<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::outlook::Chances;
-    use super::super::report::tests::{NOW, stormy, with, with_days};
-    use super::super::report::{DAYS, Whose};
+    use super::super::report::tests::{NOW, in_season, stormy, with, with_days};
+    use super::super::report::{DAYS, Seasons, Whose};
     use super::*;
 
-    const PAGES: [Page; 11] = [
+    const PAGES: [Page; 12] = [
         Page::Now,
         Page::Rain,
         Page::Hours,
         Page::Days,
+        Page::Season,
         Page::Temperature,
         Page::Sky,
         Page::Moments,
@@ -740,6 +757,7 @@ mod tests {
         let hurricane = with(&[(0, Clouds), (300, Hurricane), (420, Rain)]);
         assert_eq!(cards(&hurricane), [Card::Warning, Card::Rain, Card::Hours, Card::Days]);
         assert_eq!(cards(&Report { spans: Vec::new(), ..stormy() }), []);
+        assert_eq!(cards(&in_season(stormy(), Season::Summer, 10)), [Card::Rain, Card::Hours, Card::Days, Card::Season]);
     }
 
     #[test]
@@ -751,6 +769,8 @@ mod tests {
         let down = shown(&report, hours).1.scroll;
         let end = shown(&report, days).1;
         assert!(0.0 < down && down < end.scroll && end.scroll == end.most, "{down} {end:?}");
+        let season = shown(&in_season(report.clone(), Season::Autumn, 3), at(Page::Now, Card::Season)).1;
+        assert!(season.scroll == season.most && season.most > end.most + 60.0, "{season:?}");
         // A page can't go further than it is long.
         let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Hours, Card::Hours) });
         assert_eq!(ui.scroll, ui.most);
@@ -767,6 +787,11 @@ mod tests {
             (report.clock24, report.metric) = (i % 2 == 0, i % 2 == 0);
             report.now += i as i64 * 61;
             report.whose = [Whose::Mod, Whose::Mission, Whose::Game][i % 3];
+            if i % 4 > 0 {
+                report = in_season(report, Season::ALL[i % 4], 1 + i as i64 % 14);
+                let all = report.seasons.as_mut().unwrap();
+                *all = Seasons { sun: i % 3 > 0, own: i % 2 > 0, hurricanes: i % 5 > 0, ..*all };
+            }
             for page in PAGES {
                 let picture = draw(&mut art, Some(&report), &mut Ui { page, ..Ui::default() }).unwrap();
                 // All of it is painted.
@@ -781,6 +806,8 @@ mod tests {
             assert_eq!(report.later.len(), 6);
             report.later[2].chances = None;
             (report.later[1].heat, report.clock24) = (None, i % 3 == 0);
+            // (A season that begins on each of the days, and none.)
+            report = in_season(report, Season::ALL[i % 4], 14 - i as i64 % 8);
             let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) });
             assert_eq!(ui.scroll, ui.most);
             shown(&report, at(Page::Now, Card::Days));
@@ -854,7 +881,7 @@ mod tests {
     fn a_long_plan_and_a_long_place_fit() {
         // A new weather each quarter of an hour.
         let list: Vec<(i64, Kind)> = (0..(DAYS - 2) * 96).map(|i| (i * 15, Kind::ALL[i as usize % Kind::ALL.len()])).collect();
-        let report = Report { place: Some("A County With Quite A Long Name Of Its Own".into()), ..with(&list) };
+        let report = Report { place: Some("A County With Quite A Long Name Of Its Own".into()), ..in_season(with(&list), Season::Spring, 14) };
         assert_eq!(report.now, NOW);
         for page in PAGES {
             shown(&report, Ui { page, scroll: 500.0, ..Ui::default() });

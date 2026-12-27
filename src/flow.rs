@@ -18,7 +18,7 @@
 use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 2;
+pub const ODDS: u32 = 3;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.

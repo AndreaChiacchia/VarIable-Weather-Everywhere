@@ -17,7 +17,7 @@ mod linux {
     use VarIableWeather::app::draw::{Font, HEIGHT, WIDTH, tile};
     use VarIableWeather::app::pages::{self, Art};
     use VarIableWeather::app::outlook::Chances;
-    use VarIableWeather::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
+    use VarIableWeather::app::report::{DAY, DAYS, Report, Seasons, Sky, Span, Whose};
     use VarIableWeather::app::words::Language;
     use VarIableWeather::app::{Card, Hands, Page, Ui};
     use VarIableWeather::brain::Kind::{self, *};
@@ -25,6 +25,7 @@ mod linux {
     use VarIableWeather::config::Config;
     use VarIableWeather::heat::{ByHour, Heat};
     use VarIableWeather::moon::Moon;
+    use VarIableWeather::season::{Cycle, First, Season};
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
 
@@ -86,6 +87,7 @@ mod linux {
             clock24: true,
             metric: true,
             sun: (6 * 60 + 50, 19 * 60 + 30),
+            seasons: None,
             wind: Some(24),
             whose: Whose::Mod,
             sky: spans[0].sky.clone(),
@@ -98,8 +100,17 @@ mod linux {
             // As the real one was then.
             moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
         };
+        report = in_season(report, Season::Summer, 10, 12);
         report.draw_the_line(over, Some(&chances.map(|[rain, storm, same]| Chances { rain, storm, hurricane: 0.0, same })));
         report
+    }
+
+    /// The same on that day of a season, in some year, with the sun's times then.
+    fn in_season(mut r: Report, season: Season, day: i64, year: u64) -> Report {
+        let cycle = Cycle::new(season, year, r.tomorrow() - day * DAY, 14, First::Chapter);
+        r.seasons = Some(Seasons { cycle, sun: true, own: true, hurricanes: true });
+        r.sun = cycle.sun_on(r.now, DAY);
+        r
     }
 
     /// The same with the temperatures of summer, which go with the hours.
@@ -184,7 +195,7 @@ mod linux {
             r.end += days * DAY;
             r.spans.iter_mut().for_each(|s| s.from += days * DAY);
             r.later.iter_mut().for_each(|d| d.from += days * DAY);
-            r
+            in_season(r, Season::Summer, 10, 12)
         };
         let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)];
         // Days that have the rarer ones of the best moments: a storm and fog, sun between showers, a full moon
@@ -193,7 +204,7 @@ mod linux {
             let mut r = report(now, parts);
             [&mut r.now, &mut r.end].into_iter().for_each(|t| *t += days * DAY);
             r.spans.iter_mut().for_each(|s| s.from += days * DAY);
-            r
+            in_season(r, Season::Summer, 10, 12)
         };
         let special = [
             on_a_day(0, 9 * 60, &[(0, Clouds, None, 29), (240, Thunderstorm, None, 24), (390, Clouds, None, 25), (420, ScatteredClouds, None, 28), (700, Fog, None, 21), (1_300, Sunny, None, 27)]),
@@ -201,14 +212,32 @@ mod linux {
             on_a_day(17, 6 * 60, &[(0, Clear, None, 27), (90, Sunny, None, 34), (780, Clear, None, 27), (1_600, HighPressure, None, 29)]),
             on_a_day(21, 12 * 60, &[(0, Overcast, None, 27), (400, ScatteredClouds, None, 26), (900, Clear, None, 24), (1_200, Sunny, None, 28)]),
         ];
+        let first_days = in_season(storm.clone(), Season::Autumn, 14, 3);
+        let two = Report { seasons: Some(Seasons { cycle: Cycle::new(Season::Spring, 1, storm.tomorrow() - 3 * DAY, 4, First::Chapter), sun: false, own: false, hurricanes: false }), ..storm.clone() };
+        let seasons = [(Season::Winter, 7, 5), (Season::Spring, 3, 7), (Season::Summer, 10, 12), (Season::Autumn, 12, 4)].map(|(season, day, year)| in_season(sunny.clone(), season, day, year));
+        let none = Report { seasons: None, sun: (6 * 60 + 50, 19 * 60 + 30), ..storm.clone() };
         let no_moon = Report { moon: None, ..storm.clone() };
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 70] = [
+        let pages: [(&str, Option<&Report>, Ui); 84] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
+            ("now-season", Some(&storm), at(Page::Now, Card::Season)),
+            ("now-winter", Some(&seasons[0]), at(Page::Now, Card::Rain)),
+            ("now-winter-season", Some(&seasons[0]), at(Page::Now, Card::Season)),
+            ("now-spring-season", Some(&seasons[1]), at(Page::Now, Card::Season)),
+            ("now-no-seasons", Some(&none), at(Page::Now, Card::Rain)),
+            ("now-last-day", Some(&first_days), at(Page::Now, Card::Days)),
+            ("now-short-seasons", Some(&two), at(Page::Now, Card::Season)),
+            ("season-winter", Some(&seasons[0]), at(Page::Season, Card::Season)),
+            ("season-spring", Some(&seasons[1]), at(Page::Season, Card::Season)),
+            ("season-summer", Some(&seasons[2]), at(Page::Season, Card::Season)),
+            ("season-autumn", Some(&seasons[3]), at(Page::Season, Card::Season)),
+            ("season-short", Some(&two), at(Page::Season, Card::Season)),
+            ("days-last-day", Some(&first_days), at(Page::Days, Card::Days)),
+            ("days-short-seasons", Some(&two), Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) }),
             ("rain", Some(&storm), at(Page::Rain, Card::Rain)),
             ("rain-end", Some(&storm), Ui { scroll: 9_999.0, ..at(Page::Rain, Card::Rain) }),
             ("hours", Some(&storm), at(Page::Hours, Card::Hours)),

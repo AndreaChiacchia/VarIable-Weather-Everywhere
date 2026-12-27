@@ -4,6 +4,7 @@
 
 use crate::brain::{Partner, Planned, Saved, Spell, SpellKind, Unrest, Weather};
 use crate::phone::Pace;
+use crate::season::{self, Cycle, First};
 
 /// The weather clock (in weather ms), the time of day it was, the engine's saved state and the speed of
 /// the game's clock.
@@ -85,6 +86,7 @@ pub fn to_text(s: &State) -> String {
     };
     let sure = v.sure_min.map_or(String::new(), |min| format!("sure = {min}\n"));
     let unrest = v.unrest.map_or(String::new(), |u| format!("unrest = {} {} {}\n", u.now, u.to, u.days));
+    let season = v.cycle.map_or(String::new(), |c| format!("season = {} {} {} {}\n", c.number, c.start, c.days, c.first.name()));
     let hours: Vec<String> = s.pace.figures().iter().map(|ms| ms.to_string()).collect();
     let mix = v.partner.map_or(String::new(), |p| format!("mix = {}\n", partner_words(p)));
     let plan = v.planned.iter().map(|p| {
@@ -99,7 +101,7 @@ pub fn to_text(s: &State) -> String {
          ; How long an in-game minute lasts (ms), as timed by hour of day (0 where it wasn't yet).\n\
          timed = {}\n\
          ; The settings last played with, and the weather planned after that. Up to `sure` it stays as it is.\n\
-         settings = {}\n{sure}{unrest}{}",
+         settings = {}\n{sure}{unrest}{season}{}",
         s.weather_ms,
         v.rng,
         hours.join(" "),
@@ -140,6 +142,16 @@ fn planned(words: &[&str], start_min: i64) -> Option<Planned> {
     })
 }
 
+/// The seasons, as "1234 86400 14 chapter": the number of one, when it began, how many days each has, and the
+/// setting they began with. Ones that don't read begin afresh.
+fn seasons(words: &[&str]) -> Option<Cycle> {
+    let &[number, start, days, first] = words else { return None };
+    // (Within what the clock can be, so that no reckoning with them goes over.)
+    let whole = |w: &str| w.parse::<i64>().ok().filter(|n| n.unsigned_abs() < 1 << 40);
+    let days = days.parse().ok().filter(|days| season::DAYS.contains(days))?;
+    Some(Cycle { number: whole(number)?, start: whole(start)?, days, first: First::parse(first)? })
+}
+
 /// Reads a state file; `None` if it isn't one (then the weather starts afresh).
 pub fn parse(text: &str) -> Option<State> {
     let mut clock = None;
@@ -151,7 +163,7 @@ pub fn parse(text: &str) -> Option<State> {
     let mut time = None;
     let (mut timed, mut timed_before) = (None, None);
     let mut settings = String::new();
-    let (mut sure_min, mut unrest) = (None, None);
+    let (mut sure_min, mut unrest, mut cycle) = (None, None, None);
     let mut plan: Vec<Planned> = Vec::new();
     let mut plan_reads = true;
     for line in text.lines() {
@@ -193,6 +205,7 @@ pub fn parse(text: &str) -> Option<State> {
                 let of: Option<Vec<u64>> = words.iter().map(|w| w.parse().ok()).collect();
                 unrest = of.and_then(|of| if let [now, to, days] = of[..] { Unrest::read(now, to, days) } else { None });
             }
+            "season" => cycle = seasons(&words),
             // One that doesn't read ends the plan: the rest is planned afresh.
             "next" if plan_reads => {
                 let start_min = plan.last().map(|p| p.end_min).or(weather.map(|(_, end)| end));
@@ -230,7 +243,7 @@ pub fn parse(text: &str) -> Option<State> {
     Some(State {
         weather_ms: clock?,
         time,
-        saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, sure_min, unrest, settings },
+        saved: Saved { spell: now?, current, partner: mix.filter(|_| current.is_some()), current_end_min, stormy_since: stormy?, rng: rng?, planned: plan, sure_min, unrest, cycle, settings },
         pace,
     })
 }
@@ -268,7 +281,7 @@ mod tests {
     }
 
     fn saved(current: Option<Weather>) -> Saved {
-        Saved { spell: None, current, partner: None, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), sure_min: None, unrest: None, settings: String::new() }
+        Saved { spell: None, current, partner: None, current_end_min: 777, stormy_since: None, rng: 1, planned: Vec::new(), sure_min: None, unrest: None, cycle: None, settings: String::new() }
     }
 
     #[test]
@@ -297,6 +310,7 @@ mod tests {
                     planned: if current.is_some() { plan() } else { Vec::new() },
                     sure_min: stormy.map(|min| min + 9_000),
                     unrest: stormy.and_then(|_| Unrest::read(1_000, 0, 11)),
+                    cycle: stormy.map(|_| Cycle { start: -3_600, number: 4_002, days: 14, first: First::Of(season::Season::Autumn) }),
                     settings: "high 1 normal 25 20 300 2700 varied 0".into(),
                     ..saved(current)
                 },

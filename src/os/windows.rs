@@ -11,6 +11,7 @@ use crate::game::NativeCtx;
 unsafe extern "C" {
     fn vwe_call_native(handler: *mut c_void, ctx: *mut NativeCtx) -> i32;
     pub fn vwe_read(dst: *mut c_void, src: *const c_void, n: usize) -> i32;
+    pub fn vwe_write(dst: *mut c_void, src: *const c_void, n: usize) -> i32;
     pub fn vwe_call_i32_u32(f: *mut c_void, a: u32, out: *mut i32) -> i32;
     pub fn vwe_call_void_u8(f: *mut c_void, a: u8) -> i32;
     pub fn vwe_call_void_u32_u8(f: *mut c_void, a: u32, b: u8) -> i32;

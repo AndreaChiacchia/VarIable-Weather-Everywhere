@@ -25,15 +25,21 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 | **Storm system** | about 17% | Overcast, rain, thunder, storms, once in a long while a hurricane |
 | **Long spell** | about 8% | Rare: rain, grey skies or sun that settles in for half an in-game day to two |
 
-* **No two are the same.** Each next weather is drawn, not taken from a list. The time of day counts:
+* **Seasons of its own.** Winter, spring, summer and autumn follow each other, two in-game weeks each. They only shift
+  the odds: winter has the most sun and now and then a cold front, summer sudden storms, autumn long rain and a
+  forecast that is hard to trust. Any weather stays possible at any time, one season goes over into the next, and no
+  two years are alike. The sun rises and sets by them too, from 17:45 in the middle of winter to 20:29 in the middle
+  of summer.
+
+* **No two spells are the same.** Each next weather is drawn, not taken from a list. The time of day counts:
   mist towards dawn, haze at midday, thunderstorms in the afternoon.
 * **One sky grows out of the other.** Clouds mostly come before rain, and rain mostly eases off before the sun is
   back. Storms build up slowly, or now and then grow straight out of a blue sky.
 * **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes.
 * **Mixes.** About one weather in three is two at once, such as 60% clouds and 40% overcast, and the
   shares wander while it lasts. A storm is mostly seen over a part of the sky, with the sun beside it.
-* **Every version the game has of a weather**, for each season and cool, thin or thick, at random in any
-  chapter.
+* **Every version the game has of a weather**: those for a season come in it, and the general, cool, thin and thick
+  ones all year, whatever the chapter.
 * **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
   its weather ahead and keeps to the plan.
 * **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
@@ -41,7 +47,8 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
   hurricane. Tomorrow is sure, hour by hour. The six days after it may still change, each more than the one
   before, much in some weeks and hardly in others: a line by each day is calm or wavy for how sure it is. They
   have a chance of rain and storms that holds. It has tabs for the temperature, the sun and moon, the best
-  moments of the day (a perfect day, a sunset, the calm before a storm), the alerts and the settings. In English,
+  moments of the day (a perfect day, a sunset, the calm before a storm), the alerts and the settings, and a page
+  for the season: how far along it is, what it is like, and how the days get longer or shorter. In English,
   and in Italian as Meteo+.
 * **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
   hurricane, and just before a good sunset or a night for the stars. In the evening they tell tomorrow's weather,
@@ -87,7 +94,7 @@ and restart the game.
 
 Today and tomorrow in the game are planned for sure, and that plan stays when you change the settings or
 update the mod. New spell, weather and mix settings count for the days after it, also those that turn something
-off (hurricanes, sunny breaks, a kind of spell, mixes). To have all of it drawn anew at once, choose New forecast
+off (hurricanes, sunny breaks, a kind of spell, mixes, the seasons). To have all of it drawn anew at once, choose New forecast
 in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.
 
 | Setting | Default | |
@@ -102,6 +109,10 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, about three quarters of them up to 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | A rare hurricane in storm systems. |
+| `seasons` | `1` | The mod's own [seasons](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-seasons). `0`: the same odds all year. |
+| `season_days` | `14` | How many in-game days a season lasts, 4 to 120. |
+| `first_season` | `chapter` | The one it begins with: that of your `chapter`, `winter`, `spring`, `summer`, `autumn` or `random`. Changing it begins the year anew. |
+| `sun_times` | `1` | Sunrise and sunset by the seasons. `0`: the game's own times. |
 | `seasonal` | `1` | The seasonal, cool, thin and thick versions too. `0`: the general ones only. |
 | `rain_fix` | `0` | `1`: for a game where rain weathers bring clouds but no rain. Under PengVIn it rains without it. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |
@@ -139,6 +150,7 @@ The original's fair spells hand the weather back to the game, and its changes us
 transition. On top of its version 0.2.3, this one has:
 
 * fair spells of its own, so that it controls all the weather in free roam, and light and long spells
+* seasons of its own, with moving sunrises and sunsets
 * ten more kinds of weather, all their versions, and mixes of two
 * fades that move the whole sky, each with its own length
 * a plan for the days ahead, with the phone's forecast, sleep and the schedule file following it

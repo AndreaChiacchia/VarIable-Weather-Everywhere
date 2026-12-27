@@ -8,6 +8,7 @@ use super::words::{Day, Language, capital};
 use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
+use crate::season::{Cycle, Season, Spot};
 
 /// The days after this one that the app tells of: tomorrow by the hour, the others as the draft has them
 /// ([`Later`]).
@@ -71,6 +72,19 @@ pub enum Whose {
 }
 
 /// All that the app shows.
+/// The mod's own seasons, where it has any.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seasons {
+    /// By the game's clock: each begins at a midnight.
+    pub cycle: Cycle,
+    /// Sunrise and sunset go by them.
+    pub sun: bool,
+    /// Their own versions of the weathers come, not only the general ones.
+    pub own: bool,
+    /// There can be hurricanes at all.
+    pub hurricanes: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
     /// What it is told in: the game's.
@@ -82,8 +96,9 @@ pub struct Report {
     pub clock24: bool,
     /// Kilometres an hour, not miles.
     pub metric: bool,
-    /// Sunrise and sunset, in minutes of the day.
+    /// Today's sunrise and sunset, in minutes of the day. Those of the other days: [`Report::sun_on`].
     pub sun: (i64, i64),
+    pub seasons: Option<Seasons>,
     /// The moon in the game's sky, where it is known.
     pub moon: Option<Moon>,
     /// How fast the wind is, in that unit.
@@ -460,8 +475,26 @@ impl Report {
     }
 
     pub fn night(&self, min: i64) -> bool {
-        let of_day = min.rem_euclid(DAY);
-        of_day < self.sun.0 || of_day >= self.sun.1
+        let (rise, set) = self.sun_on(min);
+        !(rise..set).contains(&min.rem_euclid(DAY))
+    }
+
+    /// Sunrise and sunset of the day that this minute is on, in minutes of the day.
+    pub fn sun_on(&self, min: i64) -> (i64, i64) {
+        match self.seasons {
+            Some(seasons) if seasons.sun && min.div_euclid(DAY) != self.now.div_euclid(DAY) => seasons.cycle.sun_on(min, DAY),
+            _ => self.sun,
+        }
+    }
+
+    /// Where in the seasons it is at this minute.
+    pub fn season(&self, min: i64) -> Option<Spot> {
+        self.seasons.map(|seasons| seasons.cycle.at(min, DAY))
+    }
+
+    /// The season that begins at this midnight, if one does.
+    pub fn begins(&self, midnight: i64) -> Option<Season> {
+        self.season(midnight).filter(|spot| spot.gone == 0.0).map(Spot::season)
     }
 
     pub fn time(&self, min: i64) -> Time {
@@ -648,6 +681,7 @@ impl Report {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::season::First;
 
     /// 18:03 one evening, as far on as the game's calendar is.
     pub const NOW: i64 = 750_000 * DAY + 18 * 60 + 3;
@@ -682,6 +716,7 @@ pub mod tests {
             clock24: true,
             metric: true,
             sun: (6 * 60 + 50, 19 * 60 + 30),
+            seasons: None,
             moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
             wind: Some(24),
             whose: Whose::Mod,
@@ -700,6 +735,12 @@ pub mod tests {
         let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)), spell: None });
         let spans: Vec<Span> = spans.collect();
         Report { sky: spans.first().and_then(|s| s.sky.clone()), spans, ..stormy() }
+    }
+
+    /// The same on that day of a season of 14 days.
+    pub fn in_season(r: Report, season: Season, day: i64) -> Report {
+        let cycle = Cycle::new(season, 3, r.tomorrow() - day * DAY, 14, First::Chapter);
+        Report { seasons: Some(Seasons { cycle, sun: true, own: true, hurricanes: true }), ..r }
     }
 
     /// The plan of the mockups, with these weathers after tomorrow, each from so many in-game minutes after its

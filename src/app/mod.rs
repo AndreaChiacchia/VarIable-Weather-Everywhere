@@ -81,6 +81,8 @@ pub enum Page {
     Hours,
     /// Tomorrow, and the days after it.
     Days,
+    /// The mod's season, and how the year goes.
+    Season,
     Temperature,
     /// The sun and the moon.
     Sky,
@@ -132,7 +134,7 @@ impl Tab {
     /// The one that a page is in: what a card opens is in the first.
     pub const fn of(page: Page) -> Tab {
         match page {
-            Page::Now | Page::Rain | Page::Hours | Page::Days => Tab::Weather,
+            Page::Now | Page::Rain | Page::Hours | Page::Days | Page::Season => Tab::Weather,
             Page::Temperature => Tab::Temperature,
             Page::Sky => Tab::Sky,
             Page::Moments => Tab::Moments,
@@ -161,6 +163,7 @@ pub enum Card {
     Rain,
     Hours,
     Days,
+    Season,
 }
 
 impl Card {
@@ -169,6 +172,7 @@ impl Card {
             Card::Warning | Card::Hours => Page::Hours,
             Card::Rain => Page::Rain,
             Card::Days => Page::Days,
+            Card::Season => Page::Season,
         }
     }
 }
@@ -485,8 +489,9 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::press::*;
-    use super::report::tests::stormy;
+    use super::report::tests::{in_season, stormy};
     use super::*;
+    use crate::season::Season;
 
     const ALL: [Card; 3] = [Card::Rain, Card::Hours, Card::Days];
 
@@ -501,6 +506,32 @@ mod tests {
         assert!(ui.press(BACK, &ALL) && (ui.page, ui.card) == (Page::Now, Card::Days));
         // Back on the first page closes the app.
         assert!(!ui.press(BACK, &ALL));
+    }
+
+    #[test]
+    fn the_card_of_the_season_opens_its_page() {
+        let app = App::default();
+        app.opened();
+        app.tell(Some(in_season(stormy(), Season::Summer, 10)), 0);
+        let now = || {
+            let ui = app.state().ui;
+            (ui.page, ui.card)
+        };
+        for _ in 0..5 {
+            app.press(DOWN);
+        }
+        assert_eq!(now(), (Page::Now, Card::Season));
+        assert_eq!((app.press(ACCEPT), now().0), ((true, Some(Sound::Open)), Page::Season));
+        // It is in the first tab, and Back goes to the card that opened it.
+        assert_eq!(Tab::of(Page::Season), Tab::Weather);
+        assert_eq!([LEFT, RIGHT, ACCEPT].map(|p| app.press(p)), [(true, None); 3]);
+        assert_eq!((app.press(BACK), now()), ((true, Some(Sound::Back)), (Page::Now, Card::Season)));
+        app.press(ACCEPT);
+        assert_eq!((app.press(AFTER), now().0), ((true, Some(Sound::Next)), Page::Temperature));
+        // The seasons are turned off: the card is gone, and the first one is chosen.
+        app.press(BACK);
+        app.tell(Some(stormy()), 10);
+        assert_eq!(now(), (Page::Now, Card::Rain));
     }
 
     #[test]
@@ -578,12 +609,13 @@ mod tests {
         // A switch: left is off and right is on, and nothing more is there; accept goes to and fro.
         assert_eq!([RIGHT, LEFT, LEFT].map(|p| heard(&mut ui, p)), [None, Some(Sound::Previous), None]);
         assert!(!ui.settings.alerts.on && heard(&mut ui, ACCEPT) == Some(Sound::Open) && ui.settings.alerts.on);
-        assert_eq!([DOWN; 20].map(|p| heard(&mut ui, p)).iter().flatten().count(), 19);
+        assert_eq!([DOWN; 21].map(|p| heard(&mut ui, p)).iter().flatten().count(), 20);
         assert!(heard(&mut ui, ACCEPT).is_some() && !ui.settings.alerts.temperature);
         // Back is a page at a time, to the row that opened it.
         assert_eq!((heard(&mut ui, BACK), ui.page, ui.row), (Some(Sound::Back), Page::Settings, 1));
-        assert_eq!([UP, ACCEPT, RIGHT].map(|p| heard(&mut ui, p)), [Some(Sound::Previous), Some(Sound::Open), Some(Sound::Next)]);
-        assert_eq!((ui.page, ui.settings.fair_share), (Page::WeatherSettings, 30));
+        assert_eq!([UP, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Previous), Some(Sound::Open)]);
+        assert_eq!([DOWN, RIGHT].map(|p| heard(&mut ui, p)), [Some(Sound::Next); 2]);
+        assert_eq!((ui.page, ui.settings.season_days), (Page::WeatherSettings, 21));
         heard(&mut ui, BACK);
         // A new forecast takes a second press, and any other one is a no.
         assert_eq!([DOWN, DOWN, ACCEPT].map(|p| heard(&mut ui, p)), [Some(Sound::Next), Some(Sound::Next), Some(Sound::Open)]);
@@ -613,7 +645,7 @@ mod tests {
         app.press(RIGHT);
         assert_eq!([app.wishes(20), app.wishes(400)], [None; 2]);
         app.press(RIGHT);
-        let new = Config { mixes: 50, light_share: 30, ..Config::default() };
+        let new = Config { mixes: 50, season_days: 28, ..Config::default() };
         assert_eq!([app.wishes(410), app.wishes(809), app.wishes(810), app.wishes(820)], [None, None, Some((new, false)), Some((new, false))]);
         app.granted(false);
         let ui = || app.state().ui;
@@ -625,7 +657,7 @@ mod tests {
         app.opened();
         assert_eq!(app.wishes(3_001), None);
         app.closed();
-        let new = Config { light_share: 25, ..new };
+        let new = Config { season_days: 21, ..new };
         assert_eq!(app.wishes(3_002), Some((new, false)));
         app.granted(true);
         app.opened();

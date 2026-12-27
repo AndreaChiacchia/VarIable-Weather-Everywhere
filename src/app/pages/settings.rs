@@ -14,7 +14,7 @@ const FOOT_LINE: f32 = 30.0;
 pub(super) const FOOT: f32 = FOOT_LINE * FOOT_LINES as f32 + 26.0;
 const SMALL: f32 = 22.0;
 const ACCENT: Ink = (RAIN, 1.0);
-/// What does nothing now, because the alerts are off.
+/// What does nothing now, because the alerts or the seasons are off.
 const IDLE: f32 = 0.45;
 
 /// The groups of the settings, under a heading each, in the order of [`Setting::WEATHER`] and
@@ -22,6 +22,7 @@ const IDLE: f32 = 0.45;
 fn groups(page: Page, l: Language) -> Vec<(&'static str, usize)> {
     match page {
         Page::WeatherSettings => vec![
+            (l.say("Seasons", "Stagioni"), 4),
             (l.say("How much sun", "Quanto sole"), 3),
             (l.say("Now and then", "Ogni tanto"), 2),
             (l.say("Changes", "Cambiamenti"), 5),
@@ -30,7 +31,7 @@ fn groups(page: Page, l: Language) -> Vec<(&'static str, usize)> {
             ("", 2),
             (l.say("Rough weather", "Maltempo"), 8),
             (l.say("Nice weather", "Bel tempo"), 4),
-            (l.say("Day by day", "Giorno per giorno"), 4),
+            (l.say("Day by day", "Giorno per giorno"), 5),
             (l.say("More", "Altro"), 2),
         ],
     }
@@ -38,6 +39,10 @@ fn groups(page: Page, l: Language) -> Vec<(&'static str, usize)> {
 
 const fn name(s: Setting, l: Language) -> &'static str {
     match s {
+        Setting::Seasons => l.say("Season cycle", "Ciclo delle stagioni"),
+        Setting::SeasonDays => l.say("Season length", "Durata"),
+        Setting::FirstSeason => l.say("First season", "Prima stagione"),
+        Setting::SunTimes => l.say("Sunrise and sunset", "Alba e tramonto"),
         Setting::FairShare => l.say("Sunny spells", "Periodi di sole"),
         Setting::LightShare => l.say("Sun and clouds", "Sole e nuvole"),
         Setting::SunnyBreaks => l.say("Sunny breaks", "Schiarite"),
@@ -46,7 +51,7 @@ const fn name(s: Setting, l: Language) -> &'static str {
         Setting::Variance => l.say("How often", "Frequenza"),
         Setting::Mixes => l.say("Mixed weathers", "Tempo misto"),
         Setting::Fades => l.say("Speed", "Velocità"),
-        Setting::Seasonal => l.say("All seasons", "Tutte le stagioni"),
+        Setting::Seasonal => l.say("More versions", "Più versioni"),
         Setting::Sleep => l.say("While you sleep", "Mentre dormi"),
         Setting::Alerts => l.say("Alerts", "Avvisi"),
         Setting::Look => l.say("Shown as", "Aspetto"),
@@ -68,6 +73,7 @@ const fn name(s: Setting, l: Language) -> &'static str {
         Setting::TellTomorrow => l.say("Tomorrow's weather", "Il tempo di domani"),
         Setting::TellStormAhead => l.say("Storm on the way", "Temporale in arrivo"),
         Setting::TellChanged => l.say("Forecast changed", "Previsione cambiata"),
+        Setting::TellSeason => l.say("New season", "Nuova stagione"),
     }
 }
 
@@ -80,6 +86,12 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
     };
     let one = |english: &'static str, italian: &'static str| l.say(english, italian).to_string();
     match (s, s.value(c).as_str()) {
+        (Setting::Seasons, "0") => one("The weather is the same all year.", "Il tempo è lo stesso tutto l'anno."),
+        (Setting::Seasons, _) => one("Winter, spring, summer and autumn follow each other, each with its own weather.", "Inverno, primavera, estate e autunno si alternano, ognuno con il suo tempo."),
+        (Setting::SeasonDays, _) => one("In days of the game. You stay as far into the season as you are.", "In giorni di gioco. Resti allo stesso punto della stagione."),
+        (Setting::FirstSeason, _) => one("If you change it, the year begins anew from today.", "Se la cambi, l'anno ricomincia da oggi."),
+        (Setting::SunTimes, "0") => one("The sun keeps the game's own times.", "Il sole segue gli orari del gioco."),
+        (Setting::SunTimes, _) => one("Long days in summer, short ones in winter.", "Giornate lunghe in estate, corte in inverno."),
         (Setting::FairShare, _) => shares("Settled sunny weather.", "Sole stabile."),
         (Setting::LightShare, _) => shares("Sun and clouds by turns.", "Sole e nuvole alternati."),
         (Setting::SunnyBreaks, _) => one("Sun between the showers when the weather is changeable.", "Sole tra un rovescio e l'altro quando il tempo è variabile."),
@@ -95,6 +107,8 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::Mixes, _) => one("How many weathers are two at once, such as clouds with some mist.", "Quante volte il tempo è doppio, come nuvole con un po' di foschia."),
         (Setting::Fades, "even") => one("One weather turns into the next in about a minute.", "Si passa da un tempo all'altro in circa un minuto."),
         (Setting::Fades, _) => one("One weather turns into the next in 3 to 6 minutes, sometimes more.", "Si passa da un tempo all'altro in 3-6 minuti, a volte di più."),
+        (Setting::Seasonal, "0") => one("Only the general version of each weather comes.", "Arriva solo la versione generale di ogni tempo."),
+        (Setting::Seasonal, _) if c.seasons => one("The season's own versions come too, and cooler, thinner and thicker ones.", "Arrivano anche le versioni della stagione, e altre più fresche, leggere o fitte."),
         (Setting::Seasonal, _) => one("Weathers of all seasons come, also cooler, thinner and thicker ones.", "Arriva il meteo di ogni stagione, anche più fresco, leggero o fitto."),
         (Setting::Sleep, "0") => one("The weather waits for you until you wake up.", "Il tempo si ferma e ti aspetta fino al risveglio."),
         (Setting::Sleep, _) => one("The weather goes on: you wake up in what was forecast.", "Il tempo va avanti: al risveglio trovi quello previsto."),
@@ -116,6 +130,7 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::TellTomorrow, _) => one("Tomorrow in a line, in the evening.", "La giornata di domani in una riga, la sera."),
         (Setting::TellStormAhead, _) => one("A storm or a hurricane has become likely on a day that isn't sure yet.", "Un temporale o un uragano è diventato probabile in un giorno ancora incerto."),
         (Setting::TellChanged, _) => one("A fine day of the next four is rainy now, or the other way round.", "Uno dei prossimi quattro giorni era bello e ora è piovoso, o viceversa."),
+        (Setting::TellSeason, _) => one("In the morning of its first day.", "La mattina del suo primo giorno."),
         (Setting::TellLongSpells, _) => one("Rain, grey skies or sun that stay for a day or so.", "Pioggia, grigio o sole che durano circa un giorno."),
     }
 }
@@ -138,6 +153,13 @@ fn value(s: Setting, c: &Config, l: Language, metric: bool) -> String {
         "even" => l.say("Quick", "Rapida"),
         "phone" => l.say("Message", "Messaggio"),
         "card" => l.say("Card", "Riquadro"),
+        "chapter" => l.say("Chapter's", "Del capitolo"),
+        "winter" => l.say("Winter", "Inverno"),
+        "spring" => l.say("Spring", "Primavera"),
+        "summer" => l.say("Summer", "Estate"),
+        "autumn" => l.say("Autumn", "Autunno"),
+        "random" => l.say("Random", "A caso"),
+        days if s == Setting::SeasonDays => return format!("{days} {}", l.say("days", "giorni")),
         _ if s == Setting::HeatFrom => {
             let c = c.alerts.heat_from;
             return if metric { format!("{c} °C") } else { format!("{:.0} °F", c as f32 * 1.8 + 32.0) };
@@ -256,7 +278,8 @@ pub(super) fn list_page(r: &Report, ui: Ui) -> Layout<'_> {
 /// Whether it does nothing, with the settings as they are.
 fn is_idle(s: Setting, c: &Config) -> bool {
     let of_alerts = Setting::ALERTS.contains(&s) && s != Setting::Alerts;
-    of_alerts && !c.alerts.on || s == Setting::HeatFrom && !c.alerts.heat
+    let of_seasons = matches!(s, Setting::SeasonDays | Setting::FirstSeason | Setting::SunTimes | Setting::TellSeason);
+    of_alerts && !c.alerts.on || s == Setting::HeatFrom && !c.alerts.heat || of_seasons && !c.seasons
 }
 
 fn one(c: &mut Canvas, y: f32, s: Setting, cfg: &Config, chosen: bool, r: &Report) {

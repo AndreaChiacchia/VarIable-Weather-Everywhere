@@ -87,6 +87,7 @@ fn main() {
             clock24: true,
             metric: true,
             sun: (6 * 60 + 30, 19 * 60 + 30),
+            seasons: None,
             wind: None,
             whose: Whose::Mod,
             sky: spans.first().and_then(|s| s.sky.clone()),

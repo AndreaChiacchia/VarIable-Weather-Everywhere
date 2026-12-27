@@ -29,6 +29,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/brain.rs` | The weather itself: spells, odds, mixes, the plan. It makes no game calls. |
 | `src/runtime.rs` | What runs every tick: it holds the plan against the game and moves the weather. |
 | `src/fade.rs` | Moving the sky from one weather to the next, and holding a mix. |
+| `src/season.rs` | The seasons: where the year is, what each does to the odds, their moods, the sun's times. |
+| `src/sun.rs` | Moving the game's sunrise and sunset, and the log of what becomes of them. |
 | `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
 | `src/names.rs` | The two names the game has for most weathers. |
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
@@ -88,6 +90,18 @@ cargo run --release --example simulate -- high 30000 42 25 20 normal rare 120 33
 The values are `variance`, the hours of play, a seed, `fair_share`, `light_share`, `sunny_breaks`,
 `long_spells`, how many real minutes an in-game day lasts, and `mixes`. All of them can be left out,
 from the end.
+
+`examples/simulate.rs` has no seasons. `examples/seasons.rs` plays years of them, and tells for each season how much
+sun, rain and storms it has, how many stormy days (the 5th, 10th, 50th, 90th and 95th of 100 years), storms out of the
+sun, cold fronts and hurricanes:
+
+```sh
+cargo run --release --example seasons -- 250 14 high 25 20
+```
+
+The values are the years (a hundred take about 50 seconds), the days in a season (`0`: no seasons, to compare),
+`variance`, `fair_share` and `light_share`. After a change of the odds in `src/season.rs`, put what it says into
+`Cycle::against_the_year`, which the season's page goes by, and into [weather.md](weather.md#the-seasons).
 
 `examples/clock_speeds.rs` plays the weather by a game's clock that runs as unevenly as the real one. It
 shows how long weathers and changes last in play by day and by night, and whether the hours told stay and
