@@ -6,6 +6,7 @@
 //! one the player sees; how far is found from what some weathers have now ([`clock`]).
 
 use crate::brain::{hash_name, joaat};
+use crate::season::Season;
 
 const DAY: i64 = 24 * 60;
 
@@ -133,6 +134,19 @@ impl ByHour {
     }
 }
 
+/// How warm the warmest hour of a clear day is, and that of a sunny one, in Celsius: with the versions of that
+/// season, or the general ones.
+pub fn warmest(season: Option<Season>) -> (f32, f32) {
+    let version = season.map_or("", |season| match season {
+        Season::Winter => "_w",
+        Season::Spring => "_sp",
+        Season::Summer => "_su",
+        Season::Autumn => "_au",
+    });
+    let top = |name: &str| Class::of(joaat(&format!("{name}{version}"))).map_or(0.0, |c| c.curve().0.iter().fold(0.0, |top: f32, p| top.max(p.1)));
+    (top("am_clear"), top("am_sunny"))
+}
+
 /// How warm the app says it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Heat {
@@ -188,6 +202,12 @@ mod tests {
         assert_eq!(clock(&tellers().map(|w| (w, 20.0))), None);
         assert_eq!(clock(&tellers().map(|w| (w, 0.0))), None);
         assert_eq!(clock(&[(joaat("am_haze"), 26.7)]), None);
+    }
+
+    #[test]
+    fn summer_has_the_warmest_hours() {
+        assert_eq!(warmest(None), (25.0, 28.0));
+        assert_eq!(Season::ALL.map(|season| warmest(Some(season))), [(25.0, 28.0), (28.0, 29.0), (32.0, 34.0), (29.0, 32.0)]);
     }
 
     #[test]

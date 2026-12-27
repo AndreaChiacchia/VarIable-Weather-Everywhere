@@ -7,6 +7,7 @@ use super::outlook::Chances;
 use super::report::{Change, Sort, Time};
 use crate::brain::{Kind, joaat};
 use crate::moon::Phase;
+use crate::season::{Mood, Season};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Language {
@@ -303,6 +304,85 @@ impl Language {
         format!("{} {day} {}", capital(self.weekday(weekday)), self.month(month))
     }
 
+    pub const fn season(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("Winter", "Inverno"),
+            Season::Spring => self.say("Spring", "Primavera"),
+            Season::Summer => self.say("Summer", "Estate"),
+            Season::Autumn => self.say("Autumn", "Autunno"),
+        }
+    }
+
+    pub const fn this_season(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("This winter", "Quest'inverno"),
+            Season::Spring => self.say("This spring", "Questa primavera"),
+            Season::Summer => self.say("This summer", "Quest'estate"),
+            Season::Autumn => self.say("This autumn", "Quest'autunno"),
+        }
+    }
+
+    pub const fn season_begins(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("Winter begins", "Inizia l'inverno"),
+            Season::Spring => self.say("Spring begins", "Inizia la primavera"),
+            Season::Summer => self.say("Summer begins", "Inizia l'estate"),
+            Season::Autumn => self.say("Autumn begins", "Inizia l'autunno"),
+        }
+    }
+
+    /// When a season comes that is `days` off, on that day: "Autumn from Sunday", or "Autumn in 8 days".
+    pub fn season_comes(self, season: Season, days: i64, weekday: &str) -> String {
+        let name = self.season(season);
+        match (self, days) {
+            (English, ..=1) => format!("{name} from tomorrow"),
+            (Italian, ..=1) => format!("{name} da domani"),
+            (English, 2..=6) => format!("{name} from {weekday}"),
+            (Italian, 2..=6) => format!("{name} da {}", weekday.to_lowercase()),
+            (English, _) => format!("{name} in {days} days"),
+            (Italian, _) => format!("{name} tra {days} giorni"),
+        }
+    }
+
+    /// What is special about one season.
+    pub const fn season_like(self, season: Season, mood: Mood) -> &'static str {
+        match (season, mood) {
+            (Season::Winter, Mood::Stormy) => self.say("A stormy winter", "Inverno agitato"),
+            (Season::Winter, Mood::Calm) => self.say("A calm winter", "Inverno tranquillo"),
+            (Season::Winter, Mood::Sunny) => self.say("A sunny winter", "Inverno soleggiato"),
+            (Season::Winter, Mood::Grey) => self.say("A grey winter", "Inverno grigio"),
+            (Season::Spring, Mood::Stormy) => self.say("A stormy spring", "Primavera agitata"),
+            (Season::Spring, Mood::Calm) => self.say("A calm spring", "Primavera tranquilla"),
+            (Season::Spring, Mood::Sunny) => self.say("A sunny spring", "Primavera di sole"),
+            (Season::Spring, Mood::Grey) => self.say("A grey spring", "Primavera grigia"),
+            (Season::Summer, Mood::Stormy) => self.say("A stormy summer", "Un'estate agitata"),
+            (Season::Summer, Mood::Calm) => self.say("A calm summer", "Un'estate tranquilla"),
+            (Season::Summer, Mood::Sunny) => self.say("A sunny summer", "Un'estate di sole"),
+            (Season::Summer, Mood::Grey) => self.say("A grey summer", "Un'estate grigia"),
+            (Season::Autumn, Mood::Stormy) => self.say("A stormy autumn", "Autunno agitato"),
+            (Season::Autumn, Mood::Calm) => self.say("A calm autumn", "Autunno tranquillo"),
+            (Season::Autumn, Mood::Sunny) => self.say("A sunny autumn", "Autunno di sole"),
+            (Season::Autumn, Mood::Grey) => self.say("A grey autumn", "Autunno grigio"),
+        }
+    }
+
+    /// Which day of so many it is: "day 10 of 14".
+    pub fn season_day(self, day: u32, days: u32) -> String {
+        format!("{} {day} {} {days}", self.say("day", "giorno"), self.say("of", "di"))
+    }
+
+    /// How much longer tomorrow is, or shorter: "4 min less tomorrow".
+    pub fn longer_tomorrow(self, minutes: i64) -> String {
+        let much = minutes.abs();
+        match (self, minutes) {
+            (_, 0) => self.say("The same tomorrow", "Domani uguale").into(),
+            (English, 1..) => format!("{much} min more tomorrow"),
+            (English, _) => format!("{much} min less tomorrow"),
+            (Italian, 1..) => format!("Domani {much} min in più"),
+            (Italian, _) => format!("Domani {much} min in meno"),
+        }
+    }
+
     /// How a day is that has most of a sort of weather.
     pub const fn mostly(self, sort: Sort) -> &'static str {
         match sort {
@@ -396,6 +476,11 @@ impl Language {
                 _ => format!("{moon} il {day} {}", self.month(month)),
             },
         }
+    }
+
+    /// "Full moon in 12 days".
+    pub fn moon_in(self, phase: Phase, days: i64) -> String {
+        format!("{} {} {days} {}", self.moon(phase, true), self.say("in", "tra"), self.say("days", "giorni"))
     }
 
     /// The moon comes up then, or goes down.

@@ -9,6 +9,10 @@ use crate::config::{self, Config, DEFAULT_INI};
 /// One that can be changed on the phone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Setting {
+    Seasons,
+    SeasonDays,
+    FirstSeason,
+    SunTimes,
     FairShare,
     LightShare,
     SunnyBreaks,
@@ -41,17 +45,24 @@ pub enum Setting {
     TellTomorrow,
     TellStormAhead,
     TellChanged,
+    TellSeason,
 }
 
 /// What a press goes through where any percentage can be had: 33 is what the file comes with.
 const MIXES: [u64; 7] = [0, 10, 20, 33, 50, 75, 100];
+/// The same for the length of a season (in-game days).
+const SEASON_DAYS: [u32; 8] = [4, 7, 10, 14, 21, 28, 60, 120];
 const SHARES: usize = 5;
 /// The same for the heat (degrees Celsius).
 const HEATS: std::ops::RangeInclusive<i32> = 20..=42;
 
 impl Setting {
     /// Those of the weather and those of the alerts, in the order the phone has them.
-    pub const WEATHER: [Setting; 10] = [
+    pub const WEATHER: [Setting; 14] = [
+        Setting::Seasons,
+        Setting::SeasonDays,
+        Setting::FirstSeason,
+        Setting::SunTimes,
         Setting::FairShare,
         Setting::LightShare,
         Setting::SunnyBreaks,
@@ -63,7 +74,7 @@ impl Setting {
         Setting::Seasonal,
         Setting::Sleep,
     ];
-    pub const ALERTS: [Setting; 20] = [
+    pub const ALERTS: [Setting; 21] = [
         Setting::Alerts,
         Setting::Look,
         Setting::TellHurricanes,
@@ -82,6 +93,7 @@ impl Setting {
         Setting::TellTomorrow,
         Setting::TellStormAhead,
         Setting::TellChanged,
+        Setting::TellSeason,
         Setting::TellLongSpells,
         Setting::TellTemperature,
     ];
@@ -93,6 +105,10 @@ impl Setting {
     /// What the file calls it.
     pub const fn key(self) -> &'static str {
         match self {
+            Setting::Seasons => "seasons",
+            Setting::SeasonDays => "season_days",
+            Setting::FirstSeason => "first_season",
+            Setting::SunTimes => "sun_times",
             Setting::FairShare => "fair_share",
             Setting::LightShare => "light_share",
             Setting::SunnyBreaks => "sunny_breaks",
@@ -123,6 +139,7 @@ impl Setting {
             Setting::TellTomorrow => "alert_tomorrow",
             Setting::TellStormAhead => "alert_storm_ahead",
             Setting::TellChanged => "alert_forecast_changed",
+            Setting::TellSeason => "alert_season",
         }
     }
 
@@ -131,6 +148,8 @@ impl Setting {
         let a = &c.alerts;
         Some(match self {
             Setting::Hurricanes => c.hurricanes,
+            Setting::Seasons => c.seasons,
+            Setting::SunTimes => c.sun_times,
             Setting::Seasonal => c.seasonal,
             Setting::Sleep => c.sleep,
             Setting::Alerts => a.on,
@@ -151,6 +170,7 @@ impl Setting {
             Setting::TellTomorrow => a.tomorrow,
             Setting::TellStormAhead => a.storm_ahead,
             Setting::TellChanged => a.changed,
+            Setting::TellSeason => a.season,
             _ => return None,
         })
     }
@@ -166,6 +186,8 @@ impl Setting {
             Setting::SunnyBreaks => c.sunny_breaks.name().into(),
             Setting::LongSpells => c.long_spells.name().into(),
             Setting::Variance => c.variance.name().into(),
+            Setting::SeasonDays => c.season_days.to_string(),
+            Setting::FirstSeason => c.first_season.name().into(),
             Setting::Mixes => c.mixes.to_string(),
             Setting::Fades => c.fades.name().into(),
             Setting::HeatFrom => c.alerts.heat_from.to_string(),
@@ -184,6 +206,8 @@ impl Setting {
             Setting::SunnyBreaks => words(&["off", "few", "normal", "many"]),
             Setting::LongSpells => words(&["off", "rare", "sometimes"]),
             Setting::Variance => words(&["low", "medium", "high", "extreme"]),
+            Setting::SeasonDays => SEASON_DAYS.map(|v| v.to_string()).into(),
+            Setting::FirstSeason => words(&["chapter", "winter", "spring", "summer", "autumn", "random"]),
             Setting::Mixes => MIXES.map(|v| v.to_string()).into(),
             Setting::Fades => words(&["even", "varied"]),
             Setting::HeatFrom => HEATS.map(|v| v.to_string()).collect(),
@@ -353,7 +377,7 @@ mod tests {
         let mut keys: Vec<_> = Setting::all().map(Setting::key).collect();
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), 30);
+        assert_eq!(keys.len(), 35);
     }
 
     #[test]

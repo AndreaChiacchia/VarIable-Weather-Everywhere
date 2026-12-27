@@ -1,5 +1,5 @@
 /* Guarded calls into the game: a fault (access violation, illegal instruction, ...) in game code
- * or in a read of game memory comes back as its exception code instead of ending the process.
+ * or in a read or write of game memory comes back as its exception code instead of ending the process.
  * Rust cannot catch Windows structured exceptions itself, so these few lines are C (MSVC __try).
  * Each guard wraps only the game call or the copy: no Rust frames sit between __try and the fault. */
 #include <windows.h>
@@ -31,6 +31,16 @@ int vwe_read(void *dst, const void *src, size_t n) {
         return 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         memset(dst, 0, n);
+        return (int)GetExceptionCode();
+    }
+}
+
+/* Copies n bytes to game memory. 0, or the exception code. */
+int vwe_write(void *dst, const void *src, size_t n) {
+    __try {
+        memcpy(dst, src, n);
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return (int)GetExceptionCode();
     }
 }

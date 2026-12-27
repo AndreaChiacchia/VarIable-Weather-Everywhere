@@ -54,6 +54,25 @@ pub unsafe fn vwe_read(dst: *mut c_void, src: *const c_void, n: usize) -> i32 {
     FAILED
 }
 
+/// Copies `n` bytes to game memory. 0, or [`FAILED`].
+///
+/// # Safety
+/// `src` has `n` bytes, and the game can take them at `dst`.
+pub unsafe fn vwe_write(dst: *mut c_void, src: *const c_void, n: usize) -> i32 {
+    let ok = match host() {
+        // SAFETY: the host checks the destination; the source is the caller's.
+        Some(h) => unsafe { (h.memory.write)(dst as usize, src as *const u8, n) },
+        // Without the host there is no game: the tests' own memory.
+        None if cfg!(test) => {
+            // SAFETY: as the caller vouches.
+            unsafe { std::ptr::copy_nonoverlapping(src as *const u8, dst as *mut u8, n) };
+            true
+        }
+        None => false,
+    };
+    if ok { 0 } else { FAILED }
+}
+
 /// A guarded call of a game function: its `rax`, or the signal it raised.
 ///
 /// # Safety

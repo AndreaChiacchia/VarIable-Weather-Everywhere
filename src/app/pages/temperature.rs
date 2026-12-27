@@ -88,7 +88,7 @@ fn graph(c: &mut Canvas, x: f32, y: f32, r: &Report, all: &[(i64, f32)], high: (
 
     // The nights are darker.
     for day in [-1, 0, 1].map(|d| (r.now.div_euclid(DAY) + d) * DAY) {
-        let (from, to) = ((day + r.sun.1).max(r.now), (day + DAY + r.sun.0).min(end));
+        let (from, to) = ((day + r.sun_on(day).1).max(r.now), (day + DAY + r.sun_on(day + DAY).0).min(end));
         if to > from {
             c.card(across(from), y - OVER, across(to) - across(from), h + OVER, 6.0, ([4, 18, 43], 0.3));
         }

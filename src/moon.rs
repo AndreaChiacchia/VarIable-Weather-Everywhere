@@ -272,6 +272,11 @@ impl Watch {
         Watch { at: At::find(img), ..Watch::default() }
     }
 
+    /// Where the game keeps how much of it is lit.
+    pub fn lit_at(&self) -> Option<usize> {
+        self.at.map(|at| at.lit)
+    }
+
     /// The moon, once it is known to come out as the game has it, and a line for the log now and then.
     /// `day`: sunrise and sunset, in minutes of the day.
     pub fn look(&mut self, day: (i64, i64), now: i64) -> (Option<Moon>, Option<String>) {

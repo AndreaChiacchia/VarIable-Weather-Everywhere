@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 use crate::log;
-use crate::os::{call_command, vwe_cas_ptr, vwe_call_i32_u32, vwe_call_void, vwe_call_void_u8, vwe_call_void_u32_u8, vwe_read};
+use crate::os::{call_command, vwe_cas_ptr, vwe_call_i32_u32, vwe_call_void, vwe_call_void_u8, vwe_call_void_u32_u8, vwe_read, vwe_write};
 
 /// The build this was made for: `game_scarlett_master.exe` 1.0.2.1 (PE timestamp).
 pub const KNOWN_BUILD: u32 = 1_794_606_036;
@@ -45,6 +45,12 @@ pub fn read<T: Copy + Default>(addr: usize) -> Option<T> {
     // SAFETY: the copy is guarded; `v` is ours.
     let code = unsafe { vwe_read(&mut v as *mut T as *mut c_void, addr as *const c_void, size_of::<T>()) };
     (code == 0).then_some(v)
+}
+
+/// Writes a `T` to game memory; `false` if that faulted. `T`: plain numbers, as the game has them there.
+pub fn write<T: Copy>(addr: usize, v: &T) -> bool {
+    // SAFETY: the copy is guarded, from a value of ours.
+    addr >= 0x1_0000 && unsafe { vwe_write(addr as *mut c_void, v as *const T as *const c_void, size_of::<T>()) } == 0
 }
 
 fn read_bytes(addr: usize, n: usize) -> Option<Vec<u8>> {
@@ -647,6 +653,9 @@ pub struct Engine {
 }
 
 pub const WEATHER_TYPE_SIZE: usize = 56;
+/// A season of the game's table, and one of its parts ("cycles").
+const SEASON_SIZE: usize = 24;
+const SEASON_PART_SIZE: usize = 40;
 
 impl Engine {
     pub fn find(img: &Image) -> Engine {
@@ -736,27 +745,21 @@ impl Engine {
             .collect()
     }
 
-    /// The game's seasons and their cycles (name hashes); empty until its weather data is loaded.
-    pub fn season_table(&self) -> Vec<(u32, Vec<u32>)> {
+    /// The game's seasons and the records of their parts ("cycles"), as they are: ten numbers each, the name
+    /// hash first. Empty until its weather data is loaded.
+    pub fn season_records(&self) -> Vec<(u32, Vec<[u32; 10]>)> {
         let Some((count_at, table_at)) = self.seasons else { return Vec::new() };
         let (Some(n), Some(t)) = (read::<u16>(count_at), read::<usize>(table_at)) else { return Vec::new() };
         if !plausible(t) || n > 64 {
             return Vec::new();
         }
-        let mut out = Vec::new();
-        for i in 0..n as usize {
-            let e = t + 24 * i;
-            let (Some(season), Some(cycles), Some(count)) = (read::<u32>(e), read::<usize>(e + 8), read::<u16>(e + 16)) else {
-                continue;
-            };
-            let list = if plausible(cycles) && count <= 64 {
-                (0..count as usize).filter_map(|j| read::<u32>(cycles + 40 * j)).collect()
-            } else {
-                Vec::new()
-            };
-            out.push((season, list));
-        }
-        out
+        let season = |i: usize| {
+            let e = t + SEASON_SIZE * i;
+            let (season, parts, count) = (read::<u32>(e)?, read::<usize>(e + 8)?, read::<u16>(e + 16)?);
+            let there = plausible(parts) && count <= 64;
+            Some((season, (0..if there { count as usize } else { 0 }).filter_map(|j| read(parts + SEASON_PART_SIZE * j)).collect()))
+        };
+        (0..n as usize).filter_map(season).collect()
     }
 
     /// The game's index for a weather name hash (`None`: no such type, or no verified function).

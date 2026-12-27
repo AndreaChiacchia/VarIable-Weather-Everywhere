@@ -45,6 +45,9 @@ fn one(c: &mut Canvas, y: f32, r: &Report, told: &Told, today: bool) {
     if alert.topic.is_danger() {
         c.card(LEFT + 12.0, y + 12.0, 66.0, 66.0, ROUND, RED);
     }
+    if let Icon::Season(season) = alert.icon {
+        c.card(LEFT + 12.0, y + 12.0, 66.0, 66.0, ROUND, (season_ink(season).0, 0.22));
+    }
     c.icon(alert.icon, LEFT + 16.0, y + 16.0, 58.0);
     let at = r.time(told.at);
     let right = RIGHT - 20.0;

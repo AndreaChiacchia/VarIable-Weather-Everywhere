@@ -23,9 +23,11 @@ use crate::names::Names;
 use crate::phone::{MOST_HOURS, Pace, Question, hour_of};
 use crate::rain::{self, RainFix};
 use crate::schedule::{NEAR_MIN, Next, Schedule, Seen, Whose};
+use crate::season;
 use crate::skip::{self, Moved, Skips};
 use crate::stand_in;
 use crate::state::{self, State};
+use crate::sun::{self, Sun};
 use crate::{dlog, log, os};
 
 /// The story-mission controller script: loaded while a story mission runs (VIper's finding), and in
@@ -95,6 +97,8 @@ pub struct Runtime {
     pub clouds: Option<Clouds>,
     /// The moon in the game's sky, for the phone's app.
     pub moon: moon::Watch,
+    /// Sunrise and sunset, moved to those of the season.
+    pub sun: Sun,
     last_clouds: u64,
     seed: u64,
     possible: bool,
@@ -331,6 +335,7 @@ impl Runtime {
             seed,
             clouds: None,
             moon: moon::Watch::default(),
+            sun: Sun::default(),
             last_clouds: 0,
             possible: false,
             weather: None,
@@ -598,6 +603,15 @@ impl Runtime {
                 self.cfg.mixes,
                 if self.fast() { "; DEVELOPMENT FAST CLOCK: the weather runs twice as fast" } else { "" }
             );
+            log!(
+                "seasons: {}",
+                if self.cfg.seasons {
+                    let (days, first) = (self.cfg.season_days, self.cfg.first_season.name());
+                    format!("{days} in-game days each, first = {first}, sunrise and sunset {}", if self.cfg.sun_times { "by them" } else { "the game's own" })
+                } else {
+                    "none, the same odds all year".into()
+                }
+            );
         } else {
             log!("the mod can't run in this build (a command or engine function it needs is missing)");
         }
@@ -608,11 +622,12 @@ impl Runtime {
     fn tuning(&self) -> brain::Tuning {
         let per = brain::WEATHER_MINUTES_PER_REAL_MINUTE;
         let c = &self.cfg;
-        brain::Tuning::new(c.variance, c.hurricanes, c.fair_share, (c.spell_minutes_min * per, c.spell_minutes_max * per), self.fast())
+        let tuning = brain::Tuning::new(c.variance, c.hurricanes, c.fair_share, (c.spell_minutes_min * per, c.spell_minutes_max * per), self.fast())
             .with_sun(c.light_share, c.sunny_breaks)
             .with_long(c.long_spells)
             .with_fades(c.fades)
-            .with_mixes(c.mixes)
+            .with_mixes(c.mixes);
+        if c.seasons { tuning.with_seasons(c.season_days, c.first_season) } else { tuning }
     }
 
     /// The player has changed settings on the phone.
@@ -665,19 +680,11 @@ impl Runtime {
         self.data_ready = true;
         let names: Vec<String> = types.iter().map(|&h| format!("{} ({h:#010x})", brain::hash_name(h))).collect();
         log!("the game's weather is loaded: {} types: {}", types.len(), names.join(", "));
-        let table = self.eng.season_table();
-        if !table.is_empty() {
-            let list: Vec<String> = table
-                .iter()
-                .map(|(s, cycles)| {
-                    format!(
-                        "{} [{}]",
-                        brain::season_name(*s, 0).split(' ').next().unwrap_or("?"),
-                        cycles.iter().map(|c| format!("{c:#010x}")).collect::<Vec<_>>().join(" ")
-                    )
-                })
-                .collect();
-            dlog!("the game's seasons and their cycles: {}", list.join("; "));
+        // (The number of each part is its name; one of the others is its day of the year, which may be what the
+        // game has its sunrise and sunset from.)
+        for (season, parts) in self.eng.season_records() {
+            let parts: Vec<String> = parts.iter().map(|p| p.map(|v| format!("{v:x}")).join(" ")).collect();
+            log!("the game's {} has {} parts: {}", brain::season_name(season, 0).split(' ').next().unwrap_or("?"), parts.len(), parts.join(" / "));
         }
         if self.cfg.dev {
             let presets = self.eng.sky_presets();
@@ -748,6 +755,7 @@ impl Runtime {
         if available.iter().filter(|k| !k.is_fair()).count() >= 3 {
             let mut engine = brain::Engine::new(self.tuning(), self.seed, available);
             (engine.seasonal, engine.seasonal_only, engine.hours) = (seasonal, seasonal_only, self.hours);
+            engine.chapter = self.story_season.and_then(|s| season::Season::of_game(s.season));
             engine.in_game = self.there.all();
             let clock_min = self.clock.min();
             if let Some(saved) = self.pending.take() {
@@ -1113,6 +1121,38 @@ impl Runtime {
             None => "new".into(),
         };
         log!("the forecast: today and tomorrow are sure, days {} to {} a draft, {draft}. Just now {}% of the midnights change some of it", brain::SURE_DAYS, brain::SURE_DAYS + brain::DRAFT_DAYS - 1, w.unrest.percent());
+        if let Some(seasons) = w.seasons_by_the_clock() {
+            let now = seasons.at(w.hours.game_min(look.clock_min), clock::DAY);
+            let c = w.climate(look.clock_min);
+            log!(
+                "the season: {}, day {} of {}; the odds: sun {:+.2}, settled {:+.2}, storms {:+.2}, sudden {:+.2}, unrest {:+.2}",
+                now.season().name(),
+                now.day(),
+                now.days,
+                c.sun,
+                c.fair,
+                c.storms,
+                c.sudden,
+                c.unrest
+            );
+        }
+    }
+
+    /// The sun keeps the times of the season, and the game's own in missions.
+    fn keep_sun(&mut self, now: u64, game_min: i64, quiet: bool) {
+        if !self.data_ready {
+            return;
+        }
+        // SAFETY: no arguments.
+        let unseen = quiet && unsafe { self.n.bool(id::IS_SCREEN_FADED_OUT) == Some(true) || self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) == Some(true) };
+        let mission = self.mission_busy || self.mission == Mission::Yes;
+        let seasons = self.weather.as_ref().filter(|_| self.cfg.sun_times && !mission).and_then(brain::Engine::seasons_by_the_clock);
+        let want = seasons.map(|s| s.sun_on(game_min, clock::DAY));
+        let n = &mut self.n;
+        let lines = self.sun.tick(sun::Now { ms: now, game_min, unseen }, want, || sun_told(n));
+        for line in lines {
+            log!("{line}");
+        }
     }
 
     /// How likely what is on the days that aren't sure, for the app.
@@ -1309,27 +1349,26 @@ impl Runtime {
             ..sky
         });
         // SAFETY: on a script's thread, as its caller is; no arguments.
-        let (clock24, metric, rises, sets, wind) = unsafe {
+        let (clock24, metric, wind) = unsafe {
             let mut bits = |id| self.n.ask(id, &[]).map(|r| r[0]);
             let flag = |r: Option<u64>| r.is_none_or(|r| r & 0xFF != 0);
             let number = |r: Option<u64>| r.map(|r| f32::from_bits(r as u32)).filter(|v| v.is_finite());
             (
                 flag(bits(id::SHOULD_USE_24_HOUR_CLOCK)),
                 flag(bits(id::SHOULD_USE_METRIC_TEMPERATURE)),
-                number(bits(id::GET_SUNRISE_TIME)),
-                number(bits(id::GET_SUNSET_TIME)),
                 number(bits(id::GET_WIND_SPEED)),
             )
         };
-        let sun = match (rises, sets) {
-            (Some(up), Some(down)) if 0.0 < up && up < down && down < 24.0 => (up, down),
-            _ => (6.5, 19.5),
-        };
-        let sun = ((sun.0 * 60.0) as i64, (sun.1 * 60.0) as i64);
+        let sun = sun_told(&mut self.n).filter(|&(up, down)| 0.0 < up && up < down && down < 24.0).unwrap_or((6.5, 19.5));
+        let sun = ((sun.0 * 60.0).round() as i64, (sun.1 * 60.0).round() as i64);
         let (moon, line) = self.moon.look(sun, game_min);
         if let Some(line) = line {
             log!("{line}");
         }
+        let seasons = self.weather.as_ref().and_then(|w| {
+            let (sun, hurricanes) = (self.cfg.sun_times && self.sun.holds(), self.cfg.hurricanes);
+            w.seasons_by_the_clock().map(|cycle| report::Seasons { cycle, sun, own: !w.seasonal.is_empty(), hurricanes })
+        });
         let language = self.language();
         if !std::mem::replace(&mut self.words_logged, true) {
             // SAFETY: as above.
@@ -1345,6 +1384,7 @@ impl Runtime {
             clock24,
             metric,
             sun,
+            seasons,
             moon,
             wind: wind.filter(|v| (0.0..200.0).contains(v)).map(|v| (v * if metric { 3.6 } else { 2.237 }).round() as u32),
             whose,
@@ -1851,6 +1891,9 @@ impl Runtime {
                     log!("chapter season: {}", now.name);
                 }
                 self.story_season = Some(now);
+                if let Some(engine) = &mut self.weather {
+                    engine.chapter = season::Season::of_game(now.season);
+                }
             }
         }
         let Some(want) = self.story_season else { return };
@@ -2091,6 +2134,7 @@ impl Runtime {
         let skipped = moved.is_some_and(|moved| self.clock_moved(moved, &mut look));
         self.last_look = Some((look, game_min));
         self.keep_schedule(moved.is_some() || self.jumped.is_some(), skipped);
+        self.keep_sun(now, game_min, quiet);
         if moved.is_some() {
             return; // what was read before may no longer hold
         }
@@ -2248,6 +2292,13 @@ impl Runtime {
             crate::hook::stop("20 faults in game commands");
         }
     }
+}
+
+/// When the sun rises and sets, by the game's commands (hours of the day).
+fn sun_told(n: &mut Natives) -> Option<(f32, f32)> {
+    // SAFETY: on a script's thread, as its caller is; no arguments, lookups.
+    let mut hours = |id| unsafe { n.ask(id, &[]) }.map(|r| f32::from_bits(r[0] as u32)).filter(|v| v.is_finite());
+    Some((hours(id::GET_SUNRISE_TIME)?, hours(id::GET_SUNSET_TIME)?))
 }
 
 pub fn install(rt: Runtime) {

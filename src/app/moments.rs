@@ -221,7 +221,8 @@ impl Report {
 
     /// Those of one day, and of the night after it.
     fn moments_of(&self, line: &Line, day: i64) -> Vec<Moment> {
-        let (rise, set, midnight) = (day + self.sun.0, day + self.sun.1, day + DAY);
+        let ((rise, set), midnight) = (self.sun_on(day), day + DAY);
+        let (rise, set, next_rise) = (day + rise, day + set, midnight + self.sun_on(midnight).0);
         let mut all = Vec::new();
         let mut add = |what, run: Option<Run>| all.extend(run.map(|run| run.moment(what)));
 
@@ -234,8 +235,8 @@ impl Report {
             }
         }
         add(What::Cosy, line.best((day + 7 * HOUR, set + HOUR / 2), steady, 3 * HOUR));
-        add(What::Neon, line.best((set + HOUR / 2, rise + DAY - HOUR / 2), rainy, 45));
-        add(What::Moody, line.best((set + HOUR / 2, rise + DAY - 2 * HOUR), |sky| sky.kind == Kind::Fog, 45));
+        add(What::Neon, line.best((set + HOUR / 2, next_rise - HOUR / 2), rainy, 45));
+        add(What::Moody, line.best((set + HOUR / 2, next_rise - 2 * HOUR), |sky| sky.kind == Kind::Fog, 45));
         add(What::Lightning, line.best((day, midnight), lightning, 20));
         add(What::Walk, self.cool_evening(line, day, (set - HOUR / 2, midnight)));
 
@@ -245,7 +246,7 @@ impl Report {
         add(What::Sunrise, seen(rise, rise + GLOW).map(|sky| around(rise - 10, rise + GLOW, sky)));
         add(What::Sunset, seen(set - GLOW, set).filter(|_| set > self.now).map(|sky| around(set - GLOW, set + 10, sky)));
 
-        let stars = line.best((set + HOUR, rise + DAY - HOUR), fair, 2 * HOUR);
+        let stars = line.best((set + HOUR, next_rise - HOUR), fair, 2 * HOUR);
         let full = |run: &Run| self.moon.is_some_and(|m| m.is_up((run.from + run.to) / 2) && m.phase(self.sun, midnight).0 == Phase::Full);
         let full = stars.as_ref().is_some_and(full);
         add(if full { What::FullMoon } else { What::Stars }, stars);
@@ -459,7 +460,7 @@ impl Moment {
             }
             What::Neon => [format!("{name}, {}", l.say("good for photos", "belle foto")), l.say("Good for photos", "Belle foto").into()],
             What::Moody => same(l.say("City lights in the fog", "Le luci nella nebbia")),
-            What::Dawn => same(&l.sun_rises(&r.time(r.sun.0))),
+            What::Dawn => same(&l.sun_rises(&r.time(r.sun_on(self.to).0))),
         }
     }
 }

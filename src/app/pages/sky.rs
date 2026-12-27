@@ -25,7 +25,7 @@ const LARGE: f32 = 46.0;
 const NIGHTS: i64 = 7;
 const MOON: f32 = TITLE + 146.0 + 2.0 + 108.0;
 
-fn long(minutes: i64) -> String {
+pub(super) fn long(minutes: i64) -> String {
     format!("{} h {:02} min", minutes / 60, minutes % 60)
 }
 
@@ -36,7 +36,9 @@ pub(super) fn sky_page(r: &Report) -> Layout<'_> {
     let tall = GROUND + if night { 140.0 } else { 112.0 };
     page.add(0.0, tall, None, move |c, y| {
         c.rect(0.0, y, WIDTH as f32, tall, BODY);
-        c.text(&l.date(calendar(r.now)), 28.0, y + 16.0, 32.0, 26.0, Weight::Medium, Align::Left);
+        // (The mod's seasons don't go by the game's date: that may be in August in their winter.)
+        let date = if r.seasons.is_some() { r.weekday(r.now) } else { l.date(calendar(r.now)) };
+        c.text(&date, 28.0, y + 16.0, 32.0, 26.0, Weight::Medium, Align::Left);
         ways(c, y + GROUND, r, night);
     });
     if let Some(moon) = r.moon {
@@ -83,14 +85,19 @@ impl Path {
     }
 }
 
+/// The sunset before and the sunrise after now, by night.
+fn around(r: &Report) -> (i64, i64) {
+    let night = r.midnight();
+    (night - DAY + r.sun_on(night - 1).1, night + r.sun_on(night).0)
+}
+
 /// What the words over the ground tell: the next sunset or sunrise, or by night what the moon does before.
 fn next(r: &Report, night: bool) -> (&'static str, i64) {
-    let (l, of_day) = (r.language, r.now.rem_euclid(DAY));
-    let comes = |at: i64| r.now + (at - of_day).rem_euclid(DAY);
+    let l = r.language;
     if !night {
-        return (l.say("Sunset at", "Tramonto alle"), comes(r.sun.1));
+        return (l.say("Sunset at", "Tramonto alle"), r.now.div_euclid(DAY) * DAY + r.sun.1);
     }
-    let rise = comes(r.sun.0);
+    let rise = around(r).1;
     match r.moon.and_then(|moon| Some((moon.is_up(r.now), moon.next_turn(r.now)?))) {
         Some((true, at)) if at < rise => (l.say("Moonset at", "Luna fino alle"), at),
         Some((false, at)) if at < rise => (l.say("Moonrise at", "Luna dalle"), at),
@@ -100,9 +107,10 @@ fn next(r: &Report, night: bool) -> (&'static str, i64) {
 
 /// The sun and the moon on their ways, over the ground at `base` and under it.
 fn ways(c: &mut Canvas, base: f32, r: &Report, night: bool) {
-    let (l, middle, (rise, set)) = (r.language, WIDTH as f32 / 2.0, r.sun);
-    let of_day = r.now.rem_euclid(DAY);
-    let part = if night { (of_day - set).rem_euclid(DAY) as f32 / (DAY - set + rise) as f32 } else { (of_day - rise) as f32 / (set - rise) as f32 };
+    let (l, middle, today) = (r.language, WIDTH as f32 / 2.0, r.now.div_euclid(DAY) * DAY);
+    let (set, rise) = if night { around(r) } else { (today + r.sun.1, today + r.sun.0) };
+    let (from, to) = (rise.min(set), rise.max(set));
+    let part = (r.now - from) as f32 / (to - from) as f32;
     // From the left over the ground, and back under it.
     let day = |part: f32| (middle - R * (PI * part).cos(), base - R * (PI * part).sin());
     let back = |part: f32| (middle + R * (PI * part).cos(), base + UNDER * (PI * part).sin());
@@ -167,11 +175,15 @@ fn percent(lit: f32) -> i64 {
     (lit * 100.0).round() as i64
 }
 
-/// The next new or full moon: on a day of this week, or a date.
+/// The next new or full moon: on a day of this week, or a date. (Beside the mod's seasons there are no dates.)
 fn next_big(r: &Report, moon: &Moon, midnight: i64) -> Option<String> {
     let (phase, on) = moon.next_big(r.sun, midnight)?;
+    let days = (on - midnight) / DAY;
+    if r.seasons.is_some() && days >= 7 {
+        return Some(r.language.moon_in(phase, days));
+    }
     // (A night is of the day it begins on.)
-    Some(r.language.moon_on(phase, on - midnight < 7 * DAY, calendar(on - DAY)))
+    Some(r.language.moon_on(phase, days < 7, calendar(on - DAY)))
 }
 
 fn tonight(c: &mut Canvas, y: f32, r: &Report, moon: &Moon) {
@@ -204,8 +216,9 @@ fn tonight(c: &mut Canvas, y: f32, r: &Report, moon: &Moon) {
 mod tests {
     use super::super::tests::shown;
     use super::*;
-    use crate::app::report::tests::{NOW, stormy};
+    use crate::app::report::tests::{NOW, in_season, stormy};
     use crate::brain::clock_minutes;
+    use crate::season::Season;
 
     /// 27 August 2019 at this hour, with the moon of that night.
     fn on(hour: u32) -> Report {
@@ -223,9 +236,14 @@ mod tests {
         assert_eq!(said(&r, r.midnight()), "New moon on Thursday");
         let later = r.midnight() + 5 * DAY;
         assert!(said(&r, later).starts_with("Full moon on 1"), "{}", said(&r, later));
-        let italian = Report { language: Language::Italian, ..r };
+        let italian = Report { language: Language::Italian, ..r.clone() };
         assert_eq!(said(&italian, italian.midnight()), "Luna nuova giovedì");
         assert!(said(&italian, later).starts_with("Luna piena il 1") && said(&italian, later).ends_with(" settembre"));
+        // The mod's seasons have no dates, but the days of the week.
+        let [english, italian] = [Language::English, Language::Italian].map(|language| Report { language, ..in_season(r.clone(), Season::Winter, 5) });
+        assert_eq!(said(&english, english.midnight()), "New moon on Thursday");
+        assert!(said(&english, later).starts_with("Full moon in 1") && said(&english, later).ends_with(" days"), "{}", said(&english, later));
+        assert!(said(&italian, later).starts_with("Luna piena tra 1") && said(&italian, later).ends_with(" giorni"));
     }
 
     /// The words that can be over the ground.

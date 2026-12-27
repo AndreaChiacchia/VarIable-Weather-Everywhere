@@ -10,6 +10,7 @@ use crate::clock::MOST_ON;
 use crate::config;
 use crate::heat::Heat;
 use crate::moon::Phase;
+use crate::season::Season;
 
 const HOUR: i64 = 60;
 /// How long before it comes most of it is told, a hurricane or a tropical storm at first, and heat, in
@@ -91,6 +92,8 @@ pub enum Topic {
     StormAhead,
     /// A day that was fine is a rainy one now, or the other way round.
     Changed,
+    /// One of the mod's seasons begins.
+    Season,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -173,7 +176,7 @@ impl Grade {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 18] = [
+    pub const ALL: [Topic; 19] = [
         Topic::Hurricane,
         Topic::TropicalStorm,
         Topic::Storm,
@@ -192,6 +195,7 @@ impl Topic {
         Topic::Tomorrow,
         Topic::StormAhead,
         Topic::Changed,
+        Topic::Season,
     ];
 
     const fn wanted(self, s: &config::Alerts) -> bool {
@@ -213,6 +217,7 @@ impl Topic {
             Topic::Tomorrow => s.tomorrow,
             Topic::StormAhead => s.storm_ahead,
             Topic::Changed => s.changed,
+            Topic::Season => s.season,
         }
     }
 
@@ -241,6 +246,7 @@ pub struct Kept {
     morning_of: Option<i64>,
     evening_of: Option<i64>,
     ahead_of: Option<i64>,
+    season_of: Option<(i64, Season)>,
     days: Vec<(i64, Sort)>,
     stormy: Vec<(i64, bool)>,
 }
@@ -262,6 +268,7 @@ impl Kept {
         for (key, day) in [("heat", self.heat_of), ("morning", self.morning_of), ("evening", self.evening_of), ("ahead", self.ahead_of)] {
             day.into_iter().for_each(|day| line(key, day.to_string()));
         }
+        self.season_of.iter().for_each(|(day, season)| line("season", format!("{day} {}", season.name())));
         self.days.iter().for_each(|(day, sort)| line("day", format!("{day} {sort:?}")));
         self.stormy.iter().for_each(|(day, rough)| line("storm", format!("{day} {}", if *rough { "hurricane" } else { "storm" })));
         text
@@ -284,6 +291,7 @@ impl Kept {
                 "morning" => kept.morning_of = Some(n),
                 "evening" => kept.evening_of = Some(n),
                 "ahead" => kept.ahead_of = Some(n),
+                "season" => kept.season_of = Season::parse(what).map(|season| (n, season)),
                 "day" if kept.days.len() < MOST => kept.days.extend(Sort::ALL.into_iter().find(|s| format!("{s:?}") == what).map(|s| (n, s))),
                 "storm" if kept.stormy.len() < MOST => kept.stormy.push((n, what == "hurricane")),
                 _ => {}
@@ -329,6 +337,8 @@ pub struct Alerts {
     /// The day whose evening told of tomorrow, and the one on which the days ahead were last told of.
     evening_of: Option<i64>,
     ahead_of: Option<i64>,
+    /// The season last told of, and the day it began.
+    season_of: Option<(i64, Season)>,
     /// What the days to come were like as the player knows them, by the midnight each begins at, and those told
     /// of with a storm, or with a hurricane.
     days: Vec<(i64, Sort)>,
@@ -368,8 +378,8 @@ impl Alerts {
     /// What is to last over a restart. `None` until there is any.
     pub fn kept(&self) -> Option<Kept> {
         let (days, stormy) = (self.days.clone(), self.stormy.clone());
-        let now = self.seen.map(|at| Kept { at, heat_of: self.heat_of, morning_of: self.morning_of, evening_of: self.evening_of, ahead_of: self.ahead_of, days, stormy });
-        self.kept.clone().or(now)
+        let Alerts { heat_of, morning_of, evening_of, ahead_of, season_of, .. } = *self;
+        self.kept.clone().or(self.seen.map(|at| Kept { at, heat_of, morning_of, evening_of, ahead_of, season_of, days, stormy }))
     }
 
     /// Goes on from there at the first look.
@@ -382,7 +392,7 @@ impl Alerts {
     fn take_over(&mut self, now: i64) {
         if let Some(kept) = self.kept.take().filter(|kept| (-DAY..=MOST_ON).contains(&(now - kept.at))) {
             (self.heat_of, self.morning_of, self.evening_of, self.ahead_of) = (kept.heat_of, kept.morning_of, kept.evening_of, kept.ahead_of);
-            (self.days, self.stormy) = (kept.days, kept.stormy);
+            (self.season_of, self.days, self.stormy) = (kept.season_of, kept.days, kept.stormy);
         }
     }
 
@@ -396,6 +406,7 @@ impl Alerts {
             woke: self.woke,
             rains: self.rains,
             murky: self.murky,
+            season_of: self.season_of,
             retuned: self.retuned,
             ..Alerts::new(self.settings)
         };
@@ -445,6 +456,7 @@ impl Alerts {
             .or_else(|| if calm { self.rain_ending(r) } else { None })
             .or_else(|| if calm { self.sudden(r) } else { None })
             // (These can wait.)
+            .or_else(|| if calm { self.season(r) } else { None })
             .or_else(|| if calm { self.evening(r) } else { None })
             .or_else(|| if since >= APART_MS { self.days_ahead(r) } else { None })?;
         self.last = Some((now_ms, alert.topic));
@@ -485,6 +497,7 @@ impl Alerts {
         all.push(sample(Topic::StormAhead, l.likely(&day, 0.6), Icon::Storm));
         all.push(Alert { title: l.say("Hurricane possible", "Uragano possibile").into(), ..sample(Topic::StormAhead, l.likely(&day, 0.3), Icon::Hurricane) });
         all.push(sample(Topic::Changed, l.is_now(&day, Sort::Rain), Icon::Rain));
+        all.extend(Season::ALL.map(|season| begins(season, r)));
         let evening = day_in_a_line(r, r.tomorrow() + UP.0, r.tomorrow() + UP.1);
         all.extend(evening.map(|(words, warm, icon)| Alert { title: l.tomorrow(warm), ..sample(Topic::Tomorrow, words, icon) }));
         all.insert(9, today(r, r.now + 14 * HOUR).unwrap_or_else(|| sample(Topic::Morning, String::new(), Icon::SunCloud)));
@@ -692,6 +705,17 @@ impl Alerts {
         Some(Alert { topic: Topic::Tomorrow, title: r.language.tomorrow(warm), words, icon })
     }
 
+    /// A new season, on its first day.
+    fn season(&mut self, r: &Report) -> Option<Alert> {
+        let now = r.season(r.now).filter(|now| now.day() == 1 && Topic::Season.wanted(&self.settings))?;
+        let of = Some((r.now.div_euclid(DAY), now.season()));
+        if !(DAWN..EVENING).contains(&r.now.rem_euclid(DAY)) || self.season_of == of {
+            return None;
+        }
+        self.season_of = of;
+        Some(begins(now.season(), r))
+    }
+
     /// Takes in what the days to come are like now, where the player isn't told of a change.
     fn see_days(&mut self, r: &Report) {
         // (They may still be on their way to being drawn: a few seconds later the chances are there, too.)
@@ -860,6 +884,18 @@ fn today(r: &Report, to: i64) -> Option<Alert> {
     Some(Alert { topic: Topic::Morning, title: r.language.today(warm), words, icon })
 }
 
+/// A season begins, and what it is like.
+fn begins(season: Season, r: &Report) -> Alert {
+    let l = r.language;
+    let words = match season {
+        Season::Winter => l.say("Cool, with clear skies", "Fresco e cieli sereni"),
+        Season::Spring => l.say("Mild, with some showers", "Mite, con dei rovesci"),
+        Season::Summer => l.say("Hot, with sudden storms", "Caldo, tuoni improvvisi"),
+        Season::Autumn => l.say("Grey, with long rain", "Grigio, piogge lunghe"),
+    };
+    Alert { topic: Topic::Season, title: l.season_begins(season).into(), words: words.into(), icon: Icon::Season(season) }
+}
+
 /// Tomorrow, and the days behind it: the midnight each begins at, what it is like, and the chances of one that
 /// isn't sure.
 fn days(r: &Report) -> impl Iterator<Item = (i64, Sort, Option<Chances>)> {
@@ -920,6 +956,7 @@ fn title(topic: Topic, r: &Report) -> &'static str {
         Topic::Tomorrow => l.say("Tomorrow", "Domani"),
         Topic::StormAhead => l.say("Storm on the way", "Temporale in arrivo"),
         Topic::Changed => l.say("Forecast changed", "Previsione cambiata"),
+        Topic::Season => l.say("A new season", "Nuova stagione"),
     }
 }
 
@@ -942,7 +979,7 @@ fn days_of(spell: SpellKind, r: &Report) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::super::report::Span;
-    use super::super::report::tests::{NOW, sky, with};
+    use super::super::report::tests::{NOW, in_season, sky, with};
     use super::super::words::Language;
     use super::*;
     use crate::brain::joaat;
@@ -955,7 +992,7 @@ mod tests {
     }
 
     fn every() -> config::Alerts {
-        config::Alerts { moments: false, full_moon: false, tomorrow: false, storm_ahead: false, changed: false, ..Default::default() }
+        config::Alerts { moments: false, full_moon: false, tomorrow: false, storm_ahead: false, changed: false, season: false, ..Default::default() }
     }
 
     type Shown = (i64, String, String);
@@ -1308,6 +1345,33 @@ mod tests {
     }
 
     #[test]
+    fn a_season_is_told_in_the_morning_of_its_first_day() {
+        let settings = config::Alerts { season: true, morning: true, ..usual() };
+        let plan = [(0, Clouds)];
+        // It is 18:03 on the last day of summer, and played on for two days, with a restart at noon.
+        let on = |min: i64| in_season(at(&plan, min), Season::Summer, 14 + (min + 18 * 60 + 3).div_euclid(DAY));
+        let play = |a: &mut Alerts, minutes: std::ops::Range<i64>| -> Vec<(i64, Topic, String)> {
+            let told = minutes.filter_map(|min| Some((min, a.look(&on(min), min as u64 * 5_000, true)?)));
+            told.map(|(min, alert)| (min, alert.topic, alert.title)).collect()
+        };
+        let mut a = Alerts::new(settings);
+        let told = play(&mut a, 0..1_077);
+        // (05:00 is minute 657, and breakfast 777.)
+        assert_eq!((told[0].0, told[0].1, told[0].2.as_str()), (657, Topic::Season, "Autumn begins"));
+        assert_eq!(told.iter().map(|t| t.1).collect::<Vec<_>>(), [Topic::Season, Topic::Morning]);
+        let mut again = Alerts::new(settings);
+        again.recall(Kept::parse(&a.kept().unwrap().to_text()).unwrap());
+        assert!(play(&mut again, 1_077..2_800).iter().all(|t| t.1 == Topic::Morning));
+        // A new forecast has the same season; and nobody is told where it isn't wanted, or later than on that day.
+        a.forget();
+        assert!(play(&mut a, 1_077..1_300).iter().all(|t| t.1 != Topic::Season));
+        assert!(play(&mut Alerts::new(config::Alerts { season: false, ..settings }), 0..1_300).iter().all(|t| t.1 == Topic::Morning));
+        assert!(play(&mut Alerts::new(settings), 1_900..3_000).iter().all(|t| t.1 == Topic::Morning));
+        // Without seasons there is none to tell of.
+        assert!(Player::new(settings).play(&plan, 0..1_300).iter().all(|t| t.1.starts_with("Today")));
+    }
+
+    #[test]
     fn a_save_from_days_later_has_other_weathers_and_no_changes() {
         let mut a = Alerts::new(ahead(true, true));
         let of = |day, kind| week(day, 9, kind, &[(kind, 0.1, 0.0); 6]);
@@ -1320,7 +1384,7 @@ mod tests {
     #[test]
     fn a_file_of_what_was_told_may_have_anything_in_it() {
         assert_eq!([Kept::parse(""), Kept::parse("morning = 3"), Kept::parse("at = never")], [None, None, None]);
-        let odd = "at = 1000\nday = 7200\nday = 8640 Snow\nday = 10080 Rain\nstorm = x\nahead = 99999999999999999999\nnew = 1\n= =\n";
+        let odd = "at = 1000\nday = 7200\nday = 8640 Snow\nday = 10080 Rain\nstorm = x\nseason = 7 dry\nseason = x\nahead = 99999999999999999999\nnew = 1\n= =\n";
         assert_eq!(Kept::parse(odd), Some(Kept { at: 1_000, days: vec![(10_080, Sort::Rain)], ..Kept::default() }));
         let many = format!("at = 1\n{}", "day = 7200 Sun\nstorm = 7200 storm\n".repeat(1_000));
         assert_eq!(Kept::parse(&many).map(|k| (k.days.len(), k.stormy.len())), Some((16, 16)));

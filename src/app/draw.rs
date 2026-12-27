@@ -6,11 +6,15 @@
 // (Where a text goes takes that many.)
 #![allow(clippy::too_many_arguments)]
 
+use std::f32::consts::PI;
+
 use tiny_skia::{
     Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point,
     RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
 };
 use ttf_parser::{Face, OutlineBuilder, Tag};
+
+use crate::season::Season;
 
 pub const WIDTH: u32 = 512;
 pub const HEIGHT: u32 = 1024;
@@ -184,6 +188,8 @@ pub enum Icon {
     /// A palm under the evening's moon.
     Palm,
     FoggyCity,
+    /// The sign of a season, in its colour.
+    Season(Season),
 }
 
 /// The small signs beside a heading, with their width and height.
@@ -201,6 +207,7 @@ pub enum Sign {
     Sunrise,
     Star,
     Gear,
+    Season(Season),
 }
 
 impl Sign {
@@ -210,9 +217,20 @@ impl Sign {
             Sign::Drop => (24.0, 34.0),
             Sign::Clock | Sign::Calendar => (30.0, 30.0),
             Sign::Warning => (32.0, 30.0),
-            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star | Sign::Gear => (34.0, 34.0),
+            Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star | Sign::Gear | Sign::Season(_) => (34.0, 34.0),
         }
     }
+}
+
+/// The colour of a season.
+pub const fn season_ink(season: Season) -> Ink {
+    let rgb = match season {
+        Season::Winter => [0xA6, 0xDC, 0xFF],
+        Season::Spring => [0x8E, 0xDB, 0x86],
+        Season::Summer => [0xFF, 0xCB, 0x55],
+        Season::Autumn => [0xF5, 0x8B, 0x45],
+    };
+    (rgb, 1.0)
 }
 
 const MOON: &str = "M31 6 C26.03 5.15 20.94 6.55 17.11 9.82 C13.27 13.08 11.08 17.89 11.13 22.93 C11.18 27.97 13.47 32.72 17.37 35.91 C21.27 39.11 26.38 40.4 31.33 39.45 C36.28 38.5 40.56 35.41 43 31 C39.02 31.22 35.12 29.86 32.15 27.2 C29.19 24.54 27.4 20.82 27.18 16.84 C26.96 12.86 28.34 8.96 31 6 Z";
@@ -309,6 +327,13 @@ fn puff(x: f32, y: f32, r: f32, inner: u32, outer: u32) -> Option<Shader<'static
 
 fn circle(x: f32, y: f32, r: f32) -> Option<Path> {
     PathBuilder::from_circle(x, y, r)
+}
+
+/// Points on the way from `a` to `b`, drawn over to `by`.
+fn bend(a: (f32, f32), by: (f32, f32), b: (f32, f32)) -> Vec<(f32, f32)> {
+    const PARTS: i32 = 16;
+    let at = |t: f32, a: f32, by: f32, b: f32| (1.0 - t) * (1.0 - t) * a + 2.0 * (1.0 - t) * t * by + t * t * b;
+    (0..=PARTS).map(|i| i as f32 / PARTS as f32).map(|t| (at(t, a.0, by.0, b.0), at(t, a.1, by.1, b.1))).collect()
 }
 
 /// From one point to the next.
@@ -507,6 +532,7 @@ impl<'a> Canvas<'a> {
             Sign::Pin => self.fill(shape(PIN), &solid(WHITE), at),
             Sign::Drop => self.fill(shape(DROP), &solid(WHITE), at),
             Sign::Bell | Sign::Weather | Sign::Thermometer | Sign::Sunrise | Sign::Star | Sign::Gear => self.line_sign(sign, x, y, WHITE),
+            Sign::Season(season) => self.season(season, x, y, sign.size().0, WHITE),
             Sign::Clock => {
                 self.stroke(circle(15.0, 15.0, 12.5), WHITE, 3.0, at);
                 self.stroke(shape("M15 8 L15 15 L20 18"), WHITE, 3.0, at);
@@ -544,6 +570,45 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// The sign of a season in a square of `size`, in lines: a snowflake, a flower, a palm, a leaf.
+    pub fn season(&mut self, season: Season, x: f32, y: f32, size: f32, ink: Ink) {
+        let (k, wide) = (size / 100.0, (size * 0.075).max(2.3));
+        // (All of it in a square of 100.)
+        let mut line = |points: Vec<(f32, f32)>, wide: f32| {
+            let points: Vec<_> = points.into_iter().map(|(a, b)| (x + a * k, y + b * k)).collect();
+            self.line(&points, ink, wide);
+        };
+        let around = |r: f32, turn: f32| (50.0 + r * turn.cos(), 50.0 + r * turn.sin());
+        match season {
+            Season::Winter => {
+                for turn in (0..6).map(|i| PI / 3.0 * i as f32 + PI / 6.0) {
+                    line(vec![(50.0, 50.0), around(45.0, turn)], wide);
+                    line(vec![around(41.0, turn + 0.42), around(25.0, turn), around(41.0, turn - 0.42)], wide * 0.9);
+                }
+            }
+            Season::Spring => {
+                for turn in (0..5).map(|i| PI * 0.4 * i as f32 - PI / 2.0) {
+                    // A petal: out from the middle, and back.
+                    let tip = around(50.0, turn);
+                    let out = bend(around(15.0, turn - 0.5), around(47.0, turn - 0.72), tip);
+                    line([out, bend(tip, around(47.0, turn + 0.72), around(15.0, turn + 0.5))].concat(), wide * 0.9);
+                }
+                self.dot(x + 50.0 * k, y + 50.0 * k, 9.0 * k, ink, None);
+            }
+            Season::Summer => {
+                let top = (55.0, 38.0);
+                line(bend((40.0, 97.0), (47.0, 68.0), top), wide * 1.25);
+                let leaves = [((28.0, 24.0), (8.0, 58.0)), ((30.0, 8.0), (10.0, 26.0)), ((58.0, 10.0), (76.0, 6.0)), ((84.0, 18.0), (96.0, 38.0)), ((78.0, 34.0), (82.0, 66.0))];
+                leaves.into_iter().for_each(|(by, tip)| line(bend(top, by, tip), wide));
+            }
+            Season::Autumn => {
+                let (stem, tip) = ((24.0, 76.0), (90.0, 10.0));
+                line([bend(stem, (6.0, 22.0), tip), bend(tip, (84.0, 94.0), stem)].concat(), wide);
+                line(bend((8.0, 94.0), (32.0, 62.0), (64.0, 36.0)), wide);
+            }
+        }
+    }
+
     /// A line through these points.
     pub fn line(&mut self, points: &[(f32, f32)], ink: Ink, width: f32) {
         self.stroke(along(points), ink, width, Transform::identity());
@@ -557,7 +622,7 @@ impl<'a> Canvas<'a> {
         let points: Vec<(f32, f32)> = (0..=w as i32)
             .map(|i| {
                 let at = i as f32 / w;
-                let run = (at * std::f32::consts::PI).sin().max(0.0).powf(0.7);
+                let run = (at * PI).sin().max(0.0).powf(0.7);
                 (x + i as f32, y - high * run * (at * WAVES * std::f32::consts::TAU).sin())
             })
             .collect();
@@ -641,6 +706,7 @@ impl<'a> Canvas<'a> {
         match icon {
             Icon::Sun => self.sun(32.0, 32.0, 13.0, at),
             Icon::Moon => self.moon(on(4.47, 7.65, 1.059)),
+            Icon::Season(season) => self.season(season, x + size * 0.14, y + size * 0.14, size * 0.72, season_ink(season)),
             Icon::FullMoon => self.moon_face(x + size * 0.1, y + size * 0.1, size * 0.8, 1.0, true),
             Icon::SunCloud => {
                 self.sun(23.0, 22.0, 10.0, at);
