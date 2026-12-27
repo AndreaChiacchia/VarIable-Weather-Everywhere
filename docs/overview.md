@@ -84,8 +84,9 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 | Autumn | Grey, wet, and the hardest to foretell |
 
 * **Odds, not rules.** A season adds to the odds or takes from them (`Climate`): sun, storm systems, long spells, storms
-  out of the sun, restless forecasts, cooler air, and each of the 24 kinds. Any kind of weather can come at any time.
-  Only the versions that the game made for one season keep to it.
+  out of the sun, restless forecasts, cooler air, and each of the 24 kinds. Rain, storms and sun can come at any
+  time. Only the versions that the game made for one season keep to it. Two kinds have none for the winter, so it goes
+  without them: the showers out of a clear and out of a mixed sky.
 * **Soft borders.** Around each change, for a tenth to a quarter of a season to either side, both seasons count.
 * **No two years are alike.** Each season has a mood: calmer or stormier, sunnier or greyer than others of its name.
 * **Cold fronts.** In winter about every other band of rain or thunder ends in a settled sunny spell with cooler air.
@@ -214,7 +215,8 @@ the mix lasts. Only the example of the cold front names the versions.
 1. **What is sure doesn't move.** No update and no setting changes today and tomorrow. Only "New forecast" in the
    app, deleting the state file, or a weather that this game lacks does.
 2. **Odds, not hard rules.** Unlikely things stay possible, in every season. Two exceptions: fair and light spells have
-   no rain or storm of their own, only in a mix, and the versions made for one season come only in it.
+   no rain or storm of their own, only in a mix, and the versions made for one season come only in it (so
+   winter has no showers out of a clear or a mixed sky).
 3. **Side effects don't change how common a weather is.** Mixes, skies that grow out of each other, versions, redrawn
    days and restless periods leave the shares as the spells' tables and the season have them. `FITTED` in `src/flow.rs`
    makes up for the mixes, and doesn't know the seasons.
