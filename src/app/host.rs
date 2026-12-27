@@ -3,7 +3,7 @@
 //! from the mod's own presses.)
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread::JoinHandle;
@@ -12,6 +12,7 @@ use super::alerts::{Alert, Alerts, Kept, Past};
 use super::draw::{Font, Icon, badge, tile};
 use super::notice::{Notice, Notices};
 use super::pages::Art;
+use super::recap::Diary;
 use super::sound::Sound;
 use super::words::Language;
 use super::{App, Hands, NAME, Page, press};
@@ -25,8 +26,12 @@ const KEY: &str = "weather";
 const GAMES: u32 = 0x5E18_DE2B;
 /// The side of its icon, and of an alert's picture.
 const ICON: u32 = 256;
+/// What its file is called, beside that of the alerts.
+const DIARY: &str = "days";
 /// How often the alerts look at the weather to come (real ms).
 const ALERTS_LOOK_MS: u64 = 10_000;
+/// How often what the weather was like is written down (real ms).
+const DIARY_MS: u64 = 60_000;
 
 /// An app, for the host to add.
 #[repr(C)]
@@ -428,6 +433,7 @@ pub fn feed() {
             if let (Some(report), Some(watch)) = (&mut report, WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut()) {
                 watch.past.unseen &= !APP.is_on(Page::Alerts);
                 report.alerts = watch.alerts.on().then(|| watch.past.at(report.now));
+                report.recap = watch.diary.recap(report);
             }
             APP.tell(report, now);
         }
@@ -475,6 +481,10 @@ struct Watch {
     /// What it has told that is to last over a restart, as the file has it.
     kept: Kept,
     file: PathBuf,
+    /// What the days of the seasons were like, when that was last written down, and whether it could be.
+    diary: Diary,
+    written: Option<u64>,
+    unwritten: bool,
     /// How many of the kinds the player has had a look at.
     samples: usize,
 }
@@ -483,12 +493,13 @@ impl Watch {
     fn new(cfg: &Config, file: PathBuf) -> Watch {
         let (mut alerts, notices) = (Alerts::new(cfg.alerts), Notices::new(cfg.alerts.cards));
         // (Without its state the weather starts afresh, and what was told doesn't count.)
-        let text = std::fs::read_to_string(&file).ok().filter(|_| file.with_extension("state").exists());
-        let kept = text.and_then(|text| Kept::parse(&text)).unwrap_or_default();
+        let read = |file: &Path| std::fs::read_to_string(file).ok().filter(|_| file.with_extension("state").exists());
+        let kept = read(&file).and_then(|text| Kept::parse(&text)).unwrap_or_default();
+        let diary = read(&file.with_extension(DIARY)).map_or(Diary::default(), |text| Diary::parse(&text));
         if kept != Kept::default() {
             alerts.recall(kept.clone());
         }
-        Watch { alerts, notices, looked: None, past: Past::default(), kept, file, samples: 0 }
+        Watch { alerts, notices, looked: None, past: Past::default(), kept, file, diary, written: None, unwritten: false, samples: 0 }
     }
 
     /// Writes down what was told, if there is anything new.
@@ -501,22 +512,38 @@ impl Watch {
         }
     }
 
+    /// Writes down what the weather was like.
+    fn write_diary(&mut self) {
+        let file = self.file.with_extension(DIARY);
+        let written = self.diary == Diary::default() || runtime::write_whole(&file, &self.diary.to_text());
+        if !written && !std::mem::replace(&mut self.unwritten, true) {
+            log!("{} can't be written: after a restart the recap of this season has fewer days", file.display());
+        }
+    }
+
     /// Each tick.
     fn turn(&mut self, now: u64) {
         if self.notices.turn(now) {
             came_up();
         }
-        if !self.alerts.on() {
-            return;
-        }
-        let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy();
+        let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy() && self.alerts.on();
         if !sample && self.looked.is_some_and(|t| now.wrapping_sub(t) < ALERTS_LOOK_MS) {
             return;
         }
         // (`None`: a tick has the mod, so on the next one.)
         let Some(report) = runtime::report() else { return };
         let first = self.looked.replace(now).is_none();
-        let Some(report) = report else { return };
+        let Some(mut report) = report else { return };
+        self.diary.look(&report);
+        if now.wrapping_sub(*self.written.get_or_insert(now)) >= DIARY_MS {
+            self.written = Some(now);
+            self.write_diary();
+        }
+        // (The seasons' days are kept without the alerts as well.)
+        if !self.alerts.on() {
+            return;
+        }
+        report.recap = self.diary.recap(&report);
         if first {
             // The phone's sounds take a moment to load.
             OPENS.store(true, Ordering::Relaxed);
@@ -586,6 +613,9 @@ pub fn show_a_sample() {
 /// The game is closing: no thread of the app's outlives this.
 pub fn end() {
     APP.closed();
+    if let Some(watch) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        watch.write_diary();
+    }
     if let Some((cfg, _)) = APP.wishes(0) {
         save(&cfg);
     }

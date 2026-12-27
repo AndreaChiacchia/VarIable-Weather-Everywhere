@@ -375,7 +375,8 @@ alert_tomorrow = 1
 alert_storm_ahead = 1
 ; One of the next four days that was fine and is rainy now, or the other way round:
 alert_forecast_changed = 1
-; A new season, in the morning of its first day, and a winter's first cold front (with seasons = 1):
+; A new season, in the morning of its first day, how the last one was, later that day, and a winter's first
+; cold front (with seasons = 1):
 alert_season = 1
 
 ; How they look:

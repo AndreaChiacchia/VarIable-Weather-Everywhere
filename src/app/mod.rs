@@ -14,6 +14,7 @@ pub mod notice;
 pub mod outlook;
 pub mod pages;
 pub mod place;
+pub mod recap;
 pub mod report;
 pub mod sound;
 pub mod words;
@@ -83,6 +84,8 @@ pub enum Page {
     Days,
     /// The mod's season, and how the year goes.
     Season,
+    /// How the season before it was: the season's page opens it.
+    Recap,
     Temperature,
     /// The sun and the moon.
     Sky,
@@ -134,7 +137,7 @@ impl Tab {
     /// The one that a page is in: what a card opens is in the first.
     pub const fn of(page: Page) -> Tab {
         match page {
-            Page::Now | Page::Rain | Page::Hours | Page::Days | Page::Season => Tab::Weather,
+            Page::Now | Page::Rain | Page::Hours | Page::Days | Page::Season | Page::Recap => Tab::Weather,
             Page::Temperature => Tab::Temperature,
             Page::Sky => Tab::Sky,
             Page::Moments => Tab::Moments,
@@ -262,6 +265,11 @@ impl Ui {
             },
             press::BACK => match self.page {
                 Page::Now => return false,
+                // (To its end, where the card is: drawing it knows where that is.)
+                Page::Recap => {
+                    self.open(Page::Season);
+                    self.scroll = f32::MAX;
+                }
                 Page::WeatherSettings => self.open(Page::Settings),
                 Page::AlertSettings => {
                     self.open(Page::Settings);
@@ -388,6 +396,10 @@ impl App {
         self.change(press, |s| {
             // (Without the mod's weather there are no tabs.)
             let nowhere = s.report.is_none() && matches!(press, press::BEFORE | press::AFTER);
+            // (The one card of the season's page.)
+            if press == press::ACCEPT && s.ui.page == Page::Season && s.report.as_ref().is_some_and(|r| r.recap.is_some()) {
+                s.ui.open(Page::Recap);
+            }
             nowhere || s.ui.press(press, &s.cards)
         })
     }
@@ -489,6 +501,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::press::*;
+    use super::recap::tests::{SUMMER, recap};
     use super::report::tests::{in_season, stormy};
     use super::*;
     use crate::season::Season;
@@ -532,6 +545,24 @@ mod tests {
         app.press(BACK);
         app.tell(Some(stormy()), 10);
         assert_eq!(now(), (Page::Now, Card::Rain));
+    }
+
+    #[test]
+    fn the_page_of_the_season_opens_how_the_last_one_was() {
+        let app = App::default();
+        app.opened();
+        app.tell(Some(recap(Season::Summer, 5, &SUMMER, 2)), 0);
+        assert!([DOWN; 5].iter().all(|&p| app.press(p).0));
+        let page = || app.state().ui.page;
+        assert_eq!([ACCEPT, ACCEPT].map(|p| (app.press(p), page())), [Page::Season, Page::Recap].map(|page| ((true, Some(Sound::Open)), page)));
+        assert_eq!((app.press(ACCEPT), Tab::of(Page::Recap)), ((true, None), Tab::Weather));
+        // Back goes to its card, which is the last thing on the season's page, and then to the first page.
+        assert_eq!((app.press(BACK), page()), ((true, Some(Sound::Back)), Page::Season));
+        let report = app.state().report.clone();
+        let mut ui = app.state().ui;
+        pages::draw(&mut Art::new().unwrap(), report.as_ref(), &mut ui).unwrap();
+        assert!(ui.scroll == ui.most && ui.most > 0.0);
+        assert_eq!((app.press(BACK), page()), ((true, Some(Sound::Back)), Page::Now));
     }
 
     #[test]

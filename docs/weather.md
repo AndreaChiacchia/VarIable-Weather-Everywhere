@@ -228,12 +228,24 @@ at a time and six moments ahead; this one shows the plan itself.
 * **Season**: which one it is, how far along, when the next one begins, and what this one is like ("A stormy summer"),
   if it is unlike others. Under it are its warmest hours, how much rain and how many storms it has against the whole
   year (less than usual, as usual, more than usual), and whether hurricanes are likelier now. Below, how long the day
-  is, how much longer or shorter tomorrow will be, and its way through the year.
+  is, how much longer or shorter tomorrow will be, and its way through the year. A card at the end has how the last
+  season was, and opens its page. In the first three days of a season the card on the first page says so.
+* **How summer was**: a season that is over, in a line ("Lots of sun, and a hurricane") and day by day, each with the
+  weather it had most of from 6:00 to 22:00 and its warmest hour. A hurricane, by night too, makes it a hurricane's
+  day, in red, and the hottest days are marked. From 22 days on there is only the weather, and from 36 on only a colour
+  for it. Under them is how many days were sunny, cloudy, rainy and stormy, and how many are as a rule, by the
+  simulation with the default settings. Then come the things that stood out: a heat wave, the hottest days, the coolest
+  nights of a winter, the longest rain, hurricanes. It stays until the next season is over. Only days that were
+  played count, for eight hours between 6:00 and 22:00 at least, and there is a page from three of them on. So the
+  first one comes after the season that was going on when you put this version in, and may have fewer days. If you
+  change `season_days`, the season you are in is counted anew.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
 
 ![The next seven days on the first page, tomorrow by the hour, and the days that may still change: in a steady period, and in a restless one](weather-plus-days.jpg)
 
 ![The season on the first page, the pages of a summer and a winter, the last day of an autumn, and the settings of the seasons](weather-plus-seasons.jpg)
+
+![How the last season was: on the first page, on the season's page, the page of a summer and of an autumn, and of a season of 90 days](weather-plus-recap.jpg)
 
 The other pages are tabs at the bottom. LB and RB go from one to the next, on any page. They are L1 and R1 on
 a PlayStation pad, L and R on a Switch one, and Q and E on a keyboard: the bar shows those of what you use.
@@ -334,7 +346,7 @@ of the rain and clearing skies are one or two of the seven.
 | `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather | From 20:00 |
 | `alert_storm_ahead` | yes | A thunderstorm that has become likely (55% or more) on one of the days that aren't sure yet, or a hurricane that is possible (25% or more) | From 8:00, once for a day |
 | `alert_forecast_changed` | yes | One of the next four days that was told as fine and is rainy now, or the other way round | From 8:00 |
-| `alert_season` | yes | A new season, and what it is mostly like. The first cold front of a winter | On its first day, from 5:00. Up to eight in-game hours before the front, by day |
+| `alert_season` | yes | A new season, and what it is mostly like. How the last one was ("Summer is over"). The first cold front of a winter | On its first day, from 5:00, and from 10:00 how the last one was. Up to eight in-game hours before the front, by day |
 
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
   same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning, and

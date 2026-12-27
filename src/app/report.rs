@@ -4,6 +4,7 @@
 use super::alerts::Past;
 use super::draw::Icon;
 use super::outlook::Chances;
+use super::recap::Recap;
 use super::words::{Day, Language, capital};
 use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
 use crate::heat::Heat;
@@ -118,6 +119,8 @@ pub struct Report {
     pub before: Vec<(i64, i64, Sky)>,
     /// The alerts there were, unless they are off.
     pub alerts: Option<Past>,
+    /// How the season before this one was, if enough is known of it.
+    pub recap: Option<Recap>,
 }
 
 /// Whether it rains.
@@ -738,6 +741,7 @@ pub mod tests {
             before: Vec::new(),
             retuned: 0,
             alerts: None,
+            recap: None,
         }
     }
 
