@@ -1,6 +1,8 @@
 //! What each season is like: so many years of the mod's own seasons, without the game.
 //! `cargo run --release --example seasons -- [years] [days in a season, 0: no seasons] [variance] [fair share] [light share]`
 
+use VarIableWeather::app::recap::counted_as;
+use VarIableWeather::app::report::Sort;
 use VarIableWeather::brain::{Engine, Fades, Holder, Kind, Look, LongSpells, SpellKind, SunnyBreaks, Tuning, Variance, Weather, hash};
 use VarIableWeather::heat::ByHour;
 use VarIableWeather::season::{First, Season, is_cold_front};
@@ -39,6 +41,8 @@ struct Was {
     unlike_days: usize,
     unlike_hot: usize,
     unlike_hottest: usize,
+    /// How many days were mostly sunny, cloudy, rainy and stormy, as the recap in Weather+ counts them.
+    sorts: [usize; 4],
     systems: usize,
     cleared: usize,
     /// How much of the time in a version of the season's own.
@@ -60,7 +64,7 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
         let mut was = Was::default();
         for day in 0..days {
             let (mut stormy, mut rainy, mut hurricane, mut warmest) = (false, false, false, 0.0_f32);
-            let mut unlike_day = false;
+            let (mut unlike_day, mut kinds) = (false, Vec::new());
             for i in 0..DAY / EVERY {
                 let clock_min = (1_000 + season * days + day) * DAY + i * EVERY;
                 let holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
@@ -92,6 +96,9 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
                 let storms = parts.into_iter().flatten().any(|(w, share)| storm(w.kind) && share > 0.1);
                 was.sudden += (sunny && storms) as usize;
                 sunny = sun > 0.6 && !storms;
+                if (6..22).contains(&e.hours.hour(clock_min)) {
+                    kinds.push((w.kind, 1));
+                }
                 was.unlike += (unlike && !in_them) as usize;
                 unlike_day |= unlike && e.hours.hour(clock_min) == 14;
                 behind = if unlike { None } else if in_them { Some(0) } else { behind.map(|n| n + 1).filter(|&n| n <= DAY / EVERY) };
@@ -123,6 +130,8 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
             was.stormy += stormy as usize;
             was.rainy += rainy as usize;
             was.hurricanes += hurricane as usize;
+            let sort = Sort::most(kinds.into_iter()).map(|(sort, _)| if hurricane { Sort::Hurricane } else { sort });
+            was.sorts[sort.map_or(0, counted_as)] += 1;
             was.hot += (warmest >= 31.5) as usize;
             was.hottest += (warmest >= 33.5) as usize;
             was.unlike_days += unlike_day as usize;
@@ -177,6 +186,8 @@ fn main() {
         println!("        stormy days {:?}  rainy days {:?} (5, 10, 50, 90, 95 of 100 years); out of the sun {:.1}; showers under an open sky {:.1}; storm systems {:.1}, {:.1} with sunny days behind; a hurricane in {:.0}% of them; unrest {:.0}; own versions {:.0}%",
             spread(&|w| w.stormy), spread(&|w| w.rainy), each(&|w| w.sudden), each(&|w| w.bright_showers), each(&|w| w.systems), each(&|w| w.cleared),
             each(&|w| (w.hurricanes > 0) as usize) * 100.0, sum(&|w| w.unrest) / looks, sum(&|w| w.own) * 100.0 / looks);
+        let [sunny, cloudy, rainy, stormy] = std::array::from_fn(|i| each(&|w| w.sorts[i]) * 14.0 / days as f64);
+        println!("        of 14 days, by most of their time: sunny {sunny:.1}, cloudy {cloudy:.1}, rainy {rainy:.1}, stormy {stormy:.1}");
         let per = |f: &dyn Fn(&Was) -> f64, of: f64| if of > 0.0 { sum(f) / of } else { 0.0 };
         let (many, there) = (sum(&|w| w.unlike as f64), sum(&|w| w.unlike_looks));
         println!("        days of 32 degrees {:.1}, of 34 {:.1}; a cold front in {:.0}% of them; {:.2} times unlike the rest, {:.1} days each, sun {:.0}%, storms {:.1}% of it, a storm on the day behind {:.0}%, 32 degrees on {:.0}% of the days, 34 on {:.0}%",

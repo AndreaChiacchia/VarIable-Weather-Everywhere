@@ -199,6 +199,16 @@ are. The numbers come from simulation (`examples/seasons.rs`), which gives the f
 
 The game's date is at another time of the year, and loads and missions move it. So the app leaves it out.
 
+**How the last season was** (`src/app/recap.rs`). Every ten seconds, with the look for the alerts and also without them,
+the mod adds the weather there has been to a diary of this season and the one before it (`Diary`): the kind, if it
+rained or stormed, and the least and the most degrees, by the minutes of the season instead of the game's date. An
+older save takes back what comes after it, a mission's weather and time are left out, and a night slept through counts
+with the weather that was planned for it. It is in `VarIableWeather.days`, beside the state file, written once a minute
+and when the game closes. Without the file, or without a state file, it starts afresh. Nothing in the plan goes by it.
+The page (`Recap`) is worked out from it each time. A heat wave or late summer days are told if the season was to have
+them (`Stretch`) and at least two of those days in a row came out sunny, and for a heat wave hot. What is usual
+(`USUAL`) are the figures of `examples/seasons.rs`.
+
 **Sunrise and sunset** (`src/sun.rs`). The game's sky has a clock of its own, from 0 at midnight over a quarter at
 sunrise, a half at noon and three quarters at sunset back to midnight. Three numbers in its memory say when those
 are, and the light, the shadows and what counts as night go by the sky's clock. They lie next to how much of the

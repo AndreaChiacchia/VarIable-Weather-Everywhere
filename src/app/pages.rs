@@ -8,6 +8,7 @@ mod alerts;
 mod bar;
 mod days;
 mod moments;
+mod recap;
 mod season;
 mod settings;
 mod sky;
@@ -203,6 +204,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         (Some(r), Page::Hours) => hours_page(r),
         (Some(r), Page::Days) => days::days_page(r),
         (Some(r), Page::Season) => season::season_page(r),
+        (Some(r), Page::Recap) => recap::recap_page(r),
         (Some(r), Page::Temperature) => temperature::temperature_page(r),
         (Some(r), Page::Sky) => sky::sky_page(r),
         (Some(r), Page::Moments) => moments::moments_page(r),
@@ -232,7 +234,8 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         let y = b.top - ui.scroll;
         if y + b.height > HEADER && y < HEIGHT as f32 {
             (b.paint)(&mut c, y);
-            if first && b.card == Some(ui.card) {
+            // (The season's page has one card at most.)
+            if first && b.card == Some(ui.card) || !first && b.card.is_some() {
                 c.chosen(LEFT, y, WIDE, b.height, ROUND);
             }
         }
@@ -720,16 +723,18 @@ fn no_weather<'a>() -> Layout<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::outlook::Chances;
+    use super::super::recap::tests::{SUMMER, recap};
     use super::super::report::tests::{NOW, in_season, stormy, with, with_days};
     use super::super::report::{DAYS, Seasons, Whose};
     use super::*;
 
-    const PAGES: [Page; 12] = [
+    const PAGES: [Page; 13] = [
         Page::Now,
         Page::Rain,
         Page::Hours,
         Page::Days,
         Page::Season,
+        Page::Recap,
         Page::Temperature,
         Page::Sky,
         Page::Moments,
@@ -821,6 +826,24 @@ mod tests {
     }
 
     #[test]
+    fn a_season_that_is_over_can_be_drawn_however_long_it_was() {
+        for (i, long) in [4, 7, 14, 21, 22, 35, 36, 60, 120].into_iter().enumerate() {
+            let days: Vec<(Kind, f32)> = SUMMER.into_iter().cycle().take(long).collect();
+            for language in [Language::English, Language::Italian] {
+                let mut report = Report { language, metric: i % 2 == 0, ..recap(Season::ALL[i % 4], i as i64, &days, 1 + i as i64 % 4) };
+                let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Recap, Card::Season) });
+                assert!(ui.scroll == ui.most && ui.most < 900.0, "{long} days: {ui:?}");
+                // The season's page has its card at the end, and only then.
+                let longer = shown(&report, at(Page::Season, Card::Season)).1.most;
+                shown(&report, at(Page::Now, Card::Season));
+                report.recap = None;
+                assert!(shown(&report, at(Page::Season, Card::Season)).1.most < longer);
+                shown(&report, at(Page::Recap, Card::Season));
+            }
+        }
+    }
+
+    #[test]
     fn the_texts_are_in_the_font_and_fit() {
         use super::super::report::Change;
         let art = Art::new().unwrap();
@@ -838,6 +861,21 @@ mod tests {
             }
             for (storm, hurricane) in [(0.0, 0.0), (0.99, 0.0), (0.99, 0.99)] {
                 fits(&l.chances(&Chances { rain: 0.99, storm, hurricane, same: 1.0 })[1], 334.0, 22.0, Weight::Bold);
+            }
+            // How a season was: the head of its page, its cards, and what stood out beside when and how much.
+            for (i, season) in Season::ALL.into_iter().enumerate() {
+                fits(l.how_season_was(season), RIGHT - 48.0 - LEFT - 96.0, 27.0, Weight::Bold);
+                fits(l.see_how_season_was(season), RIGHT - 48.0 - LEFT - 96.0, 22.5, Weight::Medium);
+                for days in [&SUMMER[..], &[(Kind::Hurricane, 34.0), (Kind::Fog, 20.0), (Kind::Hurricane, 34.0), (Kind::Rain, 20.0)].repeat(30)] {
+                    let recap = recap(season, i as i64, days, 1).recap.unwrap();
+                    fits(&recap.headline(l), WIDTH as f32 - 56.0, 32.0, Weight::Bold);
+                    let line = if days.len() > 99 { recap.short_line(l) } else { recap.line(l) };
+                    fits(&line, RIGHT - 48.0 - LEFT - 96.0, 22.5, Weight::Medium);
+                    for r in recap.records(l, i % 2 == 0) {
+                        let beside = c.font.width(&r.much, 25.0, Weight::Bold).max(50.0) + c.font.width(&r.when, 22.0, Weight::Medium);
+                        fits(r.what, WIDE - 94.0 - 26.0 - beside, 25.0, Weight::Medium);
+                    }
+                }
             }
             for day in 0..7 {
                 let wide = c.font.width(&capital(l.weekday(day)), 26.0, Weight::Medium) + c.font.width(">95%", 22.0, Weight::Bold);

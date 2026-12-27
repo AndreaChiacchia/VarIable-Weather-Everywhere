@@ -366,6 +366,74 @@ impl Language {
         }
     }
 
+    pub const fn season_like_most(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("A winter like most", "Un inverno come tanti"),
+            Season::Spring => self.say("A spring like most", "Una primavera come tante"),
+            Season::Summer => self.say("A summer like most", "Un'estate come tante"),
+            Season::Autumn => self.say("An autumn like most", "Un autunno come tanti"),
+        }
+    }
+
+    pub const fn how_season_was(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("How winter was", "Com'è stato l'inverno"),
+            Season::Spring => self.say("How spring was", "Com'è stata la primavera"),
+            Season::Summer => self.say("How summer was", "Com'è stata l'estate"),
+            Season::Autumn => self.say("How autumn was", "Com'è stato l'autunno"),
+        }
+    }
+
+    pub const fn see_how_season_was(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("See how winter was", "Guarda com'è stato l'inverno"),
+            Season::Spring => self.say("See how spring was", "Guarda com'è stata la primavera"),
+            Season::Summer => self.say("See how summer was", "Guarda com'è stata l'estate"),
+            Season::Autumn => self.say("See how autumn was", "Guarda com'è stato l'autunno"),
+        }
+    }
+
+    pub const fn season_is_over(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("Winter is over", "L'inverno è finito"),
+            Season::Spring => self.say("Spring is over", "La primavera è finita"),
+            Season::Summer => self.say("Summer is over", "L'estate è finita"),
+            Season::Autumn => self.say("Autumn is over", "L'autunno è finito"),
+        }
+    }
+
+    /// The sorts of days a season is counted in: sunny, cloudy, rainy, stormy.
+    const fn sort_of_day(self, sort: usize) -> &'static str {
+        match sort {
+            0 => self.say("sunny", "sole"),
+            1 => self.say("cloudy", "nuvole"),
+            2 => self.say("rainy", "pioggia"),
+            _ => self.say("stormy", "temporali"),
+        }
+    }
+
+    /// So many days of a sort: "7 sunny days", or "4 stormy ones" after others.
+    pub fn days_of(self, sort: usize, days: usize, first: bool) -> String {
+        let sort = self.sort_of_day(sort);
+        match (self, first, days) {
+            (English, true, 1) => format!("1 {sort} day"),
+            (English, true, _) => format!("{days} {sort} days"),
+            (English, false, 1) => format!("1 {sort} one"),
+            (English, false, _) => format!("{days} {sort} ones"),
+            (Italian, true, 1) => format!("1 giorno di {sort}"),
+            (Italian, true, _) => format!("{days} giorni di {sort}"),
+            (Italian, false, _) => format!("{days} di {sort}"),
+        }
+    }
+
+    /// Two sorts of days in few letters: "7 sunny days, 4 stormy".
+    pub fn few_days_of(self, (a, many): (usize, usize), (b, more): (usize, usize)) -> String {
+        match self {
+            English => format!("{}, {more} {}", self.days_of(a, many, true), self.sort_of_day(b)),
+            Italian => format!("{} {many}, {} {more}", capital(self.sort_of_day(a)), self.sort_of_day(b)),
+        }
+    }
+
     /// Which day of so many it is: "day 10 of 14".
     pub fn season_day(self, day: u32, days: u32) -> String {
         format!("{} {day} {} {days}", self.say("day", "giorno"), self.say("of", "di"))

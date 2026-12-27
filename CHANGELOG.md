@@ -20,6 +20,10 @@
   much rain and storms to expect, how the days get longer or shorter), and "Autumn begins" between the days ahead. An
   alert tells of a new season on its first morning, and one of the first cold front of a winter (`alert_season`). With
   seasons, the sun and moon page has the day of the week without the game's date (#24).
+- Weather+ has a page on how the last season was: each of its days, how many were sunny, cloudy, rainy and stormy
+  against what is usual, and what stood out, such as a heat wave, the hottest days, the longest rain or a hurricane. A
+  card at the end of the season's page opens it, and on a season's first day an alert has it in short ("Summer is
+  over"). The first one comes when the season you are in is over (#24).
 - Alerts of the weather to come, as notifications of the phone at the bottom right: hurricanes, thunderstorms,
   heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning and tomorrow's in the evening,
   the best moments, a full moon, sudden changes of temperature, rain that stops, clearing skies and long spells.

@@ -134,6 +134,7 @@ All of these are in the mods folder:
 | `.pengvin/data/VarIableWeather/VarIableWeather.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-schedule)). |
 | `.pengvin/data/VarIableWeather/VarIableWeather.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
 | `.pengvin/data/VarIableWeather/VarIableWeather.alerts` | Which alerts were told for whole days, so that a restart doesn't tell them again. |
+| `.pengvin/data/VarIableWeather/VarIableWeather.days` | What the weather was like in this season and the last one, for Weather+'s page on how it was. |
 
 ## Known limits
 

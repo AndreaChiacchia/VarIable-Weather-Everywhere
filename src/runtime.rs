@@ -1406,6 +1406,7 @@ impl Runtime {
             before: Vec::new(),
             retuned: self.weather.as_ref().map_or(0, |w| w.retuned),
             alerts: None,
+            recap: None,
         };
         report.name_nights();
         let sure = self.weather.as_ref().and_then(brain::Engine::sure_to).unwrap_or(report.tomorrow() + (brain::SURE_DAYS - 1) * report::DAY);

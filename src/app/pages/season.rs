@@ -16,6 +16,8 @@ pub(super) const TURN: f32 = 40.0;
 const TOP: f32 = 262.0;
 const EACH: f32 = 58.0;
 const LIGHT: f32 = TITLE + 176.0;
+/// For so many days the card on the first page tells of how the last season was.
+const NEWS: u32 = 3;
 /// Around the dot that tells where the year is.
 const EDGE: (Ink, f32) = (([0x12, 0x35, 0x6B], 1.0), 3.0);
 
@@ -39,7 +41,9 @@ pub(super) fn card(c: &mut Canvas, y: f32, r: &Report, now: Spot) {
     c.card(LEFT + 16.0, y + 15.0, 62.0, 62.0, 31.0, glass(0.13));
     c.season(season, LEFT + 28.0, y + 27.0, 38.0, season_ink(season));
     c.text(l.season(season), LEFT + 96.0, y + 13.0, 34.0, 27.0, Weight::Bold, Align::Left);
-    c.text_in(&[&next(r, now)], RIGHT - 48.0 - LEFT - 96.0, LEFT + 96.0, y + 48.0, 28.0, 22.5, Weight::Medium);
+    // (While it is news.)
+    let was = r.recap.as_ref().filter(|_| now.day() <= NEWS).map(|recap| l.see_how_season_was(recap.season).into());
+    c.text_in(&[&was.unwrap_or_else(|| next(r, now))], RIGHT - 48.0 - LEFT - 96.0, LEFT + 96.0, y + 48.0, 28.0, 22.5, Weight::Medium);
     c.text(&capital(&l.season_day(now.day(), now.days)), RIGHT - 48.0, y + 13.0, 34.0, 22.5, Weight::Medium, Align::Right);
     let (x, middle) = (RIGHT - 26.0, y + 31.0);
     c.line(&[(x - 4.0, middle - 9.0), (x + 5.0, middle), (x - 4.0, middle + 9.0)], glass(0.7), 3.0);
@@ -125,6 +129,9 @@ pub(super) fn season_page(r: &Report) -> Layout<'_> {
     // (Without its own times the sun does the same all year.)
     if seasons.sun {
         page.add(16.0, LIGHT, None, move |c, y| daylight(c, y, r, &seasons, now));
+    }
+    if let Some(recap) = &r.recap {
+        page.add(16.0, recap::SLIM, Some(Card::Season), move |c, y| recap::slim(c, y, l, recap));
     }
     page
 }

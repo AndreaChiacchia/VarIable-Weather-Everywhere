@@ -114,6 +114,11 @@ impl Spot {
         Season::ALL[self.number.rem_euclid(4) as usize]
     }
 
+    /// The same time of the season before.
+    pub fn before(self) -> Spot {
+        Spot { number: self.number - 1, ..self }
+    }
+
     /// Which day of the season it is, from 1.
     pub fn day(self) -> u32 {
         self.gone as u32 + 1

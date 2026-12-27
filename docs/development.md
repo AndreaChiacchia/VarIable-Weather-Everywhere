@@ -101,7 +101,8 @@ cargo run --release --example seasons -- 250 14 high 25 20
 
 The values are the years (a hundred take about 50 seconds), the days in a season (`0`: no seasons, to compare),
 `variance`, `fair_share` and `light_share`. After a change of the odds in `src/season.rs`, put what it says into
-`Cycle::against_the_year`, which the season's page goes by, and into [weather.md](weather.md#the-seasons).
+`Cycle::against_the_year`, which the season's page goes by, into `USUAL` in `src/app/recap.rs` (the line "of 14 days"),
+and into [weather.md](weather.md#the-seasons).
 
 `examples/clock_speeds.rs` plays the weather by a game's clock that runs as unevenly as the real one. It
 shows how long weathers and changes last in play by day and by night, and whether the hours told stay and

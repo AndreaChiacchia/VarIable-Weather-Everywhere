@@ -97,6 +97,7 @@ fn main() {
             before: Vec::new(),
             retuned: e.retuned,
             alerts: None,
+            recap: None,
             moon: Some(moon),
         };
         r.name_nights();
