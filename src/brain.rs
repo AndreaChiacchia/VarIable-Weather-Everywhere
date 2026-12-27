@@ -7603,4 +7603,143 @@ mod tests {
         let c = e.seasons_by_the_clock().unwrap();
         assert_eq!((c.start.rem_euclid(DAY), c.at(e.hours.game_min(5 * DAY_MIN + 100), DAY).season()), (0, Season::Spring));
     }
+
+    #[test]
+    fn rv_a_the_year_begins_anew_when_the_weather_doesnt_carry_on() {
+        use season::Season;
+        let (_, mut l) = midway(3);
+        let mut e = versioned(seasoned(14, Season::Autumn), 3);
+        play_days(&mut e, &mut l, 20 * DAY_MIN, |_, _| ());
+        let spot = e.cycle.unwrap().at(l.clock_min, DAY_MIN);
+        eprintln!("before: {:?} day {}, number {}", spot.season(), spot.day(), spot.number);
+        for (what, saved) in [
+            ("spell = none", Saved { spell: None, ..e.saved() }),
+            ("weather = none", Saved { current: None, ..e.saved() }),
+            ("off, the plan run out", Saved { planned: Vec::new(), spell: e.spell.map(|s| Spell { end_min: l.clock_min - 5, ..s }), ..e.saved() }),
+            ("as it is", e.saved()),
+        ] {
+            let mut again = versioned(seasoned(14, Season::Autumn), 9);
+            let carried = again.restore(saved, l.clock_min);
+            again.snap_next();
+            again.tick(&l);
+            again.plan_days(&l);
+            let now = again.cycle.unwrap().at(l.clock_min, DAY_MIN);
+            eprintln!("{what}: carried on {carried}; {:?} day {}, number {}", now.season(), now.day(), now.number);
+        }
+    }
+
+    #[test]
+    fn rv_e_no_rain_of_their_own_in_fair_and_light_spells_with_seasons() {
+        let (mut wet, mut beside, mut n) = (0usize, 0usize, 0usize);
+        for seed in 1..=8 {
+            for days in [4, 14, 40] {
+                let all = skies(shipped().with_seasons(days, First::Of(season::Season::ALL[seed as usize % 4])), seed, 3_000);
+                for p in all.iter().filter(|p| matches!(p.spell.kind, SpellKind::Fair | SpellKind::Light)) {
+                    n += 1;
+                    wet += p.weather.kind.is_wet() as usize;
+                    beside += kinds(p).any(Kind::is_wet) as usize;
+                }
+            }
+        }
+        eprintln!("weathers in fair and light spells: {n}, wet on their own: {wet}, wet beside another: {beside}");
+        assert_eq!(wet, 0);
+    }
+
+    #[test]
+    fn rv_b_open_sky_showers_with_general_versions_only() {
+        use season::Season;
+        for (versions, name) in [(true, "seasonal = 1"), (false, "seasonal = 0")] {
+            for first in Season::ALL {
+                let mut e = if versions { versioned(seasoned(120, first), 5) } else { Engine::new(seasoned(120, first), 5, Kind::ALL.to_vec()) };
+                e.in_game = Kind::ALL.into_iter().map(Weather::from).chain(Weather::versions()).collect();
+                let mut l = look(0, 0, false, Holder::Nobody);
+                e.tick(&l);
+                let (mut open, mut all, mut odd) = (0i64, 0i64, 0);
+                while l.clock_min < 100 * DAY_MIN {
+                    e.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+                    let p = e.planned.pop_front().unwrap();
+                    e.turn_to(p);
+                    (l.clock_min, l.hour) = (p.start_min, hour_at(p.start_min));
+                    if p.start_min > 20 * DAY_MIN {
+                        let len = p.end_min - p.start_min;
+                        all += len;
+                        if matches!(p.weather.kind, Kind::ShowerClear | Kind::ShowerMixed) { open += len; }
+                        for w in [Some(p.weather), p.partner.map(|x| x.weather)].into_iter().flatten() {
+                            odd += w.season().is_some_and(|s| s != first.name()) as usize;
+                        }
+                    }
+                }
+                eprintln!("{name}, {first:?}: open-sky showers {:.2}% of the time; weathers of another season: {odd}", open as f64 * 100.0 / all as f64);
+            }
+        }
+    }
+
+    #[test]
+    fn rv_c_the_chapter_known_late() {
+        use season::Season;
+        let (_, mut l) = midway(4);
+        let mut e = versioned(shipped().with_seasons(14, First::Chapter), 4);
+        e.snap_next();
+        e.tick(&l);
+        eprintln!("first tick, chapter unknown: {:?}", e.cycle.map(|c| c.at(l.clock_min, DAY_MIN).season()));
+        e.chapter = Some(Season::Summer);
+        play_days(&mut e, &mut l, DAY_MIN, |_, _| ());
+        eprintln!("a day later, chapter summer: {:?}", e.cycle.map(|c| c.at(l.clock_min, DAY_MIN).season()));
+    }
+
+    #[test]
+    fn rv_d_an_update_keeps_the_sure_hours() {
+        use season::Season;
+        let mut files: Vec<_> = std::fs::read_dir("/tmp/states").unwrap().map(|f| f.unwrap().path()).collect();
+        files.sort();
+        for (n, path) in files.iter().enumerate() {
+            for (name, change) in [("defaults", 0), ("seasons off", 1), ("7 days, autumn first", 2), ("mixes 50, no versions", 3)] {
+                let text = std::fs::read_to_string(path).unwrap();
+                let s = crate::state::parse(&text).unwrap();
+                let crate::state::Time::Even(game_min) = s.time else { panic!("by play") };
+                let t = Tuning::new(Variance::High, true, 25, (600, 5_400), false).with_sun(20, SunnyBreaks::Normal).with_long(LongSpells::Rare).with_fades(Fades::Varied).with_mixes(if change == 3 { 50 } else { 33 });
+                let t = match change { 1 => t, 2 => t.with_seasons(7, First::Of(Season::Autumn)), _ => t.with_seasons(14, First::Chapter) };
+                let mut e = versioned(t, 7 + n as u64);
+                if change == 3 { e.seasonal.clear(); }
+                e.hours = Hours::new(game_min, s.weather_ms, 30, s.pace.by_hour());
+                e.chapter = Some(Season::Summer);
+                let clock = (s.weather_ms / 60_000) as i64;
+                let sure = s.saved.sure_min.unwrap_or(i64::MAX);
+                let mut told: Vec<Planned> = Vec::new();
+                let mut from = s.saved.current_end_min;
+                for p in &s.saved.planned {
+                    if from < sure { told.push(Planned { start_min: from, ..*p }); }
+                    from = p.end_min;
+                }
+                assert!(e.restore(s.saved.clone(), clock), "{path:?}");
+                e.snap_next();
+                let mut l = look(1_000, clock, false, Holder::Nobody);
+                let (mut moved, mut other, mut seen, mut fades) = (0, 0, 0, 0);
+                let end = told.last().map_or(clock, |p| p.end_min);
+                while l.clock_min < end {
+                    l.hour = e.hours.hour(l.clock_min);
+                    e.tick(&l);
+                    e.plan_days(&l);
+                    let plan = whole_plan(&e, &l);
+                    for was in told.iter().filter(|p| p.start_min > l.clock_min) {
+                        match plan.iter().find(|p| p.start_min == was.start_min) {
+                            Some(p) if (p.weather, p.partner, p.end_min) == (was.weather, was.partner, was.end_min) => fades += (p.fade_ms != was.fade_ms) as usize,
+                            Some(_) => other += 1,
+                            None => moved += 1,
+                        }
+                    }
+                    // What is up is what was told, once its change is well over.
+                    if let Some(was) = told.iter().find(|p| p.start_min + 600 < l.clock_min && l.clock_min < p.end_min) {
+                        seen += 1;
+                        other += (e.current != Some(was.weather)) as usize;
+                    }
+                    shown_by(&e, &mut l);
+                    (l.clock_min, l.now_ms) = (l.clock_min + 12, l.now_ms + 24_000);
+                }
+                let c = e.cycle.map(|c| c.at(l.clock_min, 3_600));
+                eprintln!("{} {name}: {} sure weathers over {:.1} days; moved {moved}, another weather {other}, another fade {fades}; looked {seen}; season {:?}", path.file_name().unwrap().to_str().unwrap(), told.len(), (end - clock) as f64 / 3_600.0, c.map(|c| (c.season(), c.day())));
+                assert_eq!((moved, other), (0, 0));
+            }
+        }
+    }
 }
