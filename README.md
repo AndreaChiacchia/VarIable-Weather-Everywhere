@@ -50,8 +50,8 @@ The figures are from 4,000 simulated years. A stormy day has a storm or heavy ra
   "Frequent fog". Some years are busier with hurricanes than others.
 * **A time of hurricanes**, from late summer to the middle of autumn. Over a year there is one about every 85 hours
   of play.
-* **The days get longer and shorter.** The sun rises at 7:10 and sets at 17:45 in the middle of winter, and at 6:26
-  and 20:29 in the middle of summer.
+* **The days get longer and shorter.** The sun rises at 7:10 and sets at 17:45 in the middle of winter, and at 6:40
+  and 20:10 in the middle of summer.
 
 You can change how long they are and which one is first, or turn them off.
 
@@ -66,7 +66,7 @@ RB turn its tabs (L1 and R1 on a PlayStation pad, Q and E on a keyboard).
 |---|---|
 | **Weather** | The weather now and what it is a mix of, when the rain stops or the next one starts, the next 24 hours, the next seven days, the season, and a warning a day ahead of a hurricane |
 | **Temperature** | The next 24 hours as a line, with the highest and the lowest |
-| **Sun and moon** | Where they are on their ways over the sky, sunrise and sunset, and the moon for a week |
+| **Sun and moon** | Where they are on their ways over the sky, sunrise and sunset, how long the day is, and how the moon looks |
 | **Best moments** | The best of today and tomorrow, of 17 kinds: a perfect day, beach weather, a clear sunset, stars, the calm before a storm |
 | **Alerts** | Those of today and yesterday |
 | **Settings** | How the weather plays, and a switch for each kind of alert |
