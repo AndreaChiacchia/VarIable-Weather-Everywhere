@@ -390,7 +390,9 @@ place, so there is never half of one. The log has a line for each change.
 
 **LB and RB** aren't among the presses the phone gives an app, and left and right are for what is on a page. So
 the mod asks PengVIn for the keys and a pad's buttons as well (`set_pad_keys`, `on_key`), which come before the
-phone and the game get them. While the app is open it takes those two, and Q and E. PengVIn keeps a press that a
+phone and the game get them. While the app is open it takes those two, and Q and E. What the two do it tells
+PengVIn as well (`tab_before`, `tab_after`), which puts them in the game's help of buttons: PengVIn-fixes from
+0.3.3-f2, others leave that out. PengVIn keeps a press that a
 mod has taken from the game until the button is up again. Whether the app is open it asks the phone, for each
 press: a menu that comes up closes the app there at once, while the app is only told on the script's next tick,
 and there is none in a pause. All others, and these while the app is closed, go on to the game as ever.

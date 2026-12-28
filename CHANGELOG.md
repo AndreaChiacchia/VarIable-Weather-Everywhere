@@ -53,7 +53,8 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
 - Weather+ has tabs at the bottom, changed with LB and RB (L1 and R1 on a PlayStation pad), or Q and E on a
   keyboard, which the game doesn't get while the app is open: the weather, the temperature of the next 24 hours
   as a line, the sun and moon on their ways over the sky with the game's date, the best moments of today and
-  tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19, #22).
+  tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon. With
+  PengVIn-fixes the game's help of buttons names the two while the app is open (#19, #22, #26).
 - The best moments are of 17 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
   sunset, mist at dawn, sun between showers, a cool evening after a hot day, a perfect day, the calm before a
   storm, fog in the city, moonrise, the sky after a storm, and a full moon. A day has its six most special ones

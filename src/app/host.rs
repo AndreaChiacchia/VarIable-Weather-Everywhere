@@ -2,6 +2,7 @@
 //! Every call from it comes on the game's script thread and returns at once. ([`key`] is not from it, but
 //! from the mod's own presses.)
 
+use std::mem::offset_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -53,10 +54,20 @@ struct PhoneApp {
     on_wheel: Option<unsafe extern "C" fn(user: usize, notches: i32)>,
     on_closed: Option<unsafe extern "C" fn(user: usize, why: u32)>,
     user: usize,
+    /// (The rest is only there for a PengVIn that takes [`TABS`]; see [`BEFORE_TABS`].)
+    on_rotated: usize,
+    /// What LB and RB do, for the game's help of buttons.
+    tab_before: Utf8,
+    tab_after: Utf8,
 }
 
 /// [`PhoneApp::flags`]: the mark of something new on its tile.
 const MARK: u32 = 2;
+/// The same: it has [`PhoneApp::tab_before`] and [`PhoneApp::tab_after`]. Only of PengVIn-fixes, from
+/// 0.3.3-f2; any other refuses the app with it.
+const TABS: u32 = 0x4000_0000;
+/// The size of the app for a PengVIn without them.
+const BEFORE_TABS: usize = offset_of!(PhoneApp, on_rotated);
 
 /// What the phone is doing.
 #[repr(C)]
@@ -109,7 +120,10 @@ const _: () = {
     assert!(offset_of!(PhoneApi, paint) == 40);
     assert!(offset_of!(PhoneApi, state) == 64);
     assert!(offset_of!(PhoneApi, tiles) == 72);
-    assert!(size_of::<PhoneApp>() == 120);
+    assert!(size_of::<PhoneApp>() == 160);
+    assert!(BEFORE_TABS == 120);
+    assert!(offset_of!(PhoneApp, tab_before) == 128);
+    assert!(offset_of!(PhoneApp, tab_after) == 144);
     assert!(offset_of!(PhoneApp, icon) == 40);
     assert!(offset_of!(PhoneApp, title_icon) == 56);
     assert!(offset_of!(PhoneApp, replaces) == 68);
@@ -125,6 +139,8 @@ static APP: LazyLock<App> = LazyLock::new(App::default);
 static ID: AtomicU32 = AtomicU32::new(0);
 /// Whether it is there instead of the game's.
 static INSTEAD: AtomicBool = AtomicBool::new(false);
+/// Whether the game's help of buttons is to have LB and RB while it is open.
+static HELPS: AtomicBool = AtomicBool::new(false);
 /// Whether its tile has the mark of something new: an alert came since it was last opened.
 static MARKED: AtomicBool = AtomicBool::new(false);
 /// The settings file, and what it has.
@@ -150,11 +166,15 @@ static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 pub fn add(h: &HostApi, cfg: &Config, file: PathBuf, told: PathBuf) -> bool {
     let Some(api) = pengvin::table::<PhoneApi>(h, PHONE) else { return false };
     // (The game isn't up yet to tell its language.)
-    INSTEAD.store(true, Ordering::Relaxed);
-    let mut id = put(&api, Language::English);
-    if id == 0 {
-        INSTEAD.store(false, Ordering::Relaxed);
+    // (All of it, or less for a PengVIn that doesn't know that.)
+    let mut id = 0;
+    for (instead, helps) in [(true, true), (true, false), (false, false)] {
+        INSTEAD.store(instead, Ordering::Relaxed);
+        HELPS.store(helps, Ordering::Relaxed);
         id = put(&api, Language::English);
+        if id != 0 {
+            break;
+        }
     }
     ID.store(id, Ordering::Release);
     match (id, INSTEAD.load(Ordering::Relaxed)) {
@@ -179,9 +199,10 @@ pub fn is_there() -> bool {
 fn put(api: &PhoneApi, l: Language) -> u32 {
     static ICON_DRAWN: LazyLock<Option<Vec<u8>>> = LazyLock::new(|| Font::new().and_then(|f| tile(&f, ICON)));
     let icon = ICON_DRAWN.as_ref();
+    let helps = HELPS.load(Ordering::Relaxed);
     let app = PhoneApp {
-        size: size_of::<PhoneApp>() as u32,
-        flags: if MARKED.load(Ordering::Relaxed) { MARK } else { 0 },
+        size: if helps { size_of::<PhoneApp>() } else { BEFORE_TABS } as u32,
+        flags: if MARKED.load(Ordering::Relaxed) { MARK } else { 0 } | if helps { TABS } else { 0 },
         key: Utf8::new(KEY),
         name: Utf8::new(l.app()),
         // (Without an icon of its own it gets one of PengVIn's.)
@@ -197,6 +218,9 @@ fn put(api: &PhoneApi, l: Language) -> u32 {
         on_wheel: Some(wheel),
         on_closed: Some(closed),
         user: 0,
+        on_rotated: 0,
+        tab_before: Utf8::new(l.say("Previous tab", "Scheda precedente")),
+        tab_after: Utf8::new(l.say("Next tab", "Scheda successiva")),
     };
     // SAFETY: the host copies the app and what it points to; the functions live as long as the
     // library, which is never unloaded.
