@@ -11,9 +11,12 @@
   days. Autumn is the wettest and the hardest to foretell, some with a few warm, sunny days in the middle. Hurricanes
   and tropical storms are likeliest from late summer to the middle of autumn, and come more often than before: over a
   year about every 85 and every 45 hours of play. Each season goes over into the next in a few days, and each
-  has a mood of its own, so that no two years are alike. The spells, how long everything lasts, the mixes and the
-  fades are as before, and today and tomorrow stay as told. New settings: `seasons`, `season_days` and `first_season`,
+  has a mood of its own, so that no two years are alike. The spells, how long the weathers last and the mixes are as
+  before, and today and tomorrow stay as told. New settings: `seasons`, `season_days` and `first_season`,
   also on the phone (#24).
+- The changes from one weather to the next take longer: a typical one about 6 minutes of play, as in the game's own
+  cycle (it was about four and a half). Each still takes its own time, from 2.5 minutes to 24. How long the weathers
+  last and how often each comes stay the same (#24).
 - Sunrise and sunset move with the seasons, a few minutes each day: from 7:10 and 17:45 in the middle of winter to
   6:26 and 20:29 in the middle of summer (`sun_times`). Missions have the game's own times. The log tells what
   becomes of them, in lines that begin with "the sun:" (#24).

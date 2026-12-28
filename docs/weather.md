@@ -123,11 +123,12 @@ can come at any time.
   afternoon, and heavy rain comes in the afternoon.
 * **Fair and light spells stay dry.** They have no rain and no storm of their own, only as a part of a mix now
   and then: a storm beside the sun, or a few drops.
-* **No two fades alike.** Every change takes its own time, whatever the two weathers are: about three
-  quarters take 2.5 to 6 minutes, and one in eight or nine is a slow one of 10 to 24. One that has further to
-  go, from a mix to a sky with neither of its two, takes longer for it. A fade takes half
-  of the time the new weather lasts at most, a slow one two thirds. Only for a weather that is over
-  within four minutes it is quicker, down to one minute. `fades = even` always takes 45 to 90 seconds.
+* **No two fades alike.** Every change takes its own time, whatever the two weathers are. A typical one takes about
+  6 minutes, much like in the game's own cycle: a quarter are quicker, from 2.5 minutes to 4, two thirds take 4 to
+  10, and one in nine is a slow one of 10 to 24. One that has further to go, from a mix to a sky with neither of
+  its two, takes longer for it. A fade takes half of the time the new weather lasts at most, a slow one two thirds.
+  Only for a weather that is over within four minutes it is quicker, down to one minute. `fades = even` always
+  takes 45 to 90 seconds.
   The mod moves the sky along a little every frame, so that all of it fades and nothing jumps at the
   end. Only loading in and dark screens are instant.
 * **Mixes of two.** About one weather in three is two at once: clouds 60% and overcast 40%, say. Who
