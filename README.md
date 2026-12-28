@@ -66,8 +66,8 @@ RB turn its tabs (L1 and R1 on a PlayStation pad, Q and E on a keyboard).
 |---|---|
 | **Weather** | The weather now and what it is a mix of, when the rain stops or the next one starts, the next 24 hours, the next seven days, the season, and a warning a day ahead of a hurricane |
 | **Temperature** | The next 24 hours as a line, with the highest and the lowest |
-| **Sun and moon** | Where they are on their ways over the sky, sunrise and sunset, how long the day is, and how the moon looks |
-| **Best moments** | The best of today and tomorrow, of 17 kinds: a perfect day, beach weather, a clear sunset, stars, the calm before a storm |
+| **Sun and moon** | Where they are on their ways over the sky, sunrise and sunset, how long the day is, and how the moon looks through the night |
+| **Best moments** | The best of today and tomorrow, of many kinds: a perfect day, beach weather, a clear sunset, stars, the calm before a storm |
 | **Alerts** | Those of today and yesterday |
 | **Settings** | How the weather plays, and a switch for each kind of alert |
 
