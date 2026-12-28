@@ -98,7 +98,7 @@ own sunny weathers.)
 Today and tomorrow stay as told when the seasons are turned on or off, or get another length: the seasons
 count from the days after that. A new length keeps you as far into the season as you are, and another
 `first_season` begins the year anew. With `seasons = 0` the odds are the same all year, and every version of a weather
-can come at any time.
+can come in all of it.
 
 ### The mood of a season
 
@@ -165,11 +165,11 @@ or a late one is up to 9 days off.
   sunny sky is whole, with nothing else in it, for about 70% of the time that it isn't changing. With more
   mixes it is less: 30% with `mixes = 70`.
 * **Every version of a weather.** The game has most weathers in several versions: a general one, one for a season, and
-  cool, thin or thick ones. Each time a weather comes, it is one of its versions at random, also in a mix: the general
+  others: cool, thin or thick ones, patchy mist, dense fog, heavy showers. Each time a weather comes, it is one of its versions at random, also in a mix: the general
   one, one without a season in its name, or one of [the season there is](#the-seasons), whatever the chapter. In
   summer and autumn, whose own are the warmest, those come most. The cool ones keep together in spells of cooler air,
-  most of the spells in winter and one in seven in summer. How likely each weather is stays the same (`seasonal`).
-  [Their names](#names-of-the-weathers) are below.
+  most of the spells in winter and one in seven in summer. Some are rare or have [their hours](#the-rarer-versions).
+  How likely each weather is stays the same (`seasonal`). [Their names](#names-of-the-weathers) are below.
 * **Lightning.** Thundery weathers add flashes, each at its own pace: now and then in plain thunder,
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
   or a hurricane. They start and stop halfway through a fade. In a mix they come further apart, the
@@ -443,12 +443,12 @@ alone is its general version, and another one is the weather with its version in
 | Weather | Its other versions |
 |---|---|
 | Sunny | spring; summer; autumn; winter |
-| Clear | spring; summer; autumn; winter; cool; cool, summer; cool, autumn |
-| High pressure | spring; summer; autumn; winter; cool |
-| Misty | spring; autumn; winter |
-| Fog | spring; autumn; winter |
-| Heat haze | summer; autumn; cool; cool, summer |
-| Scattered clouds | spring; summer; autumn; winter; cool, autumn |
+| Clear | spring; summer; autumn; winter; cool; cool, summer; cool, autumn; cool nights, winter |
+| High pressure | spring; summer; autumn; winter; cool; cool nights, winter; cool nights, spring |
+| Misty | spring; autumn; winter; patchy; patchy, spring; patchy, autumn; patchy, winter |
+| Fog | spring; autumn; winter; dense; dense, spring; dense, autumn; dense, winter; sea; sea, spring; sea, autumn; sea, winter |
+| Heat haze | summer; autumn; cool; cool, summer; strong; strong, summer |
+| Scattered clouds | spring; summer; autumn; winter; cool, summer; cool, autumn; building; building, spring; building, summer; building, autumn; building, winter |
 | Clouds | spring; summer; autumn |
 | Mixed sky | spring; summer; autumn; winter; cool, summer |
 | Light overcast | spring; summer; autumn; winter; thin; cool, summer |
@@ -457,8 +457,8 @@ alone is its general version, and another one is the weather with its version in
 | Dark overcast | none |
 | Drizzle | spring; summer; autumn; winter |
 | Clear-sky shower | summer; autumn |
-| Mixed-sky shower | summer; autumn |
-| Shower | spring; summer; autumn; winter; thin, spring; thin, summer; thin, autumn; thick, spring; thick, summer; thick, autumn |
+| Mixed-sky shower | summer; autumn; heavy; heavy, summer; heavy, autumn; big clouds, spring; big clouds, summer; big clouds, autumn |
+| Shower | spring; summer; autumn; winter; thin, spring; thin, summer; thin, autumn; thick, spring; thick, summer; thick, autumn; heavy; heavy, summer; heavy, autumn |
 | Rain | spring; summer; autumn |
 | Heavy rain | spring; summer; autumn |
 | Thunder | summer; autumn; thick, summer; thick, autumn |
@@ -467,8 +467,32 @@ alone is its general version, and another one is the weather with its version in
 | Tropical storm | summer; autumn |
 | Hurricane | autumn |
 
-The versions with winter, cool, thin or thick in their names, and those of heavy mixed sky, are new in 1.2.0. To see
-them one after the other, 20 seconds each, with the name on the screen, use `dev = 1` and `tour = new`.
+Those are all the game has. Its file of weathers names no more, but for the ones of certain missions, and hail and a
+sandstorm, which are left from an older game: the mod doesn't bring those two.
+
+The versions with anything but spring, summer or autumn in their names, and those of heavy mixed sky, are new in 1.2.0.
+To see them one after the other, 20 seconds each, with the name on the screen, use `dev = 1` and `tour = new` (those of
+[the table below](#the-rarer-versions), and at the end hail and the sandstorm) or `tour = versions` (the others).
+Page Up goes on to the next one, Page Down back to the one before.
+
+### The rarer versions
+
+These come about as often as in the game's own plan, in the seasons their names say, or in any. In a season with a
+[mood](#the-mood-of-a-season) that suits them there are more.
+
+| Version | What it is | When it comes | More of it |
+|---|---|---|---|
+| Misty (patchy) | Mist in places, clear between | Half of all mist | |
+| Fog (dense) | Two to three times as dense as fog | About one foggy sky in five, most towards dawn | Foggy seasons |
+| Fog (sea) | Fog off the sea | About one foggy sky in three in winter and spring, one in four in the other seasons | Foggy seasons |
+| Heat haze (strong) | Thick haze at up to 34 degrees | About two in-game hours of a summer, most in the afternoon; hardly ever else | Hazy seasons, heat waves |
+| Scattered clouds (building) | Clouds that grow in the warmth of the day | By day, most in summer | Dramatic and electric seasons |
+| Scattered clouds (cool, summer) | A little less hot than others | Summer | |
+| Shower (heavy), Mixed-sky shower (heavy) | As much rain as heavy rain has | Mostly on summer and autumn afternoons | Showery seasons, not drizzly ones |
+| Mixed-sky shower (big clouds) | Light showers under big, broken clouds | Spring, summer, autumn | Dramatic seasons |
+| Clear and High pressure (cool nights) | The coldest clear skies there are | Winter and spring, from the evening to the morning | Crisp seasons |
+
+Weather+ and the alerts call them by the names of their weathers. Heavy showers count as heavy rain in both.
 
 ## The schedule
 

@@ -216,7 +216,7 @@ fn main() {
             per(&|w| w.unlike_looks, many) * EVERY as f64 / DAY as f64, per(&|w| w.unlike_sun, there) * 100.0, per(&|w| w.unlike_storms, there) * 100.0, per(&|w| w.broke as f64, many) * 100.0,
             per(&|w| w.unlike_hot as f64, sum(&|w| w.unlike_days as f64)) * 100.0, per(&|w| w.unlike_hottest as f64, sum(&|w| w.unlike_days as f64)) * 100.0);
     }
-    println!("Versions of some sort, in hundredths of a percent of the time:");
+    println!("Versions of some sort, in hundredths of a percent of the time, and how much of its weather each is:");
     for season in Season::ALL {
         let of: Vec<&Was> = all.iter().filter(|w| w.season == season as usize).collect();
         let looks: f64 = of.iter().map(|w| w.looks).sum();
@@ -226,7 +226,8 @@ fn main() {
         }
         let mut much: Vec<_> = much.into_iter().filter(|((_, sort), _)| !sort.is_empty()).collect();
         much.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let told: Vec<String> = much.iter().map(|((k, sort), much)| format!("{} ({sort}) {much:.0}", k.name())).collect();
+        let all = |k: Kind| of.iter().map(|w| w.kinds[k as usize]).sum::<f64>() * 100.0 / looks;
+        let told: Vec<String> = much.iter().map(|((k, sort), much)| format!("{} ({sort}) {much:.0} ({:.0}%)", k.name(), much / all(*k))).collect();
         println!("{:7} {}", season.name(), told.join(", "));
     }
     println!("What they are known for:");

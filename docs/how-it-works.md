@@ -264,10 +264,13 @@ moments after a mission that had it.
 
 The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`, `am_clear_w`...), so the mod can
 hold any of them in any chapter. Beside the seasons there are cool, thin and thick types (`am_clear_cool`,
-`am_shower_thin_su`), and the mod names a version by all of that: "Shower (thin, summer)". The spells are drawn in
-kinds of weather, and the version is drawn when a weather is planned, by the season and the air of its spell (`Air`),
-or each as likely with `seasons = 0`, so the plan, the phone, the schedule and the state file all know it. A shower
-has eleven versions, dark overcast one, and most kinds lack a season or two. The showers under an open sky exist only
+`am_shower_thin_su`) and some with a name of their own (`am_veryfoggy`, `am_convection_su`), and the mod names a version
+by all of that: "Shower (thin, summer)", "Scattered clouds (building, summer)". The spells are drawn in
+kinds of weather, and the version is drawn when a weather is planned, so the plan, the phone, the schedule and the
+state file all know it: by the season and the air of its spell (`Air`; with `seasons = 0` each is as likely), by how
+rare it is and the hour (`Sort`), and by the season's mood (`Traits::of_sort`). One that is out of its hours, such as
+building clouds at night, doesn't stay on in the next sky either. A shower has fourteen versions, dark overcast one,
+and most kinds lack a season or two. The showers under an open sky exist only
 as seasonal types, so spring's stand in for a general one, and for winter's, which the game doesn't have.
 
 What the phone shows for a weather (its icon by day and by night, the picture behind the Weather app,
@@ -284,6 +287,11 @@ the weathers that are wrong, and nothing is left out.
 Most weathers have two names. "drizzle" is another name for the game's type `am_drizzle`: the game
 takes both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game
 reports back into those before it compares (`src/names.rs`). The log lists the pairs.
+
+The game's `weather.xml` has 168 types. The mod brings 139 of them, in all their kinds and versions. The rest are 13
+for certain missions (`AM_MISSION_...`), one to measure colours by, and 15 from an older game under the plain names,
+among them `HAIL` and `SandStorm`. "hail" is another name too, for a type `AM_Hail` that the game hasn't got, so the tour
+holds that one by its place in the table.
 
 ## Missions
 

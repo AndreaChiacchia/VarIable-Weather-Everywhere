@@ -1834,11 +1834,15 @@ impl Runtime {
                 let ours = Weather::from_hash(hash).map_or_else(|| name.to_string(), Weather::name);
                 log!("TOUR {}/{}: blending to {ours}, {name}", tour.step + 1, tour.types.len());
                 os::say(&format!("{}/{}: {ours}", tour.step + 1, tour.types.len()), TOUR_SAYS_MS);
-                if let Some(i) = place {
+                if let Some(i) = place.map(|i| i as i32) {
                     self.fade = None;
-                    let i = i as i32;
-                    let there = self.eng.hold(i);
-                    log!("TOUR: the game doesn't find {name} by its name; as number {i} in its table it is {}", if there { "held, without a blend" } else { "not to be had either" });
+                    // (Where the game doesn't take it, this would wait for what it holds instead.)
+                    if !self.eng.hold(i) || self.eng.persisting() != Some(i) {
+                        log!("TOUR: the game doesn't find {name} by its name, nor take it as number {i} in its table, skipped");
+                        tour.go(true);
+                        continue;
+                    }
+                    log!("TOUR: the game doesn't find {name} by its name; as number {i} in its table it is held, without a blend");
                     (tour.held, tour.last) = (true, Some(i));
                 }
                 break;
