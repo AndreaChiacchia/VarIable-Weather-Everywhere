@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 use crate::log;
-use crate::os::{call_command, vwe_cas_ptr, vwe_call_i32_u32, vwe_call_void, vwe_call_void_u8, vwe_call_void_u32_u8, vwe_read, vwe_write};
+use crate::os::{call_command, vwe_cas_ptr, vwe_call_i32_u32, vwe_call_void, vwe_call_void_u8, vwe_call_void_u32_u8, vwe_patch, vwe_read, vwe_write};
 
 /// The build this was made for: `game_scarlett_master.exe` 1.0.2.1 (PE timestamp).
 pub const KNOWN_BUILD: u32 = 1_794_606_036;
@@ -51,6 +51,12 @@ pub fn read<T: Copy + Default>(addr: usize) -> Option<T> {
 pub fn write<T: Copy>(addr: usize, v: &T) -> bool {
     // SAFETY: the copy is guarded, from a value of ours.
     addr >= 0x1_0000 && unsafe { vwe_write(addr as *mut c_void, v as *const T as *const c_void, size_of::<T>()) } == 0
+}
+
+/// Writes bytes of the game's that it only reads itself, if they are the `expected` ones (as many).
+pub fn patch(addr: usize, expected: &[u8], new: &[u8]) -> bool {
+    // SAFETY: the copy is guarded, and both lists are as long as it.
+    addr >= 0x1_0000 && expected.len() == new.len() && unsafe { vwe_patch(addr as *mut c_void, expected.as_ptr(), new.as_ptr(), new.len()) }
 }
 
 fn read_bytes(addr: usize, n: usize) -> Option<Vec<u8>> {
@@ -657,6 +663,16 @@ pub const WEATHER_TYPE_SIZE: usize = 56;
 const SEASON_SIZE: usize = 24;
 const SEASON_PART_SIZE: usize = 40;
 
+/// The day of the year that a part of a season has, which the game's sun goes by.
+#[derive(Clone, Copy, Debug)]
+pub struct SeasonDay {
+    /// The season's name hash and the part's.
+    pub part: (u32, u32),
+    /// Where it is, an `i32`.
+    pub at: usize,
+    pub of_year: i32,
+}
+
 impl Engine {
     pub fn find(img: &Image) -> Engine {
         let b = img.base;
@@ -745,9 +761,8 @@ impl Engine {
             .collect()
     }
 
-    /// The game's seasons and the records of their parts ("cycles"), as they are: ten numbers each, the name
-    /// hash first. Empty until its weather data is loaded.
-    pub fn season_records(&self) -> Vec<(u32, Vec<[u32; 10]>)> {
+    /// The game's seasons, and where each has how many parts ("cycles"). Empty until its weather data is loaded.
+    fn season_parts(&self) -> Vec<(u32, usize, usize)> {
         let Some((count_at, table_at)) = self.seasons else { return Vec::new() };
         let (Some(n), Some(t)) = (read::<u16>(count_at), read::<usize>(table_at)) else { return Vec::new() };
         if !plausible(t) || n > 64 {
@@ -757,9 +772,25 @@ impl Engine {
             let e = t + SEASON_SIZE * i;
             let (season, parts, count) = (read::<u32>(e)?, read::<usize>(e + 8)?, read::<u16>(e + 16)?);
             let there = plausible(parts) && count <= 64;
-            Some((season, (0..if there { count as usize } else { 0 }).filter_map(|j| read(parts + SEASON_PART_SIZE * j)).collect()))
+            Some((season, parts, if there { count as usize } else { 0 }))
         };
         (0..n as usize).filter_map(season).collect()
+    }
+
+    /// The same with the records of the parts, as they are: ten numbers each, the name hash first.
+    pub fn season_records(&self) -> Vec<(u32, Vec<[u32; 10]>)> {
+        let records = |(season, parts, count)| (season, (0..count).filter_map(|j| read(parts + SEASON_PART_SIZE * j)).collect());
+        self.season_parts().into_iter().map(records).collect()
+    }
+
+    /// The day of the year of each part, the number after its name hash.
+    pub fn season_days(&self) -> Vec<SeasonDay> {
+        let part = |season, at| {
+            let [name, of_year] = read::<[u32; 2]>(at)?;
+            Some(SeasonDay { part: (season, name), at: at + 4, of_year: of_year as i32 })
+        };
+        let parts = |(season, parts, count): (u32, usize, usize)| (0..count).filter_map(move |j| part(season, parts + SEASON_PART_SIZE * j));
+        self.season_parts().into_iter().flat_map(parts).filter(|d| (1..=365).contains(&d.of_year)).collect()
     }
 
     /// The game's index for a weather name hash (`None`: no such type, or no verified function).

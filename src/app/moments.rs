@@ -247,13 +247,13 @@ impl Report {
         add(What::Sunset, seen(set - GLOW, set).filter(|_| set > self.now).map(|sky| around(set - GLOW, set + 10, sky)));
 
         let stars = line.best((set + HOUR, next_rise - HOUR), fair, 2 * HOUR);
-        let full = |run: &Run| self.moon.is_some_and(|m| m.is_up((run.from + run.to) / 2) && m.phase(self.sun, midnight).0 == Phase::Full);
+        let full = |run: &Run| self.moon.is_some_and(|m| m.is_up((run.from + run.to) / 2) && m.phase(midnight).0 == Phase::Full);
         let full = stars.as_ref().is_some_and(full);
         add(if full { What::FullMoon } else { What::Stars }, stars);
         // (The full moon has its moment already.)
         let rises = self.moon.filter(|m| !full && !m.is_up(set - HOUR / 2)).and_then(|m| {
             let up = m.next_turn(set - HOUR / 2).filter(|&up| up < midnight)?;
-            (m.face(self.sun, up + HOUR / 2).lit > BIG).then_some(up)
+            (m.face(up + HOUR / 2).lit > BIG).then_some(up)
         });
         add(What::Moonrise, rises.and_then(|up| Some(around(up, up + HOUR, seen(up, up + HOUR)?))));
 
@@ -433,7 +433,7 @@ impl Moment {
             What::Moonrise => same(l.say("A big moon, and open sky", "Una gran luna, cielo aperto")),
             What::Stars => {
                 let middle = (self.from + self.to) / 2;
-                same(match r.moon.map(|m| (m.is_up(middle), m.face(r.sun, middle).lit)) {
+                same(match r.moon.map(|m| (m.is_up(middle), m.face(middle).lit)) {
                     Some((false, _)) => l.say("Clear, and no moon", "Sereno, senza luna"),
                     Some((true, lit)) if lit < 0.2 => l.say("Clear, almost no moon", "Sereno, quasi senza luna"),
                     Some((true, lit)) if lit > BIG => l.say("Clear, with a big moon", "Sereno, con una gran luna"),

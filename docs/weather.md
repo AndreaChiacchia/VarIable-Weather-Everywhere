@@ -88,10 +88,11 @@ own sunny weathers.)
   every 45, with other settings for the spells as well. (A year of 14-day seasons is 112 hours of play.) It is an
   average: one year has none, another has three, and [some years are busier](#the-mood-of-a-season) than others.
 * **Sunrise and sunset** move by some minutes each day (`sun_times`): from about 7:10 and 17:45 in the middle of
-  winter to 6:26 and 20:29 in the middle of summer. The light, the shadows and
-  the night go along. Missions have the game's own times. The sun isn't seen to jump: a new day's times come at
-  midnight, and what has to change at once waits for a dark screen or for a time of day when it doesn't show.
-  If the game doesn't keep them, its own stay.
+  winter to 6:40 and 20:10 in the middle of summer, the longest day that the game's sky can have in Vice City. How high
+  the sun goes, the light, the shadows and the night go along. Missions have the game's own times. The sun isn't seen to
+  jump: a new day's times come in the night, when it is deep under the ground, and what has to change at once waits for
+  that or for a dark screen. If the game doesn't keep them, its own stay. Near the northern and the southern edge of the
+  map the sun can be some minutes earlier or later than Weather+ says, as in the game without the mod.
 * **What doesn't change:** how the spells work, how long they and the weathers last, the mixes and the fades.
 
 Today and tomorrow stay as told when the seasons are turned on or off, or get another length: the seasons
@@ -291,9 +292,11 @@ these presses, so nothing else happens.
   and the lowest with their times, and from when it gets a lot warmer or cooler.
 * **Sun and moon**: the day, and where the sun and the moon are on their ways over the sky, the east on
   the left and the west on the right. The moon has its own shape and height: small by day, and by night the
-  main thing, with the sun under the ground. In the middle is what comes next: sunset, moonrise, moonset or
-  sunrise, also in minutes of play. Under it are the moon of the night, when it rises or sets, the next new or full moon, how it looks
-  for a week, and how long the day is. The game's date is there only with `seasons = 0`: with seasons it would
+  main thing, with the sun under the ground. In the middle is what comes next, sunset or sunrise, also in minutes of
+  play. Under it are the moon of the night around midnight, how it looks for a week, and how long the day is. The game's
+  own moon (1.0.2.1) never sets and has no phases: each night it goes from the east over the north to the west at the
+  same height, more than half lit in the evening and in the morning and about half at midnight. A game whose moon rises
+  and sets would also have when it does, and the next new or full moon. The game's date is there only with `seasons = 0`: with seasons it would
   tell another time of the year. The moon is there only once the mod has seen that it works out as the
   game's own sky has it, so it may be missing, more so with another version of the game.
 * **Best moments** of today and tomorrow, picked from the plan ([below](#best-moments)), at most six for a day.
@@ -332,6 +335,8 @@ end of this table.
 | Moonrise | A big moon that comes up before midnight, with open sky |
 | After the storm, after the rain | Open sky after two hours of rain or more, with thunder or without |
 | Full moon night | A clear night with a full moon |
+
+(With the game's own moon, which looks the same every night, there is no moonrise and no full moon.)
 
 ### Settings on the phone
 
