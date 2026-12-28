@@ -45,6 +45,26 @@ int vwe_write(void *dst, const void *src, size_t n) {
     }
 }
 
+/* Copies n bytes to game memory that the game only reads, if the expected ones are there. 0, or what failed (-1: others
+ * are there, or the pages can't be made writable). */
+int vwe_patch_read_only(void *dst, const void *expected, const void *src, size_t n) {
+    DWORD was;
+    int failed = -1;
+    if (!VirtualProtect(dst, n, PAGE_READWRITE, &was)) {
+        return failed;
+    }
+    __try {
+        if (memcmp(dst, expected, n) == 0) {
+            memcpy(dst, src, n);
+            failed = 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        failed = (int)GetExceptionCode();
+    }
+    VirtualProtect(dst, n, was, &was);
+    return failed;
+}
+
 /* Swaps the pointer at dst from expected to desired in one atomic step (a game write that won the
  * race is left alone). 0, or the exception code. *seen gets what was there before. */
 int vwe_cas_ptr(void *volatile *dst, void *expected, void *desired, void **seen) {

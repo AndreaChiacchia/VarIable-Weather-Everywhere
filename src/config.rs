@@ -298,7 +298,7 @@ season_days = 14
 first_season = chapter
 
 ; 1 = sunrise and sunset go by the seasons too: from about 7:10 and 17:45 in the middle of winter to
-; 6:25 and 20:30 in the middle of summer, a few minutes more or less each day. Missions have the game's
+; 6:40 and 20:10 in the middle of summer, a few minutes more or less each day. Missions have the game's
 ; own times. 0 = the game's own times always.
 sun_times = 1
 

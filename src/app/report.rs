@@ -761,7 +761,7 @@ pub mod tests {
             metric: true,
             sun: (6 * 60 + 50, 19 * 60 + 30),
             seasons: None,
-            moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
+            moon: Some(crate::moon::tests::REAL),
             wind: Some(24),
             whose: Whose::Mod,
             sky: spans[0].sky.clone(),

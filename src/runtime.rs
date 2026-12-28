@@ -686,8 +686,7 @@ impl Runtime {
     }
 
     fn season(&mut self) -> (u32, u32) {
-        // SAFETY: no arguments.
-        unsafe { (self.n.u32(id::GET_SEASON, &[]).unwrap_or(0), self.n.u32(id::GET_SEASON_CYCLE, &[]).unwrap_or(0)) }
+        season_of(&mut self.n)
     }
 
     /// Once the game's weather data is loaded: which weathers it has; the engine starts.
@@ -1180,8 +1179,8 @@ impl Runtime {
         let mission = self.mission_busy || self.mission == Mission::Yes;
         let seasons = self.weather.as_ref().filter(|_| self.cfg.sun_times && !mission).and_then(brain::Engine::seasons_by_the_clock);
         let want = seasons.map(|s| s.sun_on(game_min, clock::DAY));
-        let n = &mut self.n;
-        let lines = self.sun.tick(sun::Now { ms: now, game_min, unseen }, want, || sun_told(n));
+        let (n, eng) = (&mut self.n, &self.eng);
+        let lines = self.sun.tick(sun::Now { ms: now, game_min, unseen }, want, || eng.season_days(), || season_of(n));
         for line in lines {
             log!("{line}");
         }
@@ -1391,9 +1390,12 @@ impl Runtime {
                 number(bits(id::GET_WIND_SPEED)),
             )
         };
-        let sun = sun_told(&mut self.n).filter(|&(up, down)| 0.0 < up && up < down && down < 24.0).unwrap_or((6.5, 19.5));
-        let sun = ((sun.0 * 60.0).round() as i64, (sun.1 * 60.0).round() as i64);
-        let (moon, line) = self.moon.look(sun, game_min);
+        // (The game's commands tell its sunrise and sunset by the quarter of an hour.)
+        let sun = self.sun.times().unwrap_or_else(|| {
+            let (up, down) = sun_told(&mut self.n).filter(|&(up, down)| 0.0 < up && up < down && down < 24.0).unwrap_or((6.5, 19.5));
+            ((up * 60.0).round() as i64, (down * 60.0).round() as i64)
+        });
+        let (moon, line) = self.moon.look(moon::Now { ms: look.now_ms, game_min, seen: !look.quiet, sun: self.sun.day(look.now_ms) });
         if let Some(line) = line {
             log!("{line}");
         }
@@ -2375,6 +2377,12 @@ impl Runtime {
             crate::hook::stop("20 faults in game commands");
         }
     }
+}
+
+/// The name hashes of the story's season and of the part of it that it is in; 0 for one that isn't known.
+fn season_of(n: &mut Natives) -> (u32, u32) {
+    // SAFETY: on a script's thread, as its caller is; no arguments.
+    unsafe { (n.u32(id::GET_SEASON, &[]).unwrap_or(0), n.u32(id::GET_SEASON_CYCLE, &[]).unwrap_or(0)) }
 }
 
 /// When the sun rises and sets, by the game's commands (hours of the day).

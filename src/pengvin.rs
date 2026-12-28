@@ -128,6 +128,24 @@ struct InputExtApi {
 /// Where the host's table has it.
 const INPUT_EXT: usize = 1048;
 
+/// More of the memory (in each host).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MemoryExtApi {
+    pub ctx: usize,
+    _guarded_and_observers: [usize; 4],
+    /// Writes where the game only reads, if what is there is as expected.
+    pub patch_live: unsafe extern "C" fn(ctx: usize, addr: usize, expected: *const u8, new: *const u8, len: usize) -> bool,
+    _output_size: usize,
+}
+
+/// Where the host's table has it.
+const MEMORY_EXT: usize = 752;
+
+pub fn memory_ext(host: &HostApi) -> Option<MemoryExtApi> {
+    table(host, MEMORY_EXT)
+}
+
 #[repr(C)]
 pub struct ModCallbacks {
     size: u32,
@@ -157,6 +175,8 @@ const _: () = {
     assert!(size_of::<NativeWatchDesc>() == 40);
     assert!(size_of::<NativeWatchApi>() == 24);
     assert!(size_of::<InputExtApi>() == 56);
+    assert!(offset_of!(MemoryExtApi, patch_live) == 40);
+    assert!(size_of::<MemoryExtApi>() == 56);
 };
 
 struct HostPtr(*const HostApi);

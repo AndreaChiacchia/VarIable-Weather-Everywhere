@@ -14,6 +14,7 @@ use WeatherEvolved::clock::Hours;
 use WeatherEvolved::config;
 use WeatherEvolved::heat::{ByHour, Heat};
 use WeatherEvolved::moon::Moon;
+use WeatherEvolved::sun::Day;
 
 /// Real ms from one tick to the next, how long an in-game minute is, and how often the alerts look.
 const TICK_MS: u64 = 1_000;
@@ -43,8 +44,8 @@ fn main() {
     let by_hour = [MINUTE_MS as u32; 24];
     let hours = Hours::new(start, 0, speed, by_hour);
     e.hours = hours;
-    // (As in the game, or near it.)
-    let moon = Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 };
+    // (As in the game.)
+    let moon = Day::of((6 * 60 + 30, 19 * 60 + 30)).map(|sun| Moon { speed: 1.0, lean: 362.0, beside: 0.8, sway: 0.1, sways: 0.0, sun });
     let mut counts: HashMap<Topic, u64> = HashMap::new();
     let mut moments: HashMap<String, u64> = HashMap::new();
     let mut a_day: HashMap<i64, u64> = HashMap::new();
@@ -97,7 +98,7 @@ fn main() {
             retuned: e.retuned,
             alerts: None,
             recap: None,
-            moon: Some(moon),
+            moon,
         };
         r.name_nights();
         r.draw_the_line(e.sure_to().unwrap_or(game_min), outlook.chances().as_ref().map(|all| &all[..]));

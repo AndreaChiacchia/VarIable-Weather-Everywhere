@@ -942,13 +942,15 @@ pub fn sun_times(on: Spot) -> (i64, i64) {
 }
 
 /// The same by how far into the year it is ([`Spot::of_year`]): the shortest day is in the middle of the winter,
-/// the longest in the middle of the summer. About as they are in Florida.
+/// the longest in the middle of the summer. About as they are in Florida, and as the game's sky can have them
+/// ([`crate::sun::Day::of`]).
 pub fn sun_at(of_year: f64) -> (f64, f64) {
-    /// In the middle between the two, and how far they go from there.
-    const RISES: (f64, f64) = (6.0 * 60.0 + 48.0, 22.0);
-    const SETS: (f64, f64) = (19.0 * 60.0 + 7.0, 82.0);
-    let winter = (2.0 * PI * (of_year - 0.5) / 4.0).cos();
-    (RISES.0 + RISES.1 * winter, SETS.0 - SETS.1 * winter)
+    /// On the shortest day and on the longest.
+    const RISES: (f64, f64) = (7.0 * 60.0 + 10.0, 6.0 * 60.0 + 40.0);
+    const SETS: (f64, f64) = (17.0 * 60.0 + 45.0, 20.0 * 60.0 + 10.0);
+    let winter = 0.5 + 0.5 * (2.0 * PI * (of_year - 0.5) / 4.0).cos();
+    let between = |(short, long): (f64, f64)| long + (short - long) * winter;
+    (between(RISES), between(SETS))
 }
 
 #[cfg(test)]
@@ -1317,7 +1319,7 @@ mod tests {
             assert!((when(long.iter().min()) - 0.5).abs() < 0.3 && (when(long.iter().max()) - 2.5).abs() < 0.3);
             assert!((9 * 60..11 * 60).contains(long.iter().min().unwrap()) && (13 * 60..15 * 60).contains(long.iter().max().unwrap()) || days == 4);
             if days == 14 {
-                assert_eq!((sun[7], sun[35]), ((430, 1_065), (386, 1_229)));
+                assert_eq!((sun[7], sun[35]), ((430, 1_065), (400, 1_210)));
                 // A few minutes a day.
                 assert!(sun.windows(2).all(|w| (w[1].0 - w[0].0).abs() <= 3 && (w[1].1 - w[0].1).abs() <= 10));
             }

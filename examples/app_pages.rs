@@ -26,6 +26,7 @@ mod linux {
     use WeatherEvolved::config::Config;
     use WeatherEvolved::heat::{ByHour, Heat};
     use WeatherEvolved::moon::Moon;
+    use WeatherEvolved::sun::Day;
     use WeatherEvolved::season::{Cycle, First, Mood, Season};
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
@@ -100,8 +101,8 @@ mod linux {
             retuned: 0,
             alerts: None,
             recap: None,
-            // As the real one was then.
-            moon: Some(Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 }),
+            // As the game has it.
+            moon: Day::of((6 * 60 + 50, 19 * 60 + 30)).map(|sun| Moon { speed: 1.0, lean: 362.0, beside: 0.8, sway: 0.1, sways: 0.0, sun }),
         };
         report = in_season(report, Season::Summer, 10, 12);
         report.draw_the_line(over, Some(&chances.map(|[rain, storm, same]| Chances { rain, storm, hurricane: 0.0, same })));
@@ -113,6 +114,7 @@ mod linux {
         let cycle = Cycle::new(season, year, r.tomorrow() - day * DAY, 14, First::Chapter);
         r.seasons = Some(Seasons { cycle, sun: true, own: true, hurricanes: true });
         r.sun = cycle.sun_on(r.now, DAY);
+        r.moon = r.moon.zip(Day::of(r.sun)).map(|(moon, sun)| Moon { sun, ..moon });
         r
     }
 
@@ -212,7 +214,13 @@ mod linux {
 
         let warm = [&storm, &sunny, &night, &hurricane].map(|r| summer(r.clone(), false));
         let warm_half = summer(half.clone(), true);
-        // The moon by day, up in the evening, late in the night, and full.
+        // One that goes through its phases, as the real one was then.
+        let real = |mut r: Report| {
+            r.moon = r.moon.map(|moon| Moon { speed: 0.966_117_8, lean: 90.0, beside: 0.5, sway: 0.0, ..moon });
+            r
+        };
+        // The game's moon by day, in the evening, at midnight and in the morning, and the real one by day, up in the
+        // evening, late in the night, and full.
         let on = |days: i64, hour: i64| {
             let mut r = report(hour * 60 + 12, &[(0, Clear, Some((Clouds, 25)), 22), (300, Sunny, None, 27), (1_100, Clear, None, 24)]);
             r.now += days * DAY;
@@ -221,7 +229,8 @@ mod linux {
             r.later.iter_mut().for_each(|d| d.from += days * DAY);
             in_season(r, Season::Summer, 10, 12)
         };
-        let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)];
+        let games = [on(9, 16), on(11, 21), on(11, 24), on(11, 29)];
+        let moons = [on(9, 16), on(11, 21), on(-4, 22), on(-4, 26), on(18, 22), on(-4, 9)].map(real);
         // Days that have the rarer ones of the best moments: a storm and fog, sun between showers, a full moon
         // after a hot day, and a big one that comes up.
         let on_a_day = |days: i64, now: i64, parts: &[Part]| {
@@ -233,8 +242,8 @@ mod linux {
         let special = [
             on_a_day(0, 9 * 60, &[(0, Clouds, None, 29), (240, Thunderstorm, None, 24), (390, Clouds, None, 25), (420, ScatteredClouds, None, 28), (700, Fog, None, 21), (1_300, Sunny, None, 27)]),
             on_a_day(0, 6 * 60, &[(0, Rain, None, 23), (300, Sunny, None, 27), (420, Rain, None, 23), (900, Overcast, None, 22), (1_500, Rain, None, 22)]),
-            on_a_day(17, 6 * 60, &[(0, Clear, None, 27), (90, Sunny, None, 34), (780, Clear, None, 27), (1_600, HighPressure, None, 29)]),
-            on_a_day(21, 12 * 60, &[(0, Overcast, None, 27), (400, ScatteredClouds, None, 26), (900, Clear, None, 24), (1_200, Sunny, None, 28)]),
+            real(on_a_day(17, 6 * 60, &[(0, Clear, None, 27), (90, Sunny, None, 34), (780, Clear, None, 27), (1_600, HighPressure, None, 29)])),
+            real(on_a_day(21, 12 * 60, &[(0, Overcast, None, 27), (400, ScatteredClouds, None, 26), (900, Clear, None, 24), (1_200, Sunny, None, 28)])),
         ];
         let first_days = in_season(storm.clone(), Season::Autumn, 14, 3);
         let two = Report { seasons: Some(Seasons { cycle: Cycle::new(Season::Spring, 1, storm.tomorrow() - 3 * DAY, 4, First::Chapter), sun: false, own: false, hurricanes: false }), ..storm.clone() };
@@ -272,7 +281,7 @@ mod linux {
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 95] = [
+        let pages: [(&str, Option<&Report>, Ui); 99] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -339,6 +348,10 @@ mod linux {
             ("sky", Some(&sunny), at(Page::Sky, Card::Rain)),
             ("sky-end", Some(&sunny), Ui { scroll: 9_999.0, ..at(Page::Sky, Card::Rain) }),
             ("sky-night", Some(&night), at(Page::Sky, Card::Rain)),
+            ("sky-games-moon-day", Some(&games[0]), at(Page::Sky, Card::Rain)),
+            ("sky-games-moon-evening", Some(&games[1]), at(Page::Sky, Card::Rain)),
+            ("sky-games-moon-midnight", Some(&games[2]), at(Page::Sky, Card::Rain)),
+            ("sky-games-moon-morning", Some(&games[3]), at(Page::Sky, Card::Rain)),
             ("sky-moon-day", Some(&moons[0]), at(Page::Sky, Card::Rain)),
             ("sky-moon-evening", Some(&moons[1]), at(Page::Sky, Card::Rain)),
             ("sky-moon-to-rise", Some(&moons[2]), at(Page::Sky, Card::Rain)),
