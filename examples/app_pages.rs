@@ -20,7 +20,7 @@ mod linux {
     use WeatherEvolved::app::recap::Diary;
     use WeatherEvolved::app::report::{DAY, DAYS, Report, Seasons, Sky, Span, Whose};
     use WeatherEvolved::app::words::Language;
-    use WeatherEvolved::app::{Card, Hands, Page, Ui};
+    use WeatherEvolved::app::{Card, Page, Ui};
     use WeatherEvolved::brain::Kind::{self, *};
     use WeatherEvolved::brain::{clock_minutes, joaat};
     use WeatherEvolved::config::Config;
@@ -272,7 +272,7 @@ mod linux {
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 97] = [
+        let pages: [(&str, Option<&Report>, Ui); 95] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -367,8 +367,6 @@ mod linux {
             ("settings-alerts-middle", Some(&half), Ui { row: 9, ..at(Page::AlertSettings, Card::Rain) }),
             ("settings-alerts-off", Some(&sunny), Ui { settings: off, ..at(Page::AlertSettings, Card::Rain) }),
             ("settings-unsaved", Some(&night), Ui { row: 19, unsaved: true, ..at(Page::AlertSettings, Card::Rain) }),
-            ("playstation", Some(&sunny), Ui { hands: Hands::PlayStation, ..at(Page::Sky, Card::Rain) }),
-            ("keyboard", Some(&sunny), Ui { hands: Hands::Keyboard, ..at(Page::Temperature, Card::Rain) }),
             ("not-running", None, Ui::default()),
         ];
         let mut art = Art::new().expect("the font");

@@ -24,7 +24,7 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WHITE, WIDTH, Weight, glass, season_ink};
 use super::report::{DAY, Report, Sky, Time, Warning, Wet};
 use super::words::{Day, Language, capital};
-use super::{Card, Hands, Page, Tab, Ui};
+use super::{Card, Page, Tab, Ui};
 use crate::brain::Kind;
 use crate::season::Season;
 
@@ -257,7 +257,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         settings::foot(&mut c, words);
     }
     if let Some(r) = report {
-        bar::paint(&mut c, r, Tab::of(ui.page), ui.hands);
+        bar::paint(&mut c, r, Tab::of(ui.page));
     }
     Some(c)
 }

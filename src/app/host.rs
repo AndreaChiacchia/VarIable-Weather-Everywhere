@@ -15,7 +15,7 @@ use super::pages::Art;
 use super::recap::Diary;
 use super::sound::Sound;
 use super::words::Language;
-use super::{App, Hands, NAME, Page, press};
+use super::{App, NAME, Page, press};
 use crate::pengvin::{self, HostApi, Utf8};
 use crate::config::Config;
 use crate::{dlog, log, os, runtime, settings};
@@ -284,19 +284,16 @@ unsafe extern "C" fn press(_user: usize, press: u32, _again: bool) -> bool {
 /// A key or a pad's button went down or up, before the phone and the game get it: whether they are not
 /// to. That is so for what goes from tab to tab while the app is open, until it is let go. Comes on the
 /// thread that reads them for the game.
-pub fn key(h: &HostApi, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool {
+pub fn key(vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool {
     guarded("a key", || {
         // (One that was held before the app opened stays the game's.)
         if !down || repeats > 0 || !is_there() {
             return false;
         }
-        let hands = hands(vk, || (h.input.pad_vendor)(0));
-        APP.held(hands);
-        let press = turns(vk).filter(|_| hands != Hands::Keyboard || modifiers & CTRL_OR_ALT == 0);
         // (The phone knows it at once when a menu closes the app. The app is only told on the script's next tick,
         // and there is none while the game is paused.)
         let has_it = || APP.is_open() && phone().is_some_and(|phone| phone.open == ID.load(Ordering::Relaxed));
-        let Some(press) = press.filter(|_| has_it()) else { return false };
+        let Some(press) = turns(vk, modifiers).filter(|_| has_it()) else { return false };
         hear(APP.press(press).1);
         true
     })
@@ -306,24 +303,13 @@ pub fn key(h: &HostApi, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool
 const CTRL_OR_ALT: u8 = 1 | 4;
 
 /// What goes from tab to tab: a pad's shoulder buttons, or Q and E.
-const fn turns(vk: u8) -> Option<u32> {
+const fn turns(vk: u8, modifiers: u8) -> Option<u32> {
     match vk {
-        0xC8 | b'Q' => Some(press::BEFORE),
-        0xC7 | b'E' => Some(press::AFTER),
+        0xC8 => Some(press::BEFORE),
+        0xC7 => Some(press::AFTER),
+        b'Q' if modifiers & CTRL_OR_ALT == 0 => Some(press::BEFORE),
+        b'E' if modifiers & CTRL_OR_ALT == 0 => Some(press::AFTER),
         _ => None,
-    }
-}
-
-/// What the player holds who pressed this; `vendor` is whose the pad is, as the host numbers them.
-fn hands(vk: u8, vendor: impl FnOnce() -> u8) -> Hands {
-    match vk {
-        // A pad's buttons, triggers and sticks among the keys.
-        0xC3..=0xDA => match vendor() {
-            2 => Hands::PlayStation,
-            3 => Hands::Switch,
-            _ => Hands::Pad,
-        },
-        _ => Hands::Keyboard,
     }
 }
 
@@ -657,10 +643,10 @@ mod tests {
     #[test]
     fn a_pad_and_a_keyboard_turn_the_tabs() {
         // (As PengVIn numbers them: LB, RB, Q, E, the pad's arrows, the keyboard's, and an A.)
-        let turned = [0xC8, 0xC7, 0x51, 0x45, 0xCD, 0xCE, 0x25, 0x27, 0xC3].map(turns);
+        let turned = [0xC8, 0xC7, 0x51, 0x45, 0xCD, 0xCE, 0x25, 0x27, 0xC3].map(|vk| turns(vk, 0));
         let [before, after] = [Some(press::BEFORE), Some(press::AFTER)];
         assert_eq!(turned, [before, after, before, after, None, None, None, None, None]);
-        assert_eq!([0, 1, 2, 3].map(|v| hands(0xC8, || v)), [Hands::Pad, Hands::Pad, Hands::PlayStation, Hands::Switch]);
-        assert_eq!([0x51, 0xC2, 0xDB, 0x0D].map(|vk| hands(vk, || 2)), [Hands::Keyboard; 4]);
+        // (With Ctrl they are for something else.)
+        assert_eq!([0xC8, 0xC7, 0x51, 0x45].map(|vk| turns(vk, 1)), [before, after, None, None]);
     }
 }

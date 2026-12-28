@@ -282,8 +282,8 @@ at a time and six moments ahead; this one shows the plan itself.
 ![How the last season was: on the first page, on the season's page, the page of a summer and of an autumn, and of a season of 90 days](weather-plus-recap.jpg)
 
 The other pages are tabs at the bottom. LB and RB go from one to the next, on any page. They are L1 and R1 on
-a PlayStation pad, L and R on a Switch one, and Q and E on a keyboard: the bar shows those of what you use.
-While the app is open the game doesn't get these presses, so nothing else happens.
+a PlayStation pad, L and R on a Switch one, and Q and E on a keyboard. While the app is open the game doesn't get
+these presses, so nothing else happens.
 
 ![Temperature, Sun and moon by day and by night, Best moments and Alerts](weather-plus-tabs.jpg)
 
