@@ -6,7 +6,7 @@ use super::draw::Icon;
 use super::outlook::Chances;
 use super::recap::Recap;
 use super::words::{Day, Language, capital};
-use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, calendar};
+use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, Weather, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
 use crate::season::{Cycle, Season, Spot, is_cold_front};
@@ -34,6 +34,8 @@ pub struct Sky {
     pub mix: Option<(Kind, u8)>,
     /// In the player's unit.
     pub heat: Option<Heat>,
+    /// Its showers, if it has some, are as heavy as heavy rain.
+    pub heavy: bool,
 }
 
 /// A weather to come.
@@ -155,6 +157,16 @@ fn rain_of(k: Kind) -> f32 {
 }
 
 impl Sky {
+    /// Of the game's types, by their names. `None` for one the mod doesn't know.
+    pub fn new(weather: u32, mix: Option<(u32, u8)>, heat: Option<Heat>) -> Option<Sky> {
+        let kind = Kind::of_sky(weather)?;
+        let both = [Some(weather), mix.map(|(other, _)| other)];
+        let heavy = both.into_iter().flatten().filter_map(Weather::from_hash).any(Weather::is_heavy_shower);
+        // (Two versions of one kind are one weather here.)
+        let mix = mix.and_then(|(other, share)| Some((Kind::of_sky(other)?, share))).filter(|(k, _)| *k != kind);
+        Some(Sky { kind, mix, heat, heavy })
+    }
+
     /// As it is by night: a sunny sky is a clear one then.
     fn by_night(self) -> Sky {
         let called = |k| if k == Kind::Sunny { Kind::Clear } else { k };
@@ -164,6 +176,8 @@ impl Sky {
     }
 
     pub fn wet(&self) -> Wet {
+        let shower = |k| self.heavy && matches!(k, Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower);
+        let rain_of = |k| rain_of(if shower(k) { Kind::HeavyRain } else { k });
         let (main, other) = (rain_of(self.kind), self.mix.map_or((0.0, 0.0), |(k, share)| (rain_of(k), share as f32 / 100.0)));
         match (main > 0.0, other.0 > 0.0) {
             (true, _) => Wet::Rain((main * (1.0 - other.1) + other.0 * other.1).max(main * 0.7)),
@@ -381,7 +395,7 @@ impl Sort {
 
 impl Later {
     pub fn icon(&self) -> Icon {
-        Sky { kind: self.kind, mix: None, heat: None }.icon(false)
+        Sky { kind: self.kind, mix: None, heat: None, heavy: false }.icon(false)
     }
 }
 
@@ -716,7 +730,7 @@ pub mod tests {
     pub const NOW: i64 = 750_000 * DAY + 18 * 60 + 3;
 
     pub fn sky(kind: Kind, mix: Option<(Kind, u8)>, degrees: i32) -> Sky {
-        Sky { kind, mix, heat: Some(Heat::Now(degrees)) }
+        Sky { kind, mix, heat: Some(Heat::Now(degrees)), heavy: false }
     }
 
     /// The plan of the mockups: a storm now, a dry night, drizzle in the morning.
@@ -882,6 +896,26 @@ pub mod tests {
         assert_eq!(wet[1], Wet::Maybe);
         assert_eq!((wet[2], wet[8].words(Language::English)), (Wet::Dry, "Light"));
         assert!(report.wet_until(NOW + 60) && !with(&[(0, Kind::Clear)]).wet_until(NOW + DAY));
+    }
+
+    #[test]
+    fn heavy_showers_have_the_rain_of_heavy_rain() {
+        let sky = |name: &str, with: Option<&str>| {
+            let of = |name: &str| Weather::parse(name).unwrap().hash;
+            Sky::new(of(name), with.map(|w| (of(w), 40)), None).unwrap()
+        };
+        let much = |s: Sky| s.wet().words(Language::English);
+        assert_eq!(much(sky("Shower", None)), "Moderate");
+        for name in ["Shower (heavy)", "Shower (heavy, summer)", "Mixed-sky shower (heavy, autumn)", "Heavy rain"] {
+            assert_eq!(much(sky(name, None)), "Heavy", "{name}");
+        }
+        // Beside others only as much of it as there is, and nothing else gets heavier.
+        assert_eq!(much(sky("Clouds", Some("Shower (heavy)"))), "Light");
+        assert_eq!(much(sky("Drizzle", Some("Shower (heavy)"))), "Moderate");
+        assert_eq!((much(sky("Shower (heavy)", Some("Clouds"))), much(sky("Shower", Some("Clouds")))), ("Moderate", "Light"));
+        // Two versions of one weather are one.
+        assert_eq!(sky("Shower", Some("Shower (heavy)")).mix, None);
+        assert_eq!(Sky::new(0x1234, None, None), None);
     }
 
     #[test]

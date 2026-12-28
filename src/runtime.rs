@@ -60,7 +60,7 @@ const TOUR: &[&str] = &[
     "am_thunder", "am_thunder_lightning", "am_thunder_storm", "am_tropical_storm", "am_hurricane", "am_rain_su",
     "am_heavyrain_su", "am_thunder_storm_su", "am_thunder_storm_au", "am_tropical_storm_au",
 ];
-/// The other tour, through the versions that came to the mod last: cool, thin, thick and winter ones.
+/// Another tour, through the cool, thin, thick and winter versions.
 const TOUR_OF_VERSIONS: &[&str] = &[
     "am_highpressure_cool", "am_highpressure_w", "am_clear_cool", "am_clear_cool_su", "am_clear_cool_au", "am_clear_w",
     "am_sunny_w", "am_haze_cool", "am_haze_cool_su", "am_misty_w", "am_fog_w", "am_scattered_clouds_cool_au",
@@ -68,6 +68,16 @@ const TOUR_OF_VERSIONS: &[&str] = &[
     "am_overcast_light", "am_overcast_bright_cool_su", "am_overcast_bright_w", "am_drizzle_w", "am_shower_w",
     "am_shower_thin_sp", "am_shower_thin_su", "am_shower_thin_au", "am_shower_thick_sp", "am_shower_thick_su",
     "am_shower_thick_au", "am_thunder_thick_su", "am_thunder_thick_au",
+];
+/// And one through the versions that came to the mod last. At its end are the two weathers of the game's that are in no
+/// spell, to see what they are like.
+const TOUR_OF_THE_NEWEST: &[&str] = &[
+    "am_patchymist", "am_patchymist_w", "am_patchymist_sp", "am_patchymist_au", "am_veryfoggy", "am_veryfoggy_w",
+    "am_veryfoggy_sp", "am_veryfoggy_au", "am_seafog", "am_seafog_w", "am_seafog_sp", "am_seafog_au", "am_veryhaze",
+    "am_veryhaze_su", "am_convection", "am_convection_w", "am_convection_sp", "am_convection_su", "am_convection_au",
+    "am_scattered_cool_clouds_su", "am_heavyshowera", "am_heavyshowera_su", "am_heavyshowera_au", "am_heavyshowerb",
+    "am_heavyshowerb_su", "am_heavyshowerb_au", "am_shower_mixedh_sp", "am_shower_mixedh_su", "am_shower_mixedh_au",
+    "am_highpressure_cooln_w", "am_highpressure_cooln_sp", "am_clear_cooln_w", "hail", "sandstorm",
 ];
 /// How long the change to each takes, and how long each is up then: the rain and storm types long enough to
 /// measure the rain, the versions only to be looked at.
@@ -90,6 +100,14 @@ struct Tour {
     last: Option<i32>,
     samples: Vec<f32>,
     results: Vec<(String, f32, f32)>,
+}
+
+impl Tour {
+    /// On to the next one, or back to the one before.
+    fn go(&mut self, on: bool) {
+        self.step = if on { self.step + 1 } else { self.step.saturating_sub(1) };
+        self.started = 0;
+    }
 }
 
 pub struct Runtime {
@@ -810,7 +828,8 @@ impl Runtime {
             log!("weather spells: running");
             let tour = match self.cfg.dev_tour {
                 Some(WhichTour::Rain) if self.cfg.dev && self.eng.rain.is_some() => Some((TOUR, TOUR_MS)),
-                Some(WhichTour::New) if self.cfg.dev => Some((TOUR_OF_VERSIONS, TOUR_OF_VERSIONS_MS)),
+                Some(WhichTour::New) if self.cfg.dev => Some((TOUR_OF_THE_NEWEST, TOUR_OF_VERSIONS_MS)),
+                Some(WhichTour::Versions) if self.cfg.dev => Some((TOUR_OF_VERSIONS, TOUR_OF_VERSIONS_MS)),
                 _ => None,
             };
             if let Some((types, (blend_ms, hold_ms))) = tour {
@@ -1438,14 +1457,12 @@ impl Runtime {
     /// mod doesn't know.
     #[cfg(target_os = "linux")]
     fn app_sky(&mut self, weather: u32, mix: Option<(u32, u8)>) -> Option<report::Sky> {
-        let kind = Kind::of_sky(weather)?;
+        Kind::of_sky(weather)?;
         let heat = match self.by_hour(weather, mix, true) {
             Some(h) => Some(Heat::ByHour(h)),
             None => self.temperature(weather, mix, true).map(|t| Heat::Now(t as i32)),
         };
-        // (Two versions of one kind are one weather here.)
-        let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share))).filter(|(k, _)| *k != kind);
-        Some(report::Sky { kind, mix, heat })
+        report::Sky::new(weather, mix, heat)
     }
 
     /// How warm a weather is at any hour, in the player's unit or in degrees Celsius. `None` where that
@@ -1793,10 +1810,15 @@ impl Runtime {
                 }
                 self.release();
                 log!("TOUR: weather handed back; the spells start now");
+                os::say("The tour is over", TOUR_SAYS_MS);
                 return false;
             };
             let hash = brain::joaat(name);
-            if self.eng.weather_index(hash).is_none() {
+            let index = self.eng.weather_index(hash);
+            // A type that its own name doesn't lead to: "hail" is another name for a type the game hasn't got, and only
+            // its place in the table is left.
+            let place = if index.is_none() && self.hold_by_engine { self.eng.weather_types().iter().position(|&t| t == hash) } else { None };
+            if index.is_none() && place.is_none() {
                 log!("TOUR: {name} is not in this game, skipped");
                 tour.step += 1;
                 continue;
@@ -1810,13 +1832,20 @@ impl Runtime {
                 let ours = Weather::from_hash(hash).map_or_else(|| name.to_string(), Weather::name);
                 log!("TOUR {}/{}: blending to {ours}, {name}", tour.step + 1, tour.types.len());
                 os::say(&format!("{}/{}: {ours}", tour.step + 1, tour.types.len()), TOUR_SAYS_MS);
+                if let Some(i) = place {
+                    self.fade = None;
+                    let i = i as i32;
+                    let there = self.eng.hold(i);
+                    log!("TOUR: the game doesn't find {name} by its name; as number {i} in its table it is {}", if there { "held, without a blend" } else { "not to be had either" });
+                    (tour.held, tour.last) = (true, Some(i));
+                }
                 break;
             }
             let age = l.now_ms.saturating_sub(tour.started);
             if !tour.held && age >= tour.blend_ms {
                 self.end_fade(hash);
                 self.hold_hash(hash);
-                (tour.held, tour.last) = (true, self.eng.weather_index(hash));
+                (tour.held, tour.last) = (true, index);
             }
             if !tour.held {
                 self.step_fade(tour.from, Goal { main: hash, with: None }, age as f32 / tour.blend_ms as f32, tour.blend_ms);
@@ -1828,10 +1857,14 @@ impl Runtime {
                 let n = tour.samples.len().max(1) as f32;
                 let avg = tour.samples.iter().sum::<f32>() / n;
                 let max = tour.samples.iter().cloned().fold(0.0f32, f32::max);
-                log!("TOUR {}/{}: {name}: rain at the camera {avg:.2} on average, {max:.2} at most", tour.step + 1, tour.types.len());
+                log!(
+                    "TOUR {}/{}: {name}: rain at the camera {avg:.2} on average, {max:.2} at most; the game had {}",
+                    tour.step + 1,
+                    tour.types.len(),
+                    brain::hash_name(l.shown())
+                );
                 tour.results.push((name.to_string(), avg, max));
-                tour.step += 1;
-                tour.started = 0;
+                tour.go(true);
                 continue;
             }
             break;
@@ -2061,8 +2094,14 @@ impl Runtime {
                 crate::app::host::show_a_sample();
                 continue;
             }
-            if self.tour.is_some() {
-                log!("key: the tour is running (set tour = 0 in the ini to skip it)");
+            if let Some(tour) = &mut self.tour {
+                match i {
+                    0 | 1 => {
+                        tour.go(i == 0);
+                        log!("key: {} in the tour", if i == 0 { "the next one" } else { "the one before" });
+                    }
+                    _ => log!("key: the tour is running (set tour = 0 in the ini to skip it)"),
+                }
                 continue;
             }
             let storm = self.cfg.storm_kind;
@@ -2469,6 +2508,31 @@ pub fn tick() {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tours_have_weathers_of_the_games_each_once() {
+        let known = |name: &&str| brain::GAME_TYPE_NAMES.contains(name);
+        for types in [TOUR, TOUR_OF_VERSIONS, TOUR_OF_THE_NEWEST] {
+            let each: std::collections::HashSet<_> = types.iter().collect();
+            assert!(types.iter().all(|name| known(&name)) && each.len() == types.len(), "{types:?}");
+        }
+        // None in both of those that show versions, and at the end the two that are in no spell.
+        assert!(!TOUR_OF_THE_NEWEST.iter().any(|name| TOUR_OF_VERSIONS.contains(name)));
+        let (versions, others) = TOUR_OF_THE_NEWEST.split_at(32);
+        assert!(versions.iter().all(|name| Weather::versions().any(|w| w.hash == brain::joaat(name))));
+        assert_eq!(others, ["hail", "sandstorm"]);
+        assert!(others.iter().all(|name| Weather::from_hash(brain::joaat(name)).is_none()));
+    }
+
+    #[test]
+    fn a_tour_goes_on_and_back() {
+        let mut tour = Tour { types: TOUR, blend_ms: 1, hold_ms: 1, step: 0, started: 7, from: 0, held: true, last: None, samples: Vec::new(), results: Vec::new() };
+        let mut after = |on: bool| {
+            tour.go(on);
+            (tour.step, std::mem::replace(&mut tour.started, 7))
+        };
+        assert_eq!([false, true, true, false].map(&mut after), [(0, 0), (1, 0), (2, 0), (1, 0)]);
+    }
 
     #[test]
     fn a_panic_while_the_app_looks_leaves_the_weather_usable() {

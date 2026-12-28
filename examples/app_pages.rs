@@ -79,7 +79,7 @@ mod linux {
         let parts = parts.iter().filter(|p| now + p.0 < over).copied();
         let spans: Vec<Span> = parts
             .chain(LATER.map(|(min, kind, mix, t)| (over - now + min, kind, mix, t)))
-            .map(|(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }), spell: None })
+            .map(|(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)), heavy: false }), spell: None })
             .collect();
         let mut report = Report {
             language: Language::kept(),
@@ -200,7 +200,7 @@ mod linux {
         let night = report(23 * 60 + 12, &[(0, Clear, Some((Clouds, 25)), 22), (300, Fog, None, 20), (560, Sunny, None, 27), (1_100, ShowerMixed, None, 24)]);
         let rainy_night = report(60 + 5, &[(0, HeavyRain, None, 21), (90, Shower, Some((Clouds, 20)), 21), (1_500, Overcast, None, 20)]);
         let half = Report { clock24: false, metric: false, place: None, ..report(18 * 60 + 3, &evening) };
-        let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)) }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
+        let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)), heavy: false }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
 
         // Every kind, and two that came the day before.
         let samples = Alerts::samples(&storm);

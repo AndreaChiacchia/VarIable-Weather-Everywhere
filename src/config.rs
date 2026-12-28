@@ -131,8 +131,10 @@ pub struct Config {
 pub enum Tour {
     /// Those with rain and storms.
     Rain,
-    /// The versions that came to the mod last: cool, thin, thick and winter ones.
+    /// The versions that came to the mod last, and two weathers that are in no spell: hail and a sandstorm.
     New,
+    /// The cool, thin, thick and winter versions.
+    Versions,
 }
 
 impl Tour {
@@ -141,6 +143,7 @@ impl Tour {
         match s.to_ascii_lowercase().as_str() {
             "rain" => Some(Some(Tour::Rain)),
             "new" => Some(Some(Tour::New)),
+            "versions" => Some(Some(Tour::Versions)),
             _ => flag(s).map(|on| on.then_some(Tour::Rain)),
         }
     }
@@ -397,8 +400,11 @@ fast = 1
 
 ; In development mode: first a tour of some of the game's weathers, one after the other, each with its
 ; name on the screen and in the log (stay outside in free roam). rain = the rain and storm types, 45 s
-; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the cool, thin,
-; thick and winter versions, the newest in the mod, 20 s each (about 13 minutes). 0 = no tour.
+; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the newest in the
+; mod (patchy mist, dense fog, sea fog, building clouds, heavy showers and so on), with hail and a sandstorm
+; at the end, which come in no spell: 20 s each (about 15 minutes). versions = the cool, thin, thick and winter
+; versions, 20 s each (about 13 minutes). 0 = no tour. The keys for the next weather and for a storm go on to
+; the next one and back to the one before.
 tour = 0
 
 ; Keys (development mode only). Names: PageUp, PageDown, Home, End, Delete, Insert,
@@ -675,9 +681,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_two_tours() {
+    fn there_are_three_tours() {
         let mut p = Vec::new();
-        for (v, tour) in [("0", None), ("1", Some(Tour::Rain)), ("Rain", Some(Tour::Rain)), ("New", Some(Tour::New)), ("off", None)] {
+        for (v, tour) in [("0", None), ("1", Some(Tour::Rain)), ("Rain", Some(Tour::Rain)), ("New", Some(Tour::New)), ("versions", Some(Tour::Versions)), ("off", None)] {
             assert_eq!(parse(&format!("tour = {v}\n"), &mut p).dev_tour, tour);
         }
         assert!(p.is_empty(), "{p:?}");

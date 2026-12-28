@@ -51,26 +51,31 @@ impl Class {
     fn of(weather: u32) -> Option<Class> {
         let name = hash_name(weather);
         Some(match name.strip_prefix("am_").unwrap_or(&name) {
-            "drizzle_w" => Class::Cool,
+            "drizzle_w" | "highpressure_cooln_w" | "highpressure_cooln_sp" | "clear_cooln_w" => Class::Cool,
             "highpressure_cool" | "clear_cool" | "highpressure_w" | "overcast_bright_w" | "scattered_clouds_w" => Class::MidCool,
             "sunny" | "misty" | "haze_cool" | "thunder_storm" | "thunderstorm" | "sunny_w" | "clear_sp" | "scattered_clouds_sp"
             | "overcast_bright_sp" | "clear_cool_su" | "haze_cool_su" | "mixed_cool_su" | "overcast_bright_cool_su" | "rain_su"
-            | "heavyrain_su" | "clouds_au" | "mixed_heavy_au" => Class::MidWarm,
+            | "heavyrain_su" | "clouds_au" | "mixed_heavy_au" | "seafog" => Class::MidWarm,
             "thunder_lightning" | "hurricane" | "sunny_sp" | "mixed_sp" | "mixed_su" | "mixed_heavy_su" | "overcast_su" | "shower_su"
             | "shower_clear_su" | "shower_mixed_su" | "shower_thin_su" | "shower_thick_su" | "drizzle_su" | "tropical_storm_su"
             | "highpressure_au" | "clear_au" | "scattered_clouds_au" | "mixed_au" | "haze_au" | "overcast_bright_au" | "overcast_au"
             | "shower_au" | "shower_clear_au" | "shower_mixed_au" | "shower_thin_au" | "shower_thick_au" | "drizzle_au" | "thunder_au"
-            | "thunder_thick_au" | "thunder_lightning_au" | "thunder_storm_au" | "tropical_storm_au" | "hurricane_au" => Class::Warm,
+            | "thunder_thick_au" | "thunder_lightning_au" | "thunder_storm_au" | "tropical_storm_au" | "hurricane_au"
+            | "scattered_cool_clouds_su" | "heavyshowera_su" | "heavyshowera_au" | "heavyshowerb_su" | "heavyshowerb_au"
+            | "shower_mixedh_su" | "shower_mixedh_au" => Class::Warm,
             "haze" | "tropical_storm" | "highpressure_su" | "clear_su" | "scattered_clouds_su" | "clouds_su" | "haze_su"
             | "overcast_bright_su" | "thunder_su" | "thunder_thick_su" | "thunder_lightning_su" | "thunder_storm_su" | "sunny_au" => Class::Hot,
-            "sunny_su" => Class::VeryHot,
+            "sunny_su" | "veryhaze" | "veryhaze_su" => Class::VeryHot,
             "highpressure" | "clear" | "fog" | "scattered_clouds" | "clouds" | "mixed" | "mixed_heavy" | "overcast_bright" | "overcast"
             // (The game has none for the light one: as warm as the one that stands in for it.)
             | "overcast_light"
             | "overcastdark" | "heavyrain" | "rain" | "shower" | "drizzle" | "thunder" | "mixed_w" | "clear_w" | "misty_w" | "fog_w"
             | "shower_w" | "highpressure_sp" | "clouds_sp" | "drizzle_sp" | "rain_sp" | "heavyrain_sp" | "shower_sp" | "shower_clear_sp"
             | "shower_mixed_sp" | "shower_thin_sp" | "shower_thick_sp" | "misty_sp" | "fog_sp" | "clear_cool_au"
-            | "scattered_clouds_cool_au" | "rain_au" | "heavyrain_au" | "misty_au" | "fog_au" => Class::Mid,
+            | "scattered_clouds_cool_au" | "rain_au" | "heavyrain_au" | "misty_au" | "fog_au"
+            | "patchymist" | "patchymist_w" | "patchymist_sp" | "patchymist_au" | "veryfoggy" | "veryfoggy_w" | "veryfoggy_sp"
+            | "veryfoggy_au" | "seafog_w" | "seafog_sp" | "seafog_au" | "convection" | "convection_w" | "convection_sp"
+            | "convection_su" | "convection_au" | "heavyshowera" | "heavyshowerb" | "shower_mixedh_sp" => Class::Mid,
             _ => return None,
         })
     }

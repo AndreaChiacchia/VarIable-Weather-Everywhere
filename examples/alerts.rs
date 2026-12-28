@@ -70,9 +70,7 @@ fn main() {
             continue;
         }
         let sky = |w: u32, mix: Option<(u32, u8)>| {
-            let heat = ByHour::new(w, mix, 0, false).map(Heat::ByHour);
-            let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share)));
-            Some(Sky { kind: Kind::of_sky(w)?, mix, heat })
+            Sky::new(w, mix, ByHour::new(w, mix, 0, false).map(Heat::ByHour))
         };
         let end = (game_min.div_euclid(DAY) + 1 + DAYS) * DAY;
         let coming = e.ahead(&l, hours.minutes((end - game_min) as f32 / 60.0), step_ms, |m| hours.hour(clock_min + m));
