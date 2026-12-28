@@ -246,14 +246,17 @@ impl Report {
         add(What::Sunrise, seen(rise, rise + GLOW).map(|sky| around(rise - 10, rise + GLOW, sky)));
         add(What::Sunset, seen(set - GLOW, set).filter(|_| set > self.now).map(|sky| around(set - GLOW, set + 10, sky)));
 
-        let stars = line.best((set + HOUR, next_rise - HOUR), fair, 2 * HOUR);
-        let night = self.moon.zip(stars).and_then(|(m, run)| match m.round(midnight) {
-            // (The game's own is up all night, and full only for some of it.)
-            Some(_) => m.full_between((run.from, run.to)).map(|(from, to)| Run { from, to, ..run }).filter(|run| run.long() >= 45),
-            None => (m.is_up((run.from + run.to) / 2) && m.phase(midnight).0 == Phase::Full).then_some(run),
+        let night = (set + HOUR, next_rise - HOUR);
+        let stars = line.best(night, fair, 2 * HOUR);
+        let moon = self.moon.and_then(|m| match m.round(midnight) {
+            // (The game's own is up all night, and full only for some of it: it may be clear just then.)
+            Some(_) => line.best(m.full_between(night)?, fair, 45),
+            None => stars.filter(|run| m.is_up((run.from + run.to) / 2) && m.phase(midnight).0 == Phase::Full),
         });
-        let full = night.is_some();
-        add(if full { What::FullMoon } else { What::Stars }, night.or(stars));
+        let full = moon.is_some();
+        // (One clear sky is one thing, not two.)
+        add(What::Stars, stars.filter(|s| moon.is_none_or(|m| m.to <= s.from || s.to <= m.from)));
+        add(What::FullMoon, moon);
         // (The full moon has its moment already.)
         let rises = self.moon.filter(|m| !full && !m.is_up(set - HOUR / 2)).and_then(|m| {
             let up = m.next_turn(set - HOUR / 2).filter(|&up| up < midnight)?;
@@ -651,6 +654,11 @@ mod tests {
         assert_eq!(night(winter, &[(0, Clear)]), (None, Some("From 03:35 to 05:30".into())));
         // Not if it clouds over before, and not in the other seasons.
         assert_eq!(night(winter, &[(0, Clear), (26 * 60, Overcast)]), (Some("From 18:45 to 02:00".into()), None));
+        // One that opens just then has it too, also after an evening that was clear for longer.
+        assert_eq!(night(winter, &[(0, Overcast), (28 * 60, Clear)]), (None, Some("From 04:00 to 05:30".into())));
+        let twice = [(0, Clear), (24 * 60, Overcast), (28 * 60, Clear)];
+        assert_eq!(night(winter, &twice), (Some("From 18:45 to 00:00".into()), Some("From 04:00 to 05:30".into())));
+        assert_eq!(night(winter, &[(0, Overcast), (29 * 60, Clear)]), (None, None));
         assert_eq!(night(summer, &[(0, Clear)]), (Some("From 21:10 to 05:40".into()), None));
         assert_eq!(night((419, 1_117), &[(0, Clear)]).1, None);
     }
