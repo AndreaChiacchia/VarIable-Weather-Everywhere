@@ -24,7 +24,7 @@ const SHORT: usize = 24;
 
 /// How many days of 14 each season has as a rule that are sunny, cloudy, rainy and stormy, by the weather that makes
 /// most of them. From 4,000 years of `examples/seasons.rs`, with the default settings.
-const USUAL: [[f64; 4]; 4] = [[7.3, 4.1, 1.9, 0.7], [5.3, 4.0, 3.4, 1.3], [5.6, 2.4, 3.3, 2.7], [3.1, 3.9, 4.8, 2.2]];
+const USUAL: [[f64; 4]; 4] = [[7.3, 4.1, 1.9, 0.7], [5.3, 4.0, 3.3, 1.4], [5.6, 2.3, 3.2, 2.9], [3.6, 3.7, 4.3, 2.4]];
 
 /// A weather there was, by the minutes of its season.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,9 +128,10 @@ impl Kept {
 }
 
 impl Diary {
-    /// Takes in what there was until now. (Not in a mission, which may have a time of its own for a while.)
+    /// Takes in what there was until now. (Not in a mission, which may have a time of its own for a while, nor before
+    /// the seasons have followed a load: this one would be cut to another day of it, or be gone.)
     pub fn look(&mut self, r: &Report) {
-        let Some(cycle) = r.seasons.map(|s| s.cycle).filter(|_| r.whose != Whose::Mission) else { return };
+        let Some(cycle) = r.seasons.map(|s| s.cycle).filter(|_| r.whose != Whose::Mission && !r.astray) else { return };
         let long = cycle.days as i64 * DAY;
         let gone = |min: i64| (min - cycle.start).rem_euclid(long);
         let now = cycle.at(r.now, DAY).number;
@@ -237,6 +238,10 @@ pub const fn counted_as(sort: Sort) -> usize {
         Sort::Drizzle | Sort::Rain => 2,
         Sort::Storms | Sort::Hurricane => 3,
     }
+}
+
+const fn hot(metric: bool) -> i32 {
+    if metric { HOT.0 } else { HOT.1 }
 }
 
 /// In the player's unit.
@@ -398,8 +403,30 @@ impl Recap {
     }
 
     /// The days that stand out among the others: the warmest, if they are few.
-    pub fn marked(&self) -> Vec<usize> {
-        self.warmest(true).map_or(Vec::new(), |(days, _)| if days.len() <= NAMED { days } else { Vec::new() })
+    pub fn marked(&self, metric: bool) -> Vec<usize> {
+        self.warmest(metric).map_or(Vec::new(), |(days, _)| if days.len() <= NAMED { days } else { Vec::new() })
+    }
+
+    /// The days, from 0, of the longest row of sunny ones in one part of it, for which `more` holds too.
+    fn sunny_row(&self, days: std::ops::Range<usize>, more: impl Fn(&Past) -> bool) -> Option<std::ops::Range<usize>> {
+        let days = days.start.min(self.days.len())..days.end.min(self.days.len());
+        let so = |d: &Option<Past>| d.is_some_and(|d| d.counts_as() == 0 && more(&d));
+        let (first, many) = longest_row(self.days[days.clone()].iter().map(so))?;
+        Some(days.start + first..days.start + first + many)
+    }
+
+    /// A summer's: three sunny, hot days in a row or more, as they came. Where one was to be, two are enough.
+    fn heat_wave(&self, metric: bool) -> Option<std::ops::Range<usize>> {
+        let row = |days| self.sunny_row(days, |d| d.warmest(metric).is_some_and(|t| t >= hot(metric)));
+        let longest = row(0..self.days.len()).filter(|row| self.season == Season::Summer && row.len() >= 3);
+        let to_be = || self.unlike.iter().filter(|u| u.0 == Unlike::HeatWave).filter_map(|u| row(u.1.clone()));
+        longest.or_else(|| to_be().find(|row| row.len() == 2))
+    }
+
+    /// An autumn's, if it was to have them and they came.
+    fn late_summer(&self) -> Option<std::ops::Range<usize>> {
+        let all = self.unlike.iter().filter(|u| u.0 == Unlike::LateSummer).filter_map(|u| self.sunny_row(u.1.clone(), |_| true));
+        all.filter(|row| row.len() >= 2).max_by_key(|row| (row.len(), std::cmp::Reverse(row.start)))
     }
 
     /// What stood out in it.
@@ -412,26 +439,20 @@ impl Recap {
             _ => format!("{} {}", days.len(), l.say("days", "giorni")),
         };
         let of = |t: i32| format!("{t}°");
-        let hot = if metric { HOT.0 } else { HOT.1 };
+        let hot = hot(metric);
         let winter = self.season == Season::Winter;
         let mut all = Vec::new();
-        for (what, days) in &self.unlike {
-            let days = days.start.min(self.days.len())..days.end.min(self.days.len());
-            let warm = |d: &Past| *what == Unlike::LateSummer || d.warmest(metric).is_some_and(|t| t >= hot);
-            let there = |d: &Option<Past>| d.is_some_and(|d| d.counts_as() == 0 && warm(&d));
-            // (Only if it came as it was to be.)
-            let Some((first, many)) = longest_row(self.days[days.clone()].iter().map(there)).filter(|row| row.1 >= 2) else { continue };
-            let first = days.start + first;
-            let top = self.days[first..first + many].iter().flatten().filter_map(|d| d.warmest(metric)).max();
-            let (icon, what) = match what {
-                Unlike::HeatWave => (Icon::Haze, l.say("Heat wave", "Ondata di caldo")),
-                Unlike::LateSummer => (Icon::Sun, l.say("Late summer days", "Fine estate")),
-            };
-            let when = format!("{} {}–{}", l.say("days", "giorni"), first + 1, first + many);
+        let mut row = |icon, what, days: std::ops::Range<usize>| {
+            let top = self.days[days.clone()].iter().flatten().filter_map(|d| d.warmest(metric)).max();
+            let when = format!("{} {}–{}", l.say("days", "giorni"), days.start + 1, days.end);
             all.push(Record { icon, what, when, much: top.map_or(String::new(), of) });
+        };
+        if let Some(days) = self.heat_wave(metric) {
+            row(Icon::Haze, l.say("Heat wave", "Ondata di caldo"), days);
         }
-        // (The one of a long season with more than one.)
-        all.truncate(1);
+        if let Some(days) = self.late_summer() {
+            row(Icon::Sun, l.say("Late summer days", "Fine estate"), days);
+        }
         if let Some(coolest) = self.known().filter_map(|(_, d)| d.coolest(metric)).min().filter(|_| winter) {
             all.push(Record { icon: Icon::Moon, what: l.say("Coolest nights", "Notti più fresche"), when: String::new(), much: of(coolest) });
         }
@@ -516,7 +537,7 @@ pub mod tests {
         assert_eq!((was.short_line(l).as_str(), was.short_line(Language::Italian).as_str()), ("7 sunny days, 4 stormy", "Sole 7, temporali 4"));
         assert_eq!(was.headline(l), "A summer like most, and a hurricane");
         assert_eq!([1, 2, 9].map(|day| was.length(l, day)), ["14 days, over since yesterday", "14 days, ended 2 days ago", "14 days, ended 9 days ago"]);
-        assert_eq!(was.marked(), [2, 4, 11, 14]);
+        assert_eq!(was.marked(true), [2, 4, 11, 14]);
         assert_eq!(told(&r, l, true), ["Hottest days | 2, 4, 11, 14 | 34°", "Days of 32° or more | 9", "Longest rain | day 3 | 72 h", "Hurricanes | day 12 | 1"]);
         assert_eq!(told(&r, l, false)[..2], ["Hottest days | 2, 4, 11, 14 | 93°", "Days of 90° or more | 9"]);
         // Only until the season after it is over, and only with enough days.
@@ -551,11 +572,43 @@ pub mod tests {
         days[first..first + 3].fill((Sunny, 34.0));
         let told_of = |days: &[(Kind, f32)]| told(&recap(Season::Summer, year, days, 1), Language::English, true)[0].clone();
         assert_eq!(told_of(&days), format!("Heat wave | days {}–{} | 34°", first + 1, first + 3));
-        // Not where it was to be, but was cloudy, or no more than warm.
-        days[first + 1].0 = Clouds;
-        assert!(told_of(&days).starts_with("Hottest days"));
-        days[first..first + 3].fill((Sunny, 30.0));
-        assert!(told_of(&days).starts_with("Hottest days"));
+        // Two are enough where it was to be, but not with a cloudy day between them, or no more than warm.
+        let mut two = days;
+        two[first].0 = Clouds;
+        assert_eq!(told_of(&two), format!("Heat wave | days {}–{} | 34°", first + 2, first + 3));
+        two[first..first + 3].copy_from_slice(&[(Sunny, 34.0), (Clouds, 34.0), (Sunny, 34.0)]);
+        assert!(told_of(&two).starts_with("Hottest days"));
+        two[first..first + 3].fill((Sunny, 30.0));
+        assert!(told_of(&two).starts_with("Hottest days"));
+        // In a summer that wasn't to have one it takes three, and in a spring there is none.
+        let year = (0..).find(|&y| wave(y).is_none()).unwrap();
+        let of = |season, many: usize| {
+            let mut days = [(Overcast, 27.0); 14];
+            days[6..6 + many].fill((Clear, 33.0));
+            told(&recap(season, year, &days, 1), Language::English, true)[0].clone()
+        };
+        assert_eq!(of(Season::Summer, 4), "Heat wave | days 7–10 | 33°");
+        assert!(of(Season::Summer, 2).starts_with("Hottest days") && of(Season::Spring, 4).starts_with("Hottest days"));
+    }
+
+    #[test]
+    fn a_loaded_save_leaves_the_days_of_its_season() {
+        let start = NOW.div_euclid(DAY) * DAY;
+        let cycle = Cycle { start, number: 402, days: 14, first: First::Chapter };
+        for days in [-30, -10, -3, -1, 1, 5, 10, 30] {
+            let mut diary = Diary::default();
+            play(&mut diary, Cycle { number: 401, start: start - 14 * DAY, ..cycle }, start - 14 * DAY..start + 6 * DAY, 30, |_| Sunny);
+            let before = diary.clone();
+            // The clock is the save's at once. The plan follows a little later, and is on the same day of the season then.
+            let mut r = stormy();
+            (r.now, r.astray) = (start + (6 + days) * DAY, true);
+            r.seasons = Some(Seasons { cycle, sun: true, own: true, hurricanes: true });
+            diary.look(&r);
+            assert_eq!(diary, before, "{days} days");
+            (r.seasons.as_mut().unwrap().cycle.start, r.astray) = (start + days * DAY, false);
+            diary.look(&r);
+            assert_eq!(diary, before, "{days} days");
+        }
     }
 
     /// Played on from this in-game minute to that one, a look every so many, under a weather by the hour.
@@ -568,7 +621,7 @@ pub mod tests {
             r.spans = (0..60).map(|i| (now.div_euclid(HOUR) + i) * HOUR).map(|from| (from, Sky { heat: ByHour::new(crate::brain::joaat("am_sunny_su"), None, 0, false).map(Heat::ByHour), ..sky(weather(from), None, 0) }))
                 .map(|(from, sky)| crate::app::report::Span { from: from.max(now), play: 0, sky: Some(sky), spell: None }).collect();
             r.end = now + 2 * DAY;
-            last.iter().for_each(|last| r.remember(last));
+            last.iter().for_each(|last| r.remember(last, 0));
             diary.look(&r);
             last = Some(r);
         }

@@ -268,7 +268,7 @@ fades = varied
 ; The phone's own app and the game know only one weather at a time: they show the stronger one.
 mixes = 33
 
-; 1 = a rare hurricane in storm systems.
+; 1 = now and then a hurricane in a storm system: with the seasons about one in 85 hours of play.
 hurricanes = 1
 
 ; 1 = the mod's own seasons: winter, spring, summer and autumn follow each other. Every weather stays
@@ -278,7 +278,8 @@ hurricanes = 1
 ;   spring = showers and sun by turns
 ;   summer = sun, and a storm about every second day, often a sudden one. Now and then a heat wave
 ;   autumn = grey, wet and the hardest to predict. Now and then some warm, sunny days in the middle
-; Hurricanes are likeliest from late summer to the middle of autumn, and rare in the rest of the year.
+; Hurricanes and tropical storms are likeliest from late summer to the middle of autumn, and rare in
+; the rest of the year.
 ; No two years are alike: each season is milder or rougher than usual by its own, and one goes over
 ; into the next in a few days. It has nothing to do with your chapter's season, which missions keep.
 ; 0 = the same odds all year.

@@ -546,7 +546,7 @@ mod tests {
     /// The moments of today as they are known at an hour of it, with the weather before it, which was seen.
     fn seen(hour: i64, list: &[(i64, Kind)]) -> (Report, Vec<Moment>) {
         let mut r = at(hour, list);
-        r.remember(&at(0, list));
+        r.remember(&at(0, list), 0);
         let all = r.moments().into_iter().filter(|m| m.from < r.tomorrow()).collect();
         (r, all)
     }

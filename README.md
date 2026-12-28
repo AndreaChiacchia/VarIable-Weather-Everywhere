@@ -22,7 +22,7 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
 | **Fair** | about 23% | Settled: long sunny or clear stretches, with a few clouds or some haze passing through |
 | **Light** | about 18% | Sun and clouds by turns |
 | **Changeable** | about 34% | Anything from sunny breaks to thunderstorms |
-| **Storm system** | about 17% | Overcast, rain, thunder, storms, once in a long while a hurricane |
+| **Storm system** | about 17% | Overcast, rain, thunder, storms, now and then a hurricane |
 | **Long spell** | about 8% | Rare: rain, grey skies or sun that settles in for half an in-game day to two |
 
 * **Seasons of its own.** Winter, spring, summer and autumn follow each other, two in-game weeks each. They only shift
@@ -108,7 +108,7 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `variance` | `high` | How restless the weather is: `low` (each lasts 12 to 32 minutes, few storm systems), `medium` (10 to 28), `high` (8 to 24, storm systems often) or `extreme` (6 to 16, storm systems half the time). |
 | `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, about three quarters of them up to 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
-| `hurricanes` | `1` | A rare hurricane in storm systems. |
+| `hurricanes` | `1` | Now and then a hurricane in a storm system: with the seasons about one in 85 hours of play. |
 | `seasons` | `1` | The mod's own [seasons](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-seasons). `0`: the same odds all year. |
 | `season_days` | `14` | How many in-game days a season lasts, 4 to 120. |
 | `first_season` | `chapter` | The one it begins with: that of your `chapter`, `winter`, `spring`, `summer`, `autumn` or `random`. Changing it begins the year anew. |

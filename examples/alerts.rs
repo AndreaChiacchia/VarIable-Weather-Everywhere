@@ -84,6 +84,7 @@ fn main() {
             language: if shown % 2 == 0 { Language::English } else { Language::Italian },
             place: None,
             now: game_min,
+            astray: false,
             clock24: true,
             metric: true,
             sun: (6 * 60 + 30, 19 * 60 + 30),
@@ -103,7 +104,7 @@ fn main() {
         r.name_nights();
         r.draw_the_line(e.sure_to().unwrap_or(game_min), outlook.chances().as_ref().map(|all| &all[..]));
         if let Some(old) = &last {
-            r.remember(old);
+            r.remember(old, 0);
         }
         if last.as_ref().is_some_and(|old| old.tomorrow() != r.tomorrow()) {
             let today: Vec<_> = r.moments().into_iter().filter(|m| r.now < m.from && m.from < r.tomorrow()).collect();

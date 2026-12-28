@@ -22,6 +22,8 @@ struct Was {
     stormy: usize,
     rainy: usize,
     hurricanes: usize,
+    /// How many tropical storms and hurricanes came. (One that is back within six in-game hours is the same.)
+    tropics: [usize; 2],
     /// Storms that came out of the sun, and settled sunny weather behind a storm system.
     sudden: usize,
     /// Showers under an open sky.
@@ -60,6 +62,7 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
     let (mut sunny, mut showers, mut spell) = (false, false, None);
     // Whether these are days unlike the rest, and how many looks ago the last ones ended, until a storm came.
     let (mut in_them, mut behind) = (false, None);
+    let mut tropics = [i64::MIN / 2; 2];
     for season in 0..many * 4 {
         let mut was = Was::default();
         for day in 0..days {
@@ -89,6 +92,10 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
                         stormy |= storm(w.kind);
                         rainy |= w.kind.is_wet();
                         hurricane |= w.kind == Kind::Hurricane;
+                        if let Some(i) = [Kind::TropicalStorm, Kind::Hurricane].iter().position(|&k| k == w.kind) {
+                            was.tropics[i] += (clock_min - tropics[i] > DAY / 4) as usize;
+                            tropics[i] = clock_min;
+                        }
                     }
                 }
                 was.looks += 1.0;
@@ -160,6 +167,10 @@ fn main() {
     let runs: Vec<_> = (0..4).map(|seed| std::thread::spawn(move || years(tuning, seed, many, days as i64))).collect();
     let all: Vec<Was> = runs.into_iter().flat_map(|run| run.join().unwrap()).collect();
     println!("{} years, seasons of {days} days, variance {}, {fair}% fair, {light}% light", many * 4, variance.name());
+    // (An in-game day is two hours of play.)
+    let hours = |i: usize, of: &[&Was]| (of.len() as u64 * days * 2) as f64 / of.iter().map(|w| w.tropics[i]).sum::<usize>() as f64;
+    let tropics = |of: &[&Was]| format!("a tropical storm every {:.0} hours of play, a hurricane every {:.0}", hours(0, of), hours(1, of));
+    println!("{}", tropics(&all.iter().collect::<Vec<_>>()));
     for season in Season::ALL {
         let of: Vec<&Was> = all.iter().filter(|w| w.season == season as usize).collect();
         let sum = |f: &dyn Fn(&Was) -> f64| of.iter().map(|w| f(w)).sum::<f64>();
@@ -188,6 +199,7 @@ fn main() {
             each(&|w| (w.hurricanes > 0) as usize) * 100.0, sum(&|w| w.unrest) / looks, sum(&|w| w.own) * 100.0 / looks);
         let [sunny, cloudy, rainy, stormy] = std::array::from_fn(|i| each(&|w| w.sorts[i]) * 14.0 / days as f64);
         println!("        of 14 days, by most of their time: sunny {sunny:.1}, cloudy {cloudy:.1}, rainy {rainy:.1}, stormy {stormy:.1}");
+        println!("        {}", tropics(&of));
         let per = |f: &dyn Fn(&Was) -> f64, of: f64| if of > 0.0 { sum(f) / of } else { 0.0 };
         let (many, there) = (sum(&|w| w.unlike as f64), sum(&|w| w.unlike_looks));
         println!("        days of 32 degrees {:.1}, of 34 {:.1}; a cold front in {:.0}% of them; {:.2} times unlike the rest, {:.1} days each, sun {:.0}%, storms {:.1}% of it, a storm on the day behind {:.0}%, 32 degrees on {:.0}% of the days, 34 on {:.0}%",

@@ -53,16 +53,18 @@ three times in the other seasons.) Over 4,000 simulated years, with the default 
 
 | | Winter | Spring | Summer | Autumn |
 |---|---|---|---|---|
-| Sunny, clear or high pressure | 44% | 34% | 36% | 21% |
-| Clouds and haze | 21% | 24% | 21% | 16% |
-| Overcast | 17% | 16% | 13% | 23% |
+| Sunny, clear or high pressure | 44% | 34% | 36% | 25% |
+| Clouds and haze | 21% | 24% | 21% | 17% |
+| Overcast | 17% | 16% | 13% | 20% |
 | Mist and fog | 5% | 4% | 1% | 5% |
-| Drizzle and showers | 6% | 12% | 10% | 15% |
-| Rain and heavy rain | 5% | 6% | 9% | 13% |
-| Thunder and storms | 2% | 4.5% | 10% | 8% |
+| Drizzle and showers | 5% | 12% | 9% | 14% |
+| Rain and heavy rain | 5% | 6% | 8% | 12% |
+| Thunder and storms | 2% | 4.5% | 11% | 8.5% |
 | Days of the 14 with a storm or heavy rain | 2 (0 to 5) | 4 (2 to 7) | 8 (4 to 11) | 7 (4 to 10) |
-| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.5 | 1.5 |
-| Seasons with a hurricane | 2% | 3% | 16% | 22% |
+| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.5 | 1.7 |
+| Hours of play from one tropical storm to the next | 130 | 85 | 30 | 27 |
+| Hours of play from one hurricane to the next | 420 | 340 | 52 | 46 |
+| Seasons with a hurricane | 6% | 8% | 41% | 46% |
 | Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
 | How well the days ahead can be told | best | as usual | as usual | worst |
 
@@ -84,7 +86,9 @@ own sunny weathers.)
   sunny and warm, before the grey comes back. In long seasons both can come more than once, in short ones they are
   shorter.
 * **A time of hurricanes.** They are likeliest from late summer to the middle of autumn, and rare but possible
-  in the rest of the year.
+  in the rest of the year. Over a whole year there is one about every 85 hours of play, and a tropical storm about
+  every 45, with other settings for the spells as well. (A year of 14-day seasons is 112 hours of play.) It is an
+  average: one year has none, another has three.
 * **Sunrise and sunset** move by some minutes each day (`sun_times`): from about 7:10 and 17:45 in the middle of
   winter to 6:26 and 20:29 in the middle of summer. The light, the shadows and
   the night go along. Missions have the game's own times. The sun isn't seen to jump: a new day's times come at
@@ -234,9 +238,9 @@ at a time and six moments ahead; this one shows the plan itself.
   weather it had most of from 6:00 to 22:00 and its warmest hour. A hurricane, by night too, makes it a hurricane's
   day, in red, and the hottest days are marked. From 22 days on there is only the weather, and from 36 on only a colour
   for it. Under them is how many days were sunny, cloudy, rainy and stormy, and how many are as a rule, by the
-  simulation with the default settings. Then come the things that stood out: a heat wave, the hottest days, the coolest
-  nights of a winter, the longest rain, hurricanes. It stays until the next season is over. Only days that were
-  played count, for eight hours between 6:00 and 22:00 at least, and there is a page from three of them on. So the
+  simulation with the default settings. Then come the things that stood out: a heat wave (three sunny days of 32 °C
+  (90 °F) or more on end), the hottest days, the coolest nights of a winter, the longest rain, hurricanes. It stays until
+  the next season is over. Only days that were played count, for eight hours between 6:00 and 22:00 at least, and there is a page from three of them on. So the
   first one comes after the season that was going on when you put this version in, and may have fewer days. If you
   change `season_days`, the season you are in is counted anew.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
@@ -372,7 +376,8 @@ of the rain and clearing skies are one or two of the seven.
 ## How often each weather comes
 
 Over 30,000 simulated hours of play with the default settings and `seasons = 0`. A whole year has nearly the same,
-and [each season](#the-seasons) its own share of it:
+only more hurricanes and tropical storms (about every 85 and 45 hours of play, here about every 245 and 50), and
+[each season](#the-seasons) has its own share of it:
 
 | Weather | Share | Weather | Share |
 |---|---|---|---|

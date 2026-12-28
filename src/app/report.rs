@@ -94,6 +94,9 @@ pub struct Report {
     pub place: Option<String>,
     /// The in-game minute it is.
     pub now: i64,
+    /// The game's clock has jumped, as after a load, and the plan isn't there yet: the seasons and the weathers to come
+    /// still go by the clock from before.
+    pub astray: bool,
     pub clock24: bool,
     /// Kilometres an hour, not miles.
     pub metric: bool,
@@ -431,12 +434,14 @@ impl Report {
     }
 
     /// What there was until now, from `old`, which was told some time ago: what it had until its own now, and
-    /// what it told for the time since. (That is sure, so it holds however long ago it was.)
-    pub fn remember(&mut self, old: &Report) {
+    /// what it told for the time since. (That is sure, so it holds however long ago it was.) `by`: the plan has moved
+    /// by so many in-game minutes since, whole days, because the game's date has.
+    pub fn remember(&mut self, old: &Report, by: i64) {
         let mut before = old.before.clone();
         if old.whose == Whose::Mod {
-            before.extend(old.within(old.now, self.now).map(|(a, b, sky)| (a, b, sky.clone())));
+            before.extend(old.within(old.now, self.now - by).map(|(a, b, sky)| (a, b, sky.clone())));
         }
+        before.iter_mut().for_each(|b| (b.0, b.1) = (b.0 + by, b.1 + by));
         // (The clock may have gone back, too: another save.)
         before.retain(|&(from, to, _)| from < self.now && to > self.now - DAY);
         self.before.clear();
@@ -495,15 +500,16 @@ impl Report {
         self.seasons.map(|seasons| seasons.cycle.at(min, DAY))
     }
 
-    /// The next cold front as far as is known, or the one that goes through now: when it comes, and the number of its
-    /// winter.
-    pub fn cold_front(&self) -> Option<(i64, i64)> {
+    /// The next cold front as far as is known, or the one that goes through now: when it comes, the number of its
+    /// winter, and the weathers of it that are still to come.
+    pub fn cold_front(&self) -> Option<(i64, i64, impl Iterator<Item = &Sky>)> {
         let behind = self.spans.windows(2).position(|s| {
             let season = self.season(s[1].from).map(Spot::season);
             season.is_some_and(|season| s[0].spell.zip(s[1].spell).is_some_and(|(a, b)| is_cold_front(season, a, b)))
         })?;
         let first = self.spans[..=behind].iter().rposition(|s| s.spell != self.spans[behind].spell).map_or(0, |i| i + 1);
-        Some((self.spans[first].from, self.season(self.spans[behind + 1].from)?.number))
+        let skies = self.spans[first..=behind].iter().filter_map(|s| s.sky.as_ref());
+        Some((self.spans[first].from, self.season(self.spans[behind + 1].from)?.number, skies))
     }
 
     /// The season that begins at this midnight, if one does.
@@ -727,6 +733,7 @@ pub mod tests {
             language: Language::English,
             place: Some("Vice-Dale County".into()),
             now: NOW,
+            astray: false,
             clock24: true,
             metric: true,
             sun: (6 * 60 + 50, 19 * 60 + 30),
@@ -768,6 +775,23 @@ pub mod tests {
         r.end = over + (DAYS - 1) * DAY;
         r.draw_the_line(over, Some(&[chances; DRAFT_DAYS as usize]));
         r
+    }
+
+    #[test]
+    fn what_there_was_moves_along_with_the_games_date() {
+        let mut old = stormy();
+        old.before = vec![(NOW - 200, NOW, sky(Kind::Rain, None, 25))];
+        let of = |r: &Report| r.before.iter().map(|b| (b.0 - r.now, b.1 - r.now, b.2.kind)).collect::<Vec<_>>();
+        // Ten minutes on, the date the same, and a save from three days before or five after.
+        for days in [0, -3, 5] {
+            let mut r = Report { now: NOW + 10 + days * DAY, ..stormy() };
+            r.remember(&old, days * DAY);
+            assert_eq!(of(&r), [(-210, -10, Kind::Rain), (-10, 0, Kind::Thunderstorm)], "{days} days");
+        }
+        // The plan waits for a clock that is behind it: what comes again isn't there yet.
+        let mut r = Report { now: NOW - DAY - 60, ..stormy() };
+        r.remember(&old, -DAY);
+        assert_eq!(of(&r), [(-140, 0, Kind::Rain)]);
     }
 
     #[test]

@@ -342,9 +342,9 @@ impl Cycle {
     /// How much of the time it rains in the season at `min`, storms aside, and how much it storms, against the
     /// whole of a year: 1 is as much as then.
     pub fn against_the_year(&self, min: i64, day: i64) -> (f64, f64) {
-        /// Winter first. These, and what a mood does to them, are from 1,000 years of `examples/seasons.rs`.
-        const RAIN: [f64; 4] = [0.57, 0.95, 0.98, 1.48];
-        const STORMS: [f64; 4] = [0.33, 0.71, 1.58, 1.22];
+        /// Winter first. These, and what a mood does to them, are from thousands of years of `examples/seasons.rs`.
+        const RAIN: [f64; 4] = [0.57, 0.98, 1.0, 1.41];
+        const STORMS: [f64; 4] = [0.32, 0.69, 1.57, 1.23];
         let now = self.at(min, day);
         let (rough, bright) = Cycle::rough_and_bright(now.number);
         let season = now.season() as usize;
@@ -353,7 +353,7 @@ impl Cycle {
 
     /// Hurricanes are likelier at `min` than in most of the year.
     pub fn has_hurricanes(&self, min: i64, day: i64) -> bool {
-        tropics(self.at(min, day).of_year())[1].1 > 0.0
+        hurricane_time(self.at(min, day).of_year()) > 0.25
     }
 
     /// The air of a spell that begins at `min`.
@@ -478,9 +478,9 @@ impl Climate {
                 cool: 0.15,
                 kinds,
             },
-            // Grey, wet and hard to tell.
+            // Grey, wet and hard to tell, with some sun in between.
             Season::Autumn => Climate {
-                sun: -1.25,
+                sun: -0.85,
                 fair: -0.4,
                 storms: 0.15,
                 long: 0.5,
@@ -517,6 +517,15 @@ impl Climate {
         self.with(other, |a, b| a + (b - a) * share)
     }
 
+    /// The same with tropical storms and hurricanes about as often as with the default settings. `storms`: how many
+    /// weathers of storm systems the player's settings have, against those.
+    pub fn with_tropics(mut self, storms: f64) -> Climate {
+        for k in [Kind::TropicalStorm, Kind::Hurricane] {
+            self.kinds[k as usize] -= storms.clamp(0.3, 2.0).ln();
+        }
+        self
+    }
+
     /// How common each weather is in the spells.
     pub fn lean(&self) -> Lean {
         Lean(self.kinds.map(|by| (by.exp() * 100.0).round().clamp(1.0, 2_000.0) as u16))
@@ -535,12 +544,12 @@ const fn percent(k: Kind) -> [f64; 4] {
         Kind::Clear => [115.0, 100.0, 95.0, 95.0],
         Kind::HighPressure => [170.0, 90.0, 70.0, 90.0],
         Kind::ScatteredClouds => [80.0, 120.0, 120.0, 90.0],
-        Kind::Clouds => [100.0, 110.0, 90.0, 110.0],
+        Kind::Clouds => [100.0, 110.0, 90.0, 100.0],
         Kind::MixedSky => [90.0, 120.0, 100.0, 110.0],
-        Kind::LightOvercast => [110.0, 100.0, 70.0, 120.0],
-        Kind::Overcast => [130.0, 90.0, 60.0, 130.0],
-        Kind::MixedHeavy => [90.0, 100.0, 100.0, 120.0],
-        Kind::DarkOvercast => [110.0, 80.0, 80.0, 130.0],
+        Kind::LightOvercast => [110.0, 100.0, 70.0, 105.0],
+        Kind::Overcast => [130.0, 90.0, 60.0, 115.0],
+        Kind::MixedHeavy => [90.0, 100.0, 100.0, 110.0],
+        Kind::DarkOvercast => [110.0, 80.0, 80.0, 115.0],
         Kind::Misty => [150.0, 100.0, 40.0, 140.0],
         Kind::Fog => [160.0, 80.0, 25.0, 150.0],
         Kind::Haze => [20.0, 60.0, 230.0, 50.0],
@@ -559,14 +568,21 @@ const fn percent(k: Kind) -> [f64; 4] {
     }
 }
 
-/// How likely tropical storms and hurricanes are, by how far into the year it is ([`Spot::of_year`]): most from
-/// late summer to the middle of autumn. In the rest of the year they are rare.
-fn tropics(of_year: f64) -> [(Kind, f64); 2] {
+/// How much of the hurricanes' time it is (0 to 1), by how far into the year it is ([`Spot::of_year`]): most from late
+/// summer to the middle of autumn.
+fn hurricane_time(of_year: f64) -> f64 {
     const MIDDLE: f64 = 3.05;
     const WIDE: f64 = 0.8;
     let off = (of_year - MIDDLE).abs();
-    let much = if off < WIDE { 0.5 + 0.5 * (PI * off / WIDE).cos() } else { 0.0 };
-    [(Kind::TropicalStorm, 0.5 + 0.9 * much), (Kind::Hurricane, 0.3 + 2.7 * much)].map(|(k, times)| (k, times.ln()))
+    if off < WIDE { 0.5 + 0.5 * (PI * off / WIDE).cos() } else { 0.0 }
+}
+
+/// How likely tropical storms and hurricanes are then: rare in the rest of the year, but always possible. Over a year
+/// it makes a tropical storm about every 45 hours of play and a hurricane about every 85
+/// (`examples/seasons.rs` tells how many there are).
+fn tropics(of_year: f64) -> [(Kind, f64); 2] {
+    let much = hurricane_time(of_year);
+    [(Kind::TropicalStorm, 0.7 + 1.4 * much), (Kind::Hurricane, 0.9 + 11.0 * much)].map(|(k, times)| (k, times.ln()))
 }
 
 /// How common each weather is, in percent of what the spells have, in the order of [`Kind::ALL`].
@@ -820,13 +836,12 @@ mod tests {
         let c = cycle(Season::Winter, 0);
         for day in 0..56 {
             let [(_, storm), (_, hurricane)] = tropics(c.at(day * DAY, DAY).of_year());
-            assert!(storm > -1.0 && hurricane > -1.3 && hurricane < 1.2);
+            assert!(storm > -0.4 && storm < 0.8 && hurricane > -0.2 && hurricane < 2.5);
             if hurricane > most.0 {
                 most = (hurricane, day);
             }
             // (Late summer to the middle of autumn.)
-            assert_eq!(hurricane > 0.0, (36..=50).contains(&day), "{day}: {hurricane}");
-            assert_eq!(c.has_hurricanes(day * DAY, DAY), hurricane > 0.0);
+            assert_eq!(c.has_hurricanes(day * DAY, DAY), (36..=50).contains(&day), "{day}: {hurricane}");
         }
         assert!((40..=46).contains(&most.1), "{most:?}");
     }

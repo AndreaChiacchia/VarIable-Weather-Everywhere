@@ -1422,6 +1422,16 @@ impl Tuning {
         60_000 / WEATHER_MINUTES_PER_REAL_MINUTE / if self.fast { 2 } else { 1 }
     }
 
+    /// How many weathers of storm systems there are by these settings, against the default ones: 1 is as many.
+    fn storms_against_the_usual(&self) -> f64 {
+        let of = |bright: u64, variance: Variance| {
+            let (percent, (least, most)) = (variance.storm_system_percent() as f64, variance.usual_minutes());
+            // (One system is never followed by another.)
+            (100 - bright.min(99)) as f64 * percent / (100.0 + percent) / (least + most) as f64
+        };
+        of(self.fair_share + self.light_share, self.variance) / of(45, Variance::High)
+    }
+
     /// The settings in words (see [`Engine::settings`]).
     fn words(&self) -> String {
         let Tuning { variance, mix, fair_share, light_share, spell_min: (least, most), long, fades: _, mixes, seasons, fast } = self;
@@ -2718,7 +2728,8 @@ impl Engine {
 
     /// What the time of the year does to the odds at `min`.
     pub fn climate(&self, min: i64) -> Climate {
-        self.seasons().map_or(Climate::EVEN, |c| c.climate(min, self.hours.minutes(24.0)))
+        let Some(cycle) = self.seasons() else { return Climate::EVEN };
+        cycle.climate(min, self.hours.minutes(24.0)).with_tropics(self.tuning.storms_against_the_usual())
     }
 
     /// The seasons by the game's clock, with days of [`DAY`] minutes.
@@ -7554,14 +7565,44 @@ mod tests {
         }
         let [winter, spring, summer, autumn] = std::array::from_fn(|i| (sun[i] / all[i], storms[i] / all[i], sudden[i]));
         let told = format!("{winter:?} {spring:?} {summer:?} {autumn:?}");
-        assert!(winter.0 > summer.0 && summer.0 > autumn.0 + 0.1 && spring.0 > autumn.0 + 0.1, "sun: {told}");
+        assert!(winter.0 > summer.0 && summer.0 > autumn.0 + 0.06 && spring.0 > autumn.0 + 0.06, "sun: {told}");
         assert!(winter.1 < spring.1 && spring.1 < autumn.1 && spring.1 * 1.7 < summer.1 && winter.1 > 0.01, "storms: {told}");
         // They come in all of them, and most in summer.
         assert!([winter, spring, autumn].iter().all(|s| s.2 > 40 && s.2 * 4 < summer.2 * 3), "out of the sun: {told}");
+        // The autumn is the wettest, storms and all.
+        let rain = std::array::from_fn::<f64, 4, _>(|i| (wet[i] + thunder[i]) / all[i]);
+        assert!(rain[..3].iter().all(|&r| r + 0.03 < rain[3]), "{rain:?}");
         let usual = |of: [f64; 4]| std::array::from_fn::<f64, 4, _>(|i| of[i] / all[i] * all.iter().sum::<f64>() / of.iter().sum::<f64>());
         let near = |is: f64, said: f64| (is / said).ln().abs() < 0.25;
         let (wet, thunder) = (usual(wet), usual(thunder));
         assert!((0..4).all(|i| near(wet[i], said[i].0) && near(thunder[i], said[i].1)), "{wet:?} {thunder:?}, {said:?}");
+    }
+
+    #[test]
+    fn hurricanes_and_tropical_storms_come_about_as_often_whatever_the_settings() {
+        use season::Season;
+        let calmer = Tuning { variance: Variance::Medium, fair_share: 30, ..seasoned(14, Season::Winter) }.with_sun(25, SunnyBreaks::Normal);
+        assert_eq!(shipped().storms_against_the_usual(), 1.0);
+        assert!((0.5..0.6).contains(&calmer.storms_against_the_usual()));
+        for t in [seasoned(14, Season::Winter), calmer] {
+            // By the season they come in. (One that is back within six in-game hours is the same.)
+            let mut came = [[0; 4]; 2];
+            for seed in 1..=60 {
+                let mut last = [-DAY_MIN; 2];
+                for p in skies(t, seed, 224) {
+                    let is = |k: Kind| p.weather.kind == k || p.partner.is_some_and(|x| x.weather.kind == k && x.percent >= 35);
+                    for (i, _) in [Kind::TropicalStorm, Kind::Hurricane].into_iter().enumerate().filter(|&(_, k)| is(k)) {
+                        came[i][(p.start_min / DAY_MIN / 14 % 4) as usize] += (p.start_min > last[i] + DAY_MIN / 4) as usize;
+                        last[i] = p.end_min;
+                    }
+                }
+            }
+            // An in-game day is two hours of play.
+            let [storms, hurricanes] = came.map(|n| 60 * 224 * 2 / n.iter().sum::<usize>());
+            assert!((36..56).contains(&storms) && (70..108).contains(&hurricanes), "{storms} {hurricanes} {came:?}");
+            // Most in summer and autumn, and in the others too.
+            assert!(came.iter().all(|n| n[..2].iter().all(|&few| few > 0 && n[2..].iter().all(|&many| few * 2 < many + 5))), "{came:?}");
+        }
     }
 
     #[test]
