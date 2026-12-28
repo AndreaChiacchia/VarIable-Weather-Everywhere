@@ -35,7 +35,7 @@ The weather comes in **spells** of 20 minutes to 3 hours of play:
   mist towards dawn, haze at midday, thunderstorms in the afternoon.
 * **One sky grows out of the other.** Clouds mostly come before rain, and rain mostly eases off before the sun is
   back. Storms build up slowly, or now and then grow straight out of a blue sky.
-* **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes.
+* **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes, mostly about 6.
 * **Mixes.** About one weather in three is two at once, such as 60% clouds and 40% overcast, and the
   shares wander while it lasts. A storm is mostly seen over a part of the sky, with the sun beside it.
 * **Every version the game has of a weather**: those for a season come in it, and the general, cool, thin and thick
@@ -106,7 +106,7 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `spell_minutes_min`, `spell_minutes_max` | `20`, `180` | How long a spell lasts, in real minutes of play. (`10` and `90`, from a settings file up to 1.0.0, count as these.) |
 | `long_spells` | `rare` | `off`, `rare` (one in about 10 in-game days) or `sometimes` (one in about 4). |
 | `variance` | `high` | How restless the weather is: `low` (each lasts 12 to 32 minutes, few storm systems), `medium` (10 to 28), `high` (8 to 24, storm systems often) or `extreme` (6 to 16, storm systems half the time). |
-| `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, about three quarters of them up to 6) or `even` (always 45 to 90 seconds). |
+| `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, a typical one about 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | Now and then a hurricane in a storm system: with the seasons about one in 85 hours of play. |
 | `seasons` | `1` | The mod's own [seasons](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-seasons). `0`: the same odds all year. |

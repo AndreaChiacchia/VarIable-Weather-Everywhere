@@ -254,9 +254,9 @@ long_spells = rare
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
-;   varied = each its own: about three quarters take 2.5 to 6 minutes, and
-;            one in eight or nine is a slow one of 10 to 24 minutes (at most about two thirds of the
-;            time the new weather lasts)
+;   varied = each its own: a typical one takes about 6 minutes, the quickest 2.5, and one in nine
+;            is a slow one of 10 to 24 minutes (at most about two thirds of the time the new
+;            weather lasts)
 ;   even   = always 45 to 90 seconds
 fades = varied
 

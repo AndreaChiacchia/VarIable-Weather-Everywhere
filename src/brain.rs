@@ -1363,9 +1363,9 @@ impl Tuning {
         // A slow one, where the weather lasts long enough for it.
         let (usual, slow) = self.most_ms(left_min);
         let (lo, hi) = if rng.chance(SLOW_FADES) && slow > hi { (hi, slow) } else { (lo.min(usual), usual) };
-        // Two draws averaged, on a scale of ratios: the middle likeliest, both ends rare, and as
-        // often half the usual length as twice it.
-        let x = (rng.below(1_001) + rng.below(1_001)) as f64 / 2_000.0;
+        // The larger of two draws, on a scale of ratios: rather a long one, as in the game's own cycle, and a
+        // quick one now and then. Fitted to the weathers half of them take more than about 6 minutes.
+        let x = (rng.below(1_001).max(rng.below(1_001)) as f64 / 1_000.0).powf(0.6);
         (lo as f64 * (hi as f64 / lo as f64).powf(x)).round() as u64
     }
 
@@ -4675,8 +4675,8 @@ mod tests {
         let secs: Vec<u64> = (0..20_000).map(|_| t.fade_ms(48 * 60, &mut rng) / 1_000).collect();
         let share = |lo: u64, hi: u64| secs.iter().filter(|s| (lo..hi).contains(*s)).count() as f64 / secs.len() as f64;
         assert!(secs.iter().all(|s| (150..=1_440).contains(s)));
-        assert!((0.45..0.6).contains(&share(240, 420)), "medium {}", share(240, 420));
-        assert!((0.03..0.1).contains(&share(150, 200)), "quick {}", share(150, 200));
+        assert!((0.55..0.7).contains(&share(330, 600)), "medium {}", share(330, 600));
+        assert!((0.015..0.06).contains(&share(150, 240)), "quick {}", share(150, 240));
         assert!((0.18..0.22).contains(&share(600, 1_441)), "slow {}", share(600, 1_441));
         assert!(share(1_160, 1_441) > 0.02, "slowest {}", share(1_160, 1_441));
     }
@@ -5866,7 +5866,7 @@ mod tests {
         for of in &lasted {
             let (weathers, fades): (Vec<u64>, Vec<u64>) = of.iter().copied().unzip();
             // High: 8 to 24 minutes, now and then longer. (Less for one that goes on in the next sky.)
-            assert!(of.len() > 300 && (780..1_300).contains(&middle(&weathers)) && (230..330).contains(&middle(&fades)), "{} {}", middle(&weathers), middle(&fades));
+            assert!(of.len() > 300 && (780..1_300).contains(&middle(&weathers)) && (290..410).contains(&middle(&fades)), "{} {}", middle(&weathers), middle(&fades));
             // None quicker than two and a half minutes, but where the sun burns the fog off soon.
             let quick = of.iter().filter(|&&(w, f)| f < 149 && w > 225).count();
             assert_eq!(quick, 0);
