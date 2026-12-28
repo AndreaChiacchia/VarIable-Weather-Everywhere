@@ -492,16 +492,19 @@ impl Language {
     }
 
     /// What the moon of a night is called: `more` of it is lit each night.
-    pub const fn moon(self, phase: Phase, more: bool) -> &'static str {
+    pub const fn moon(self, phase: Phase, more: Option<bool>) -> &'static str {
         match (phase, more) {
             (Phase::New, _) => self.say("New moon", "Luna nuova"),
-            (Phase::Crescent, true) => self.say("Waxing crescent", "Falce crescente"),
-            (Phase::Quarter, true) => self.say("First quarter", "Primo quarto"),
-            (Phase::Gibbous, true) => self.say("Waxing moon", "Luna crescente"),
+            (Phase::Crescent, Some(true)) => self.say("Waxing crescent", "Falce crescente"),
+            (Phase::Quarter, Some(true)) => self.say("First quarter", "Primo quarto"),
+            (Phase::Gibbous, Some(true)) => self.say("Waxing moon", "Luna crescente"),
             (Phase::Full, _) => self.say("Full moon", "Luna piena"),
-            (Phase::Gibbous, false) => self.say("Waning moon", "Luna calante"),
-            (Phase::Quarter, false) => self.say("Last quarter", "Ultimo quarto"),
-            (Phase::Crescent, false) => self.say("Waning crescent", "Falce calante"),
+            (Phase::Gibbous, Some(false)) => self.say("Waning moon", "Luna calante"),
+            (Phase::Quarter, Some(false)) => self.say("Last quarter", "Ultimo quarto"),
+            (Phase::Crescent, Some(false)) => self.say("Waning crescent", "Falce calante"),
+            (Phase::Crescent, None) => self.say("Crescent moon", "Falce di luna"),
+            (Phase::Quarter, None) => self.say("Half moon", "Mezza luna"),
+            (Phase::Gibbous, None) => self.say("Gibbous moon", "Luna gibbosa"),
         }
     }
 
@@ -518,7 +521,7 @@ impl Language {
 
     /// "Full moon on Friday", or on a date further off.
     pub fn moon_on(self, phase: Phase, soon: bool, (month, day, weekday): (usize, i64, usize)) -> String {
-        let moon = self.moon(phase, true);
+        let moon = self.moon(phase, None);
         match (self, soon) {
             (English, true) => format!("{moon} on {}", self.weekday(weekday)),
             (Italian, true) => format!("{moon} {}", self.weekday(weekday)),
@@ -534,7 +537,7 @@ impl Language {
 
     /// "Full moon in 12 days".
     pub fn moon_in(self, phase: Phase, days: i64) -> String {
-        format!("{} {} {days} {}", self.moon(phase, true), self.say("in", "tra"), self.say("days", "giorni"))
+        format!("{} {} {days} {}", self.moon(phase, None), self.say("in", "tra"), self.say("days", "giorni"))
     }
 
     /// The moon comes up then, or goes down.

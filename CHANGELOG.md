@@ -31,7 +31,7 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   cycle (it was about four and a half). Each still takes its own time, from 2.5 minutes to 24. How long the weathers
   last and how often each comes stay the same (#24).
 - Sunrise and sunset move with the seasons, a few minutes each day: from 7:10 and 17:45 in the middle of winter to
-  6:26 and 20:29 in the middle of summer (`sun_times`). Missions have the game's own times. The log tells what
+  6:40 and 20:10 in the middle of summer (`sun_times`). Missions have the game's own times. The log tells what
   becomes of them, in lines that begin with "the sun:" (#24).
 - Weather+ has the season under the name of the place, a page for it (how far along it is, what this one is like, how
   much rain and storms to expect, how the days get longer or shorter), and "Autumn begins" between the days ahead. An

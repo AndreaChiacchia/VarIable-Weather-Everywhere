@@ -665,8 +665,8 @@ impl<'a> Canvas<'a> {
         self.sun(x, y, r, Transform::identity());
     }
 
-    /// The moon as it looks from the north: so much of it lit, from the right or from the left.
-    pub fn moon_face(&mut self, x: f32, y: f32, size: f32, lit: f32, right: bool) {
+    /// The moon with so much of it lit, from this side (in degrees: 0 is the right one, 90 the upper one).
+    pub fn moon_face(&mut self, x: f32, y: f32, size: f32, lit: f32, side: f32) {
         /// Half as wide as the face, on one of 100.
         const R: f32 = 46.0;
         let k = size / 100.0;
@@ -674,7 +674,8 @@ impl<'a> Canvas<'a> {
         self.fill(circle(50.0, 50.0, R), &solid((hex(0x0B1C3A), 0.75)), at);
         // The edge of the light is half of an ellipse: on the dark side of the middle once more than half
         // of it is lit.
-        let (out, edge) = (if right { R } else { -R }, (1.0 - 2.0 * lit.clamp(0.0, 1.0)) * if right { R } else { -R });
+        let (out, edge) = (R, (1.0 - 2.0 * lit.clamp(0.0, 1.0)) * R);
+        let turned = at.pre_concat(Transform::from_rotate_at(-side, 50.0, 50.0));
         let (k1, up, down) = (0.5523, 50.0 - R, 50.0 + R);
         let mut b = PathBuilder::new();
         b.move_to(50.0, up);
@@ -684,11 +685,11 @@ impl<'a> Canvas<'a> {
         b.cubic_to(50.0 + edge, 50.0 - R * k1, 50.0 + edge * k1, up, 50.0, up);
         b.close();
         let Some(light) = b.finish() else { return };
-        self.map.fill_path(&light, &solid((hex(0xF1F2F0), 1.0)), FillRule::Winding, at, None);
+        self.map.fill_path(&light, &solid((hex(0xF1F2F0), 1.0)), FillRule::Winding, turned, None);
         if size > 46.0
             && let Some(mut only) = Mask::new(self.map.width(), self.map.height())
         {
-            only.fill_path(&light, FillRule::Winding, true, at);
+            only.fill_path(&light, FillRule::Winding, true, turned);
             for (x, y, r) in SPOTS {
                 if let Some(spot) = circle(x, y, r) {
                     self.map.fill_path(&spot, &solid((hex(0xB9BFC9), 0.55)), FillRule::Winding, at, Some(&only));
@@ -707,7 +708,7 @@ impl<'a> Canvas<'a> {
             Icon::Sun => self.sun(32.0, 32.0, 13.0, at),
             Icon::Moon => self.moon(on(4.47, 7.65, 1.059)),
             Icon::Season(season) => self.season(season, x + size * 0.14, y + size * 0.14, size * 0.72, season_ink(season)),
-            Icon::FullMoon => self.moon_face(x + size * 0.1, y + size * 0.1, size * 0.8, 1.0, true),
+            Icon::FullMoon => self.moon_face(x + size * 0.1, y + size * 0.1, size * 0.8, 1.0, 0.0),
             Icon::SunCloud => {
                 self.sun(23.0, 22.0, 10.0, at);
                 self.cloud(true, on(6.0, 4.0, 1.0));
@@ -977,21 +978,28 @@ mod tests {
     #[test]
     fn as_much_of_the_moon_is_light_as_is_lit() {
         let font = Font::new().unwrap();
-        // How many points are light, on the left half and on the right one.
-        let light = |lit, right| {
+        // How many points are light, on the left half, on the right one and on the upper one.
+        let light = |lit, side| {
             let mut c = Canvas::new(&font, 50, 50).unwrap();
-            c.moon_face(0.0, 0.0, 50.0, lit, right);
+            c.moon_face(0.0, 0.0, 50.0, lit, side);
             let rgba = c.bytes().as_chunks::<4>().0;
-            let of = |half: std::ops::Range<usize>| (0..2_500).filter(|i| half.contains(&(i % 50)) && rgba[*i][0] > 200).count() as f32;
-            (of(0..25), of(25..50))
+            let of = |on: &dyn Fn(usize) -> bool| (0..2_500).filter(|&i| on(i) && rgba[i][0] > 200).count() as f32;
+            [of(&|i| i % 50 < 25), of(&|i| i % 50 >= 25), of(&|i| i < 1_250)]
         };
-        let whole = light(1.0, true).0 + light(1.0, true).1;
-        for (lit, right) in [(0.1, true), (0.25, false), (0.5, true), (0.75, false), (0.9, true)] {
-            let (l, r) = light(lit, right);
+        let [left, right, _] = light(1.0, 0.0);
+        let whole = left + right;
+        for (lit, side) in [(0.1, 0.0), (0.25, 180.0), (0.5, 0.0), (0.75, 180.0), (0.9, 0.0), (0.5, 90.0), (0.5, -90.0), (0.3, -45.0)] {
+            let [l, r, up] = light(lit, side);
             assert!(((l + r) / whole - lit).abs() < 0.05, "{lit}: {l} and {r} of {whole}");
-            assert!(if right { r > l } else { l > r });
+            match side {
+                0.0 => assert!(r > l),
+                180.0 => assert!(l > r),
+                90.0 => assert!(up > 0.9 * (l + r)),
+                -90.0 => assert!(up < 0.1 * (l + r)),
+                _ => assert!(r > l && up < 0.5 * (l + r)),
+            }
         }
-        assert!(light(0.0, true) == (0.0, 0.0) && whole > 1_300.0);
+        assert!(light(0.0, 0.0) == [0.0; 3] && whole > 1_300.0);
     }
 
     #[test]

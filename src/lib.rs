@@ -115,7 +115,7 @@ fn bring_up(cfg: config::Config, img: &game::Image, commands: HashMap<u64, usize
     let mut rt = runtime::Runtime::new(cfg, natives, eng, os::seed());
     rt.clouds = Some(clouds::Clouds::find(img));
     rt.moon = moon::Watch::find(img);
-    rt.sun = sun::Sun::find(rt.moon.lit_at());
+    rt.sun = sun::Sun::find(img, rt.moon.lit_at());
     rt.load_state(state);
     if !rt.prepare() {
         log!("nothing the mod can do in this build: it stays off");
