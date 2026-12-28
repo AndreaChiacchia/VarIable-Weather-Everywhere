@@ -247,9 +247,13 @@ impl Report {
         add(What::Sunset, seen(set - GLOW, set).filter(|_| set > self.now).map(|sky| around(set - GLOW, set + 10, sky)));
 
         let stars = line.best((set + HOUR, next_rise - HOUR), fair, 2 * HOUR);
-        let full = |run: &Run| self.moon.is_some_and(|m| m.is_up((run.from + run.to) / 2) && m.phase(midnight).0 == Phase::Full);
-        let full = stars.as_ref().is_some_and(full);
-        add(if full { What::FullMoon } else { What::Stars }, stars);
+        let night = self.moon.zip(stars).and_then(|(m, run)| match m.round(midnight) {
+            // (The game's own is up all night, and full only for some of it.)
+            Some(_) => m.full_between((run.from, run.to)).map(|(from, to)| Run { from, to, ..run }).filter(|run| run.long() >= 45),
+            None => (m.is_up((run.from + run.to) / 2) && m.phase(midnight).0 == Phase::Full).then_some(run),
+        });
+        let full = night.is_some();
+        add(if full { What::FullMoon } else { What::Stars }, night.or(stars));
         // (The full moon has its moment already.)
         let rises = self.moon.filter(|m| !full && !m.is_up(set - HOUR / 2)).and_then(|m| {
             let up = m.next_turn(set - HOUR / 2).filter(|&up| up < midnight)?;
@@ -471,6 +475,7 @@ mod tests {
     use super::super::report::tests::{NOW, stormy, with};
     use super::super::words::Language;
     use super::*;
+    use crate::moon::Moon;
     use crate::heat::Heat;
     use Kind::*;
 
@@ -628,6 +633,26 @@ mod tests {
         let rising: Vec<i64> = (0..30).filter(|&n| night(n, Clear)[2]).collect();
         assert!(!rising.is_empty() && rising.iter().all(|&n| (14..22).contains(&n) && night(n, Clear)[0]), "{rising:?}");
         assert!((0..30).all(|n| night(n, Overcast) == [false; 3]));
+    }
+
+    #[test]
+    fn the_games_moon_is_full_before_a_winters_morning() {
+        use crate::{moon::tests::GAMES, sun::Day as Sun};
+        let night = |sun: (i64, i64), sky: &[(i64, Kind)]| {
+            let mut r = at(12, sky);
+            (r.sun, r.moon) = (sun, Some(Moon { sun: Sun::of(sun).unwrap(), ..GAMES }));
+            r.end = r.now + DAY;
+            let all = r.moments();
+            let of = |what| all.iter().find(|m| m.what == what).map(|m| m.when(&r));
+            assert_eq!(of(What::Moonrise), None);
+            (of(What::Stars), of(What::FullMoon))
+        };
+        let (winter, summer) = ((430, 1_065), (400, 1_210));
+        assert_eq!(night(winter, &[(0, Clear)]), (None, Some("From 03:35 to 05:30".into())));
+        // Not if it clouds over before, and not in the other seasons.
+        assert_eq!(night(winter, &[(0, Clear), (26 * 60, Overcast)]), (Some("From 18:45 to 02:00".into()), None));
+        assert_eq!(night(summer, &[(0, Clear)]), (Some("From 21:10 to 05:40".into()), None));
+        assert_eq!(night((419, 1_117), &[(0, Clear)]).1, None);
     }
 
     #[test]
