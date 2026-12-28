@@ -153,7 +153,8 @@ times as slow or fast, the plan is drawn anew after the weather there is.) `seas
 mod's own seasons](#the-mods-own-seasons)). `sure` is up to when the plan is sure; another version may have had more
 or less of it, and all that was sure stays so. `unrest` is how steady the forecast is, from 0 to 1,000, where that is
 going and for how many more days. Without it (up to 1.1.0) one is drawn, and the plan stays. It also has the settings
-last played with: with others, the draft is drawn anew.
+last played with: with others, the draft is drawn anew. `speed` is how fast the mod's clock ran, for `dev = 1` has it run
+twice as fast: at another speed all times are taken over at their hours, and the season at its day (`State::at_speed`).
 
 Long spells are the exception: they are drawn in in-game days, by the length of a day as the mod has
 timed it (taken as 4 hours of play at most, so a clock slowed down to real time doesn't make it rain
