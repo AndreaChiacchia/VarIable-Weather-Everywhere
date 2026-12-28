@@ -438,7 +438,7 @@ unsafe extern "C" fn tell_of_old_one(_user: usize, _frame: u32, _dt: f64, player
 }
 
 unsafe extern "C" fn on_key(_user: usize, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool {
-    host().is_some_and(|h| app::host::key(h, vk, down, repeats, modifiers))
+    host().is_some() && app::host::key(vk, down, repeats, modifiers)
 }
 
 unsafe extern "C" fn shutdown(_user: usize) {

@@ -66,13 +66,13 @@ const fn name(s: Setting, l: Language) -> &'static str {
         Setting::TellMorning => l.say("Morning summary", "Riepilogo del mattino"),
         Setting::TellMoments => l.say("Best moments", "Momenti migliori"),
         Setting::TellFullMoon => l.say("Full moon", "Luna piena"),
-        Setting::TellClearing => l.say("Clearing up", "Cielo che si apre"),
-        Setting::TellRainEnding => l.say("End of the rain", "Fine della pioggia"),
-        Setting::TellTemperature => l.say("Temperature jumps", "Sbalzi di temperatura"),
+        Setting::TellClearing => l.say("Clearing skies", "Schiarite"),
+        Setting::TellRainEnding => l.say("Rain ending", "Fine della pioggia"),
+        Setting::TellTemperature => l.say("Temperature swings", "Sbalzi termici"),
         Setting::TellLongSpells => l.say("Long spells", "Periodi lunghi"),
         Setting::TellTomorrow => l.say("Tomorrow's weather", "Il tempo di domani"),
-        Setting::TellStormAhead => l.say("Storm on the way", "Temporale in arrivo"),
-        Setting::TellChanged => l.say("Forecast changed", "Previsione cambiata"),
+        Setting::TellStormAhead => l.say("Storms likely", "Temporali probabili"),
+        Setting::TellChanged => l.say("Forecast updated", "Previsione aggiornata"),
         Setting::TellSeason => l.say("New season", "Nuova stagione"),
     }
 }
@@ -130,7 +130,7 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::TellTomorrow, _) => one("Tomorrow in a line, in the evening.", "La giornata di domani in una riga, la sera."),
         (Setting::TellStormAhead, _) => one("A storm or a hurricane has become likely on a day that isn't sure yet.", "Un temporale o un uragano è diventato probabile in un giorno ancora incerto."),
         (Setting::TellChanged, _) => one("A fine day of the next four is rainy now, or the other way round.", "Uno dei prossimi quattro giorni era bello e ora è piovoso, o viceversa."),
-        (Setting::TellSeason, _) => one("In the morning of its first day. How the last one was, and a winter's first cold front.", "La mattina del suo primo giorno. Com'è stata la scorsa, e il primo fronte freddo."),
+        (Setting::TellSeason, _) => one("In the morning of its first day. Also the last one's summary, and a winter's first cold front.", "La mattina del suo primo giorno. Anche il riepilogo della scorsa, e il primo fronte freddo."),
         (Setting::TellLongSpells, _) => one("Rain, grey skies or sun that stay for a day or so.", "Pioggia, grigio o sole che durano circa un giorno."),
     }
 }

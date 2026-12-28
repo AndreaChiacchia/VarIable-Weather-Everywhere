@@ -7,7 +7,7 @@ use super::*;
 use crate::app::draw::season_ink;
 use crate::app::report::Seasons;
 use crate::heat;
-use crate::season::{Hurricanes, Mood, Season, Spot, sun_at};
+use crate::season::{Hurricanes, Season, Spot, sun_at};
 
 /// The card on the first page, and the row between two days.
 pub(super) const CARD: f32 = 92.0;
@@ -42,7 +42,7 @@ pub(super) fn card(c: &mut Canvas, y: f32, r: &Report, now: Spot) {
     c.season(season, LEFT + 28.0, y + 27.0, 38.0, season_ink(season));
     c.text(l.season(season), LEFT + 96.0, y + 13.0, 34.0, 27.0, Weight::Bold, Align::Left);
     // (While it is news.)
-    let was = r.recap.as_ref().filter(|_| now.day() <= NEWS).map(|recap| l.see_how_season_was(recap.season).into());
+    let was = r.recap.as_ref().filter(|_| now.day() <= NEWS).map(|recap| l.season_summary_there(recap.season));
     c.text_in(&[&was.unwrap_or_else(|| next(r, now))], RIGHT - 48.0 - LEFT - 96.0, LEFT + 96.0, y + 48.0, 28.0, 22.5, Weight::Medium);
     c.text(&capital(&l.season_day(now.day(), now.days)), RIGHT - 48.0, y + 13.0, 34.0, 22.5, Weight::Medium, Align::Right);
     let (x, middle) = (RIGHT - 26.0, y + 31.0);
@@ -68,9 +68,9 @@ pub(super) fn turn(c: &mut Canvas, y: f32, l: Language, season: Season, row: boo
 /// How much of something there is, against the whole year: 1 is as much as then.
 fn against_usual(much: f64, l: Language) -> &'static str {
     match much {
-        ..0.75 => l.say("Less than usual", "Meno del solito"),
-        ..1.33 => l.say("As usual", "Come al solito"),
-        _ => l.say("More than usual", "Più del solito"),
+        ..0.75 => l.say("Below annual average", "Sotto la media annua"),
+        ..1.33 => l.say("Near annual average", "Nella media annua"),
+        _ => l.say("Above annual average", "Sopra la media annua"),
     }
 }
 
@@ -81,35 +81,20 @@ fn is_like(r: &Report, seasons: &Seasons, now: Spot) -> Vec<(Icon, &'static str,
     let [low, high] = [low, high].map(|t| if r.metric { t } else { t * 1.8 + 32.0 } as i32);
     let (rain, storms) = seasons.cycle.against_the_year(r.now, DAY);
     let mut all = vec![
-        (Icon::Sun, l.say("Warmest hours", "Ore più calde"), format!("{low}–{high}°")),
+        (Icon::Sun, l.say("Daytime highs", "Massime diurne"), format!("{low}–{high}°")),
         (Icon::CloudRain, l.say("Rain", "Pioggia"), against_usual(rain, l).into()),
         (Icon::Storm, l.say("Storms", "Temporali"), against_usual(storms, l).into()),
     ];
     if seasons.hurricanes {
         let how = match seasons.cycle.hurricanes(r.now, DAY) {
-            Hurricanes::Rare => l.say("Rare now", "Rari ora"),
-            Hurricanes::Few => l.say("Few this year", "Pochi quest'anno"),
-            Hurricanes::Likelier => l.say("Likelier now", "Più probabili"),
-            Hurricanes::Many => l.say("Many this year", "Molti quest'anno"),
+            Hurricanes::Rare => l.say("Low risk", "Rischio basso"),
+            Hurricanes::Few => l.say("Low activity", "Attività bassa"),
+            Hurricanes::Likelier => l.say("Moderate risk", "Rischio moderato"),
+            Hurricanes::Many => l.say("High activity", "Attività alta"),
         };
         all.push((Icon::Hurricane, l.say("Hurricanes", "Uragani"), how.into()));
     }
     all
-}
-
-/// What the season is known for, if for anything: in one line, or in two where it is of two things.
-pub(super) fn mood(c: &Canvas, l: Language, season: Season, moods: &[Mood], room: f32) -> Vec<String> {
-    const SMALL: f32 = 23.0;
-    if moods.is_empty() {
-        return Vec::new();
-    }
-    let text = l.season_like(season, moods);
-    if c.font.width(&text, SMALL, Weight::Medium) <= room {
-        return vec![text];
-    }
-    // (Two that are about as long.)
-    let wraps = (0..30).map(|i| c.wrapped(&text, room - 6.0 * i as f32, SMALL, Weight::Medium));
-    wraps.take_while(|lines| lines.len() <= 2).last().unwrap_or_else(|| vec![text])
 }
 
 pub(super) fn season_page(r: &Report) -> Layout<'_> {
@@ -126,7 +111,8 @@ pub(super) fn season_page(r: &Report) -> Layout<'_> {
         let x = 260.0;
         let room = WIDTH as f32 - 20.0 - x;
         let mut lines = vec![(capital(&l.season_day(now.day(), now.days)), Weight::Medium), (next(r, now), Weight::Bold)];
-        lines.extend(mood(c, l, season, &seasons.cycle.known_for(r.now, DAY), room).into_iter().map(|line| (line, Weight::Medium)));
+        // (What it is known for, if for anything: one thing or two.)
+        lines.extend(seasons.cycle.known_for(r.now, DAY).into_iter().map(|mood| (l.mood(mood).into(), Weight::Medium)));
         let top = y + (TOP - 70.0 - 36.0 * lines.len() as f32) / 2.0;
         c.text_in(&[l.season(season)], room, x, top, 58.0, 46.0, Weight::Bold);
         for (i, (line, weight)) in lines.iter().enumerate() {

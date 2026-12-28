@@ -243,10 +243,10 @@ impl Language {
         }
     }
 
-    /// How likely something is on a day: "Friday, 60% likely".
+    /// How likely something is on a day: "Friday, 60% chance".
     pub fn likely(self, day: &str, chance: f32) -> String {
         match (self, self.percent(chance)) {
-            (English, percent) => format!("{day}, {percent} likely"),
+            (English, percent) => format!("{day}, {percent} chance"),
             (Italian, percent) if percent.starts_with('>') => format!("{day}, oltre il {}", &percent[1..]),
             (Italian, percent) => format!("{day}, al {percent}"),
         }
@@ -344,80 +344,48 @@ impl Language {
         }
     }
 
-    /// What is special about one season, the most of it first: "A foggy and grey autumn".
-    pub fn season_like(self, season: Season, moods: &[Mood]) -> String {
-        // (Spring and summer are female in Italian.)
-        let female = matches!(season, Season::Spring | Season::Summer);
-        let words: Vec<&str> = moods.iter().map(|&mood| self.mood(mood, female)).collect();
-        let vowel = |word: &str| word.starts_with(['a', 'e', 'i', 'o', 'u']);
-        match self {
-            English => {
-                let like = words.join(" and ");
-                format!("{} {like} {}", if vowel(&like) { "An" } else { "A" }, self.season(season).to_lowercase())
-            }
-            Italian => {
-                let like = words.iter().skip(1).fold(words.first().map_or(String::new(), |w| w.to_string()), |like, word| {
-                    format!("{like} {} {word}", if word.starts_with('e') { "ed" } else { "e" })
-                });
-                format!("{} {like}", if season == Season::Summer { "Un'estate" } else { self.season(season) })
-            }
+    /// What a season is known for, as a forecast puts it: "Frequent fog".
+    pub const fn mood(self, mood: Mood) -> &'static str {
+        match mood {
+            Mood::Stormy => self.say("High storm activity", "Temporali frequenti"),
+            Mood::Calm => self.say("Low storm activity", "Pochi temporali"),
+            Mood::Sunny => self.say("Abundant sunshine", "Ampio soleggiamento"),
+            Mood::Grey => self.say("High cloud cover", "Alta nuvolosità"),
+            Mood::Foggy => self.say("Frequent fog", "Nebbie frequenti"),
+            Mood::Showery => self.say("Frequent showers", "Rovesci frequenti"),
+            Mood::Hazy => self.say("Persistent heat haze", "Afa persistente"),
+            Mood::Tropical => self.say("High tropical activity", "Alta attività tropicale"),
+            Mood::Electric => self.say("Frequent lightning", "Alta attività elettrica"),
+            Mood::Crisp => self.say("Frequent cold fronts", "Fronti freddi frequenti"),
+            Mood::Mild => self.say("Few cold fronts", "Pochi fronti freddi"),
+            Mood::Dramatic => self.say("Towering clouds", "Nubi cumuliformi"),
+            Mood::Early => self.say("Early onset", "Inizio anticipato"),
+            Mood::Late => self.say("Late onset", "Inizio ritardato"),
+            Mood::Drizzly => self.say("Frequent drizzle", "Pioviggini frequenti"),
         }
     }
 
-    const fn mood(self, mood: Mood, female: bool) -> &'static str {
-        let (english, him, her) = match mood {
-            Mood::Stormy => ("stormy", "agitato", "agitata"),
-            Mood::Calm => ("calm", "tranquillo", "tranquilla"),
-            Mood::Sunny => ("sunny", "soleggiato", "soleggiata"),
-            Mood::Grey => ("grey", "grigio", "grigia"),
-            Mood::Foggy => ("foggy", "nebbioso", "nebbiosa"),
-            Mood::Showery => ("showery", "capriccioso", "capricciosa"),
-            Mood::Hazy => ("hazy", "afoso", "afosa"),
-            Mood::Tropical => ("tropical", "tropicale", "tropicale"),
-            Mood::Electric => ("electric", "elettrico", "elettrica"),
-            Mood::Crisp => ("crisp", "frizzante", "frizzante"),
-            Mood::Mild => ("mild", "mite", "mite"),
-            Mood::Dramatic => ("dramatic", "suggestivo", "suggestiva"),
-            Mood::Early => ("early", "precoce", "precoce"),
-            Mood::Late => ("late", "tardivo", "tardiva"),
-            Mood::Drizzly => ("drizzly", "piovigginoso", "piovigginosa"),
-        };
-        self.say(english, if female { her } else { him })
-    }
-
-    pub const fn season_like_most(self, season: Season) -> &'static str {
+    /// The page of a season that is over.
+    pub const fn season_summary(self, season: Season) -> &'static str {
         match season {
-            Season::Winter => self.say("A winter like most", "Un inverno come tanti"),
-            Season::Spring => self.say("A spring like most", "Una primavera come tante"),
-            Season::Summer => self.say("A summer like most", "Un'estate come tante"),
-            Season::Autumn => self.say("An autumn like most", "Un autunno come tanti"),
+            Season::Winter => self.say("Winter summary", "Riepilogo inverno"),
+            Season::Spring => self.say("Spring summary", "Riepilogo primavera"),
+            Season::Summer => self.say("Summer summary", "Riepilogo estate"),
+            Season::Autumn => self.say("Autumn summary", "Riepilogo autunno"),
         }
     }
 
-    pub const fn how_season_was(self, season: Season) -> &'static str {
-        match season {
-            Season::Winter => self.say("How winter was", "Com'è stato l'inverno"),
-            Season::Spring => self.say("How spring was", "Com'è stata la primavera"),
-            Season::Summer => self.say("How summer was", "Com'è stata l'estate"),
-            Season::Autumn => self.say("How autumn was", "Com'è stato l'autunno"),
-        }
-    }
-
-    pub const fn see_how_season_was(self, season: Season) -> &'static str {
-        match season {
-            Season::Winter => self.say("See how winter was", "Guarda com'è stato l'inverno"),
-            Season::Spring => self.say("See how spring was", "Guarda com'è stata la primavera"),
-            Season::Summer => self.say("See how summer was", "Guarda com'è stata l'estate"),
-            Season::Autumn => self.say("See how autumn was", "Guarda com'è stato l'autunno"),
-        }
+    /// "Summer summary available".
+    pub fn season_summary_there(self, season: Season) -> String {
+        format!("{} {}", self.season_summary(season), self.say("available", "disponibile"))
     }
 
     pub const fn season_is_over(self, season: Season) -> &'static str {
         match season {
-            Season::Winter => self.say("Winter is over", "L'inverno è finito"),
-            Season::Spring => self.say("Spring is over", "La primavera è finita"),
-            Season::Summer => self.say("Summer is over", "L'estate è finita"),
-            Season::Autumn => self.say("Autumn is over", "L'autunno è finito"),
+            Season::Winter => self.say("Winter has ended", "Inverno terminato"),
+            Season::Spring => self.say("Spring has ended", "Primavera terminata"),
+            Season::Summer => self.say("Summer has ended", "Estate terminata"),
+            Season::Autumn => self.say("Autumn has ended", "Autunno terminato"),
         }
     }
 
@@ -431,14 +399,13 @@ impl Language {
         }
     }
 
-    /// So many days of a sort: "7 sunny days", or "4 stormy ones" after others.
+    /// So many days of a sort: "7 sunny days", or "4 stormy" after others.
     pub fn days_of(self, sort: usize, days: usize, first: bool) -> String {
         let sort = self.sort_of_day(sort);
         match (self, first, days) {
             (English, true, 1) => format!("1 {sort} day"),
             (English, true, _) => format!("{days} {sort} days"),
-            (English, false, 1) => format!("1 {sort} one"),
-            (English, false, _) => format!("{days} {sort} ones"),
+            (English, false, _) => format!("{days} {sort}"),
             (Italian, true, 1) => format!("1 giorno di {sort}"),
             (Italian, true, _) => format!("{days} giorni di {sort}"),
             (Italian, false, _) => format!("{days} di {sort}"),
@@ -746,19 +713,6 @@ mod tests {
         assert_eq!(How::From.with(&t("21:01", None)), "dalle 21:01");
         assert_eq!(Italian.around(&t("01:10", None)), "Verso l'01:10");
         assert_eq!(Italian.take_cover(&t("1:00", Some("AM"))), "Al riparo entro l'1:00 AM");
-    }
-
-    #[test]
-    fn a_season_is_told_with_what_it_is_known_for() {
-        for (season, moods, english, italian) in [
-            (Season::Winter, &[Mood::Calm][..], "A calm winter", "Inverno tranquillo"),
-            (Season::Summer, &[Mood::Electric], "An electric summer", "Un'estate elettrica"),
-            (Season::Autumn, &[Mood::Grey, Mood::Foggy], "A grey and foggy autumn", "Autunno grigio e nebbioso"),
-            (Season::Spring, &[Mood::Early, Mood::Showery], "An early and showery spring", "Primavera precoce e capricciosa"),
-            (Season::Summer, &[Mood::Tropical, Mood::Electric], "A tropical and electric summer", "Un'estate tropicale ed elettrica"),
-        ] {
-            assert_eq!((English.season_like(season, moods).as_str(), Italian.season_like(season, moods).as_str()), (english, italian));
-        }
     }
 
     #[test]

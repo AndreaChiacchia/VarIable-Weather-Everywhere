@@ -52,28 +52,6 @@ pub mod press {
     pub const AFTER: u32 = 1 << 17;
 }
 
-/// What the player holds: what goes from tab to tab has another name on each.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Hands {
-    #[default]
-    Pad,
-    PlayStation,
-    Switch,
-    Keyboard,
-}
-
-impl Hands {
-    /// What is pressed for the tab before, and for the next.
-    pub const fn turn(self) -> [&'static str; 2] {
-        match self {
-            Hands::Pad => ["LB", "RB"],
-            Hands::PlayStation => ["L1", "R1"],
-            Hands::Switch => ["L", "R"],
-            Hands::Keyboard => ["Q", "E"],
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
     #[default]
@@ -191,7 +169,6 @@ pub struct Ui {
     /// How far down the page is, and how far it goes (as last drawn).
     pub scroll: f32,
     pub most: f32,
-    pub hands: Hands,
     /// The settings as the player has them now.
     pub settings: Config,
     /// The settings' page asks for a second press before it draws a new forecast, or says that there is one.
@@ -354,7 +331,7 @@ impl App {
     /// The player opened it: at its first page.
     pub fn opened(&self) {
         let mut state = self.state();
-        let ui = Ui { settings: state.ui.settings, unsaved: state.ui.unsaved, hands: state.ui.hands, ..Ui::default() };
+        let ui = Ui { settings: state.ui.settings, unsaved: state.ui.unsaved, ..Ui::default() };
         *state = State { open: true, ended: state.ended, ui, wishes: state.wishes, ..State::default() };
     }
 
@@ -402,16 +379,6 @@ impl App {
             }
             nowhere || s.ui.press(press, &s.cards)
         })
-    }
-
-    /// What the player holds now.
-    pub fn held(&self, hands: Hands) {
-        let mut state = self.state();
-        if state.ui.hands != hands {
-            state.ui.hands = hands;
-            state.news = true;
-            self.wake.notify_all();
-        }
     }
 
     /// The mouse wheel turned, up is positive. The sound it makes.
@@ -744,11 +711,6 @@ mod tests {
             app.tell(Some(stormy()), 1_005);
             assert!(seen.recv_timeout(none).is_err(), "nothing new");
             assert_eq!(app.press(DOWN), (true, Some(Sound::Next)));
-            assert_eq!(seen.recv_timeout(wait), Ok(512 * 1024 * 4));
-            // The player took the keyboard: other names at the tabs.
-            for hands in [Hands::Keyboard; 2] {
-                app.held(hands);
-            }
             assert_eq!(seen.recv_timeout(wait), Ok(512 * 1024 * 4));
             assert!(seen.recv_timeout(none).is_err());
             app.closed();
