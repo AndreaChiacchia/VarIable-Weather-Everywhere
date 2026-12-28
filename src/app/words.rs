@@ -519,6 +519,14 @@ impl Language {
         }
     }
 
+    /// "Fullest at 5:30, 88%": of a moon that is the same every night.
+    pub fn moon_most(self, at: &Time, percent: i64) -> String {
+        match self {
+            English => format!("Fullest at {at}, {percent}%"),
+            Italian => format!("Più piena {}, {percent}%", How::At.with(at)),
+        }
+    }
+
     /// "Full moon on Friday", or on a date further off.
     pub fn moon_on(self, phase: Phase, soon: bool, (month, day, weekday): (usize, i64, usize)) -> String {
         let moon = self.moon(phase, None);

@@ -356,7 +356,9 @@ the set `PHONE_APP_SOUNDSET`, and every app `BACK` of its own set, for the Weath
 Its sky code counts the days since 1970 on the game's date, sends the moon round by them on a path that its
 settings files give, and lights it from where the sun is. The mod reads those settings where the game keeps
 them, after a check of the code's bytes, and works out the same for any night. In 1.0.2.1 the moon goes round once in
-exactly a day, so it is the same every night, and its path never goes under the ground. The game also keeps how
+exactly a day, and its path never goes under the ground. So it doesn't go by the date: how it is lit changes by the hour
+and, with the sun, by the season. The app shows it through the night, and a full moon is one that gets to 97% in clear
+hours of the night (`Moon::full_between`), which happens around the middle of winter. The game also keeps how
 much of the moon is lit now. The mod compares its own result with that once an in-game hour, from five seconds after the
 game came in sight (while a save loads there is nothing yet), and ten in-game minutes after one that was wrong. The app
 has a moon while more than two thirds of the last five were right. The log has a line for each comparison
