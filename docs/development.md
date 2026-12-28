@@ -91,7 +91,7 @@ from the end.
 
 `examples/simulate.rs` has no seasons. `examples/seasons.rs` plays years of them, and tells for each season how much
 sun, rain and storms it has, how many stormy days (the 5th, 10th, 50th, 90th and 95th of 100 years), storms out of the
-sun, cold fronts and hurricanes:
+sun, cold fronts, and how many hours of play lie between two tropical storms and two hurricanes:
 
 ```sh
 cargo run --release --example seasons -- 250 14 high 25 20

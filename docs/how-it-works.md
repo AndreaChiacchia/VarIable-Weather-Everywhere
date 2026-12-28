@@ -189,7 +189,9 @@ are. The numbers come from simulation (`examples/seasons.rs`), which gives the f
   for the whole of it by the same share, so they don't take turns with every cloud.
 * **Cooler air** is drawn for a whole spell too: the cool versions come together.
 * **How well the days can be told:** a season moves the middle that the periods go to (`Unrest`), not each of them.
-* **Hurricanes** have a time of their own, around the end of summer, on top of the seasons.
+* **Hurricanes and tropical storms** have a time of their own, around the end of summer, on top of the seasons
+  (`tropics`). How many there are over a year hardly goes by the settings: where these bring fewer or shorter storm
+  systems, both are likelier in them (`Climate::with_tropics`).
 * **Days unlike the rest** (`Stretch`): a heat wave in some summers, late summer days in some autumns. When they are, how
   long and how strong goes with the season's number, too. They add to the odds like the rest, over a day at either
   side: much more sun, no cooler air, few storms. Behind a heat wave storms are likelier for a day. So the weather

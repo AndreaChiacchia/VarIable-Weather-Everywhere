@@ -8,8 +8,9 @@
   your chapter on. Their own versions of the weathers come only in them, and everything else can come at any time:
   they shift the odds. Winter has the most sun, few storms, and now and then a cold front with clear, cool days behind
   it. Summer has a storm about every second day, often straight out of the sun, and now and then a heat wave of some
-  days. Autumn is grey, wet and the hardest to foretell, some with a few warm, sunny days in the middle. Hurricanes
-  are likeliest from late summer to the middle of autumn. Each season goes over into the next in a few days, and each
+  days. Autumn is the wettest and the hardest to foretell, some with a few warm, sunny days in the middle. Hurricanes
+  and tropical storms are likeliest from late summer to the middle of autumn, and come more often than before: over a
+  year about every 85 and every 45 hours of play. Each season goes over into the next in a few days, and each
   has a mood of its own, so that no two years are alike. The spells, how long everything lasts, the mixes and the
   fades are as before, and today and tomorrow stay as told. New settings: `seasons`, `season_days` and `first_season`,
   also on the phone (#24).

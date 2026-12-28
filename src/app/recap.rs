@@ -24,7 +24,7 @@ const SHORT: usize = 24;
 
 /// How many days of 14 each season has as a rule that are sunny, cloudy, rainy and stormy, by the weather that makes
 /// most of them. From 4,000 years of `examples/seasons.rs`, with the default settings.
-const USUAL: [[f64; 4]; 4] = [[7.3, 4.1, 1.9, 0.7], [5.3, 4.0, 3.4, 1.3], [5.6, 2.4, 3.3, 2.7], [3.1, 3.9, 4.8, 2.2]];
+const USUAL: [[f64; 4]; 4] = [[7.3, 4.1, 1.9, 0.7], [5.3, 4.0, 3.3, 1.4], [5.6, 2.3, 3.2, 2.9], [3.6, 3.7, 4.3, 2.4]];
 
 /// A weather there was, by the minutes of its season.
 #[derive(Clone, Copy, Debug, PartialEq)]
