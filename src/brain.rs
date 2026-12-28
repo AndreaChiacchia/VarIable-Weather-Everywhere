@@ -437,7 +437,9 @@ impl Sort {
                 12..=17 => 200,
                 _ => 50,
             },
+            // (More by night than the game has it, so that a night in thick fog isn't one in 500 days.)
             Sort::Dense => match hour {
+                21..=23 | 0..=3 => 300,
                 4..=8 => 150,
                 _ => 75,
             },
@@ -520,11 +522,6 @@ impl Weather {
     /// What it is beside its season, if it is something.
     pub fn sort(self) -> Option<Sort> {
         type_name(self.hash).and_then(|name| taken_apart(name).1)
-    }
-
-    /// Whether it is a shower with as much rain as heavy rain has.
-    pub fn is_heavy_shower(self) -> bool {
-        self.sort() == Some(Sort::Heavy)
     }
 
     /// How the hour weighs it against the other versions of its kind, in percent.
@@ -7225,7 +7222,7 @@ mod tests {
             }
             assert!(came.contains_key(&k.into()) && came.keys().all(|w| w.kind == k));
             // But for heavy showers: see the next test.
-            came.retain(|w, _| !w.is_heavy_shower());
+            came.retain(|w, _| w.sort() != Some(Sort::Heavy));
             assert_eq!(came.len(), versions, "{k:?}: {came:?}");
             let share = came.values().sum::<u32>() / versions as u32;
             assert!(came.values().all(|n| n.abs_diff(share) < share / 5), "{k:?}: {came:?}");
@@ -7249,6 +7246,7 @@ mod tests {
         for (name, hour, least, most) in [
             ("Misty (patchy)", 6, 85, 115),
             ("Fog (dense)", 5, 45, 60),
+            ("Fog (dense)", 23, 90, 120),
             ("Fog (sea)", 5, 52, 68),
             ("Heat haze (strong)", 13, 11, 17),
             ("Heat haze (strong, summer)", 9, 2, 6),

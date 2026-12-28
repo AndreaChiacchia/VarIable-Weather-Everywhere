@@ -334,12 +334,18 @@ end of this table.
 | Perfect day | Dry from 8:00 to sunset, sunny for most of it, and below 32 °C (90 °F); the beach and a drive are part of it |
 | Calm before the storm | The last dry hour before a thunderstorm |
 | Moody city | Fog by night |
+| Big clouds at sunset | Open sky at sunset with building clouds in it, instead of a clear or colourful one |
 | Moonrise | A big moon that comes up before midnight, with open sky |
+| Sea fog at dawn | Sea fog within two hours of sunrise, instead of mist or fog at dawn |
 | After the storm, after the rain | Open sky after two hours of rain or more, with thunder or without |
+| Lost in the fog | Dense fog by night, instead of the moody city |
 | Full moon night | A clear night with a full moon |
 
 The game's own moon is as good as full (97% lit) only in winter, for some two hours before the morning. In a clear one of
 those nights, about five in a winter, that is the full moon night. It never sets, so there is no moonrise with it.
+
+Three of them are rare: big clouds at sunset come about once in 50 in-game days, sea fog at dawn once in 140, and a
+night lost in the fog once in 200.
 
 ### Settings on the phone
 
@@ -393,7 +399,8 @@ of the rain and clearing skies are one or two of the seven.
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
   same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning, and
   the calm before it, are only told as best moments when you have turned the alert of storms off, and a dry
-  stretch for a drive is on the page alone: it comes on most days. The end of the rain, a sky that clears and a
+  stretch for a drive is on the page alone: it comes on most days. Fog that begins with "Lost in the fog" or "Sea fog
+  at dawn" is told by that name. The end of the rain, a sky that clears and a
   best moment that begins with it are one alert. A day that you were told a storm is likely on isn't told as a changed
   forecast as well, and there is one alert a day at most of the days ahead.
   A restart of the game doesn't tell again what it told of a day.
@@ -480,13 +487,13 @@ Page Up goes on to the next one, Page Down back to the one before.
 
 ### The rarer versions
 
-These come about as often as in the game's own plan, in the seasons their names say, or in any. In a season with a
+But for dense fog, these come about as often as in the game's own plan, in the seasons their names say, or in any. In a season with a
 [mood](#the-mood-of-a-season) that suits them there are more.
 
 | Version | What it is | When it comes | More of it |
 |---|---|---|---|
 | Misty (patchy) | Mist in places, clear between | Half of all mist | |
-| Fog (dense) | Two to three times as dense as fog | About one foggy sky in five, most towards dawn | Foggy seasons |
+| Fog (dense) | Two to three times as dense as fog | About one foggy sky in three, most by night, more than the game has | Foggy seasons |
 | Fog (sea) | Fog off the sea | About one foggy sky in three in winter and spring, one in four in the other seasons | Foggy seasons |
 | Heat haze (strong) | Thick haze at up to 34 degrees | About two in-game hours of a summer, most in the afternoon; hardly ever else | Hazy seasons, heat waves |
 | Scattered clouds (building) | Clouds that grow in the warmth of the day | By day, most in summer | Dramatic and electric seasons |

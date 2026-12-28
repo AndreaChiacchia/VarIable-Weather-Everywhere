@@ -55,10 +55,10 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   as a line, the sun and moon on their ways over the sky with the game's date, the best moments of today and
   tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon. With
   PengVIn-fixes the game's help of buttons names the two while the app is open (#19, #22, #26).
-- The best moments are of 17 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
+- The best moments are of 20 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
   sunset, mist at dawn, sun between showers, a cool evening after a hot day, a perfect day, the calm before a
-  storm, fog in the city, moonrise, the sky after a storm, and a full moon. A day has its six most special ones
-  (#19, #22).
+  storm, fog in the city, moonrise, the sky after a storm, a full moon, and three rare ones: big clouds at sunset,
+  sea fog at dawn, and a night lost in thick fog. A day has its six most special ones (#19, #22, #26).
 - The next seven days in Weather+: the card at the end of its first page has them, and opens tomorrow as before,
   and six days that may still change, each less sure than the one before it. They have what the day is mostly
   like, its degrees, how likely rain, storms or a hurricane are, and a line for how sure the day is: calm for a sure

@@ -655,13 +655,20 @@ impl Alerts {
         Some(Alert { icon: Icon::Sun, ..alert(Topic::Heat, r, words, at, r.at(at)?) })
     }
 
+    /// Fog, by the name of the moment that begins with it if that is one of the rare ones.
     fn fog(&mut self, r: &Report) -> Option<Alert> {
         let (from, to, sky) = self.next(r, BEFORE, |s| s.kind == Kind::Fog).filter(|_| Topic::Fog.wanted(&self.settings))?;
         if !is_new(self.fog, from) {
             return None;
         }
         self.fog = Some(to);
-        Some(alert(Topic::Fog, r, from_until(r, from, to), from, sky))
+        let usual = alert(Topic::Fog, r, from_until(r, from, to), from, sky);
+        let rare = |m: &Moment| matches!(m.what, What::SeaDawn | What::Lost) && (0..=WORSE_SOON).contains(&(m.from - from));
+        let Some(m) = Some(r).filter(|_| Topic::Moment.wanted(&self.settings)).and_then(|r| r.moments().into_iter().find(rare)) else {
+            return Some(usual);
+        };
+        self.moments.push((m.what, m.from));
+        Some(Alert { title: m.title(r).into(), words: m.when(r), icon: m.icon(), ..usual })
     }
 
     /// Whether the player was told of the weather that begins about then: rain, a storm or fog.
@@ -703,8 +710,8 @@ impl Alerts {
     }
 
     /// Whether the player knows of a moment to come, or will by the alert of its weather: a lightning show is the
-    /// storm that is told, and so is the calm before it; fog at dawn is the fog; and the rain, its end, the sky
-    /// that opens and the cooler evening may have been told as that.
+    /// storm that is told, and so is the calm before it; fog at dawn is the fog (the rare ones are news if it came hours before); and
+    /// the rain, its end, the sky that opens and the cooler evening may have been told as that.
     fn is_known(&self, r: &Report, m: &Moment) -> bool {
         let told = self.moments.iter().any(|(what, from)| *what == m.what && (from - m.from).abs() < MOMENT_AGAIN);
         let before = r.at(m.from - 1);
@@ -1226,6 +1233,34 @@ mod tests {
         let alert = a.look(&r, SETTLED_MS, true).unwrap();
         assert_eq!((alert.title.as_str(), alert.words.as_str(), alert.icon), ("Persistent cloud", "Around 19:40", Icon::Overcast));
         assert_eq!(a.look(&r, 1_000_000, true), None);
+    }
+
+    #[test]
+    fn rare_fog_is_told_by_its_own_name() {
+        use crate::brain::Sort::{Dense, Sea};
+        // Fog from 23:03 on, for ten hours: of the first sort until 4:03, then of the second. (The sun rises at 6:50.)
+        let told = |sorts: [Option<crate::brain::Sort>; 2], settings: config::Alerts| {
+            let mut a = Alerts::new(settings);
+            let of = |min| {
+                let mut r = at(&[(0, Clouds), (300, Fog), (600, Fog), (900, Clouds)], min);
+                r.spans.iter_mut().filter_map(|s| Some((s.from, s.sky.as_mut()?))).filter(|(_, sky)| sky.kind == Fog).for_each(|(from, sky)| {
+                    sky.sorts[0] = sorts[(from >= NOW + 600) as usize];
+                });
+                r
+            };
+            (0..640).filter_map(|min| Some((min, a.look(&of(min), min as u64 * 5_000, true)?))).map(|(min, a)| (min, a.title, a.words)).collect::<Vec<_>>()
+        };
+        let only = config::Alerts { moments: true, morning: false, heat: false, ..usual() };
+        let (fog, lost) = (said(240, "Fog", "From 23:00 to 09:00"), said(240, "Lost in the fog", "From 23:03 to 04:03"));
+        let sea = said(602, "Sea fog at dawn", "From 04:50 to 08:50");
+        assert_eq!(told([None, None], only), [fog.clone()]);
+        assert_eq!(told([Some(Dense), None], only), [lost.clone()]);
+        // Hours later the other one is news.
+        assert_eq!(told([Some(Dense), Some(Sea)], only), [lost, sea.clone()]);
+        assert_eq!(told([None, Some(Sea)], only), [fog.clone(), sea]);
+        // Without the best moments it is fog, and without fog a best moment.
+        assert_eq!(told([Some(Dense), Some(Sea)], config::Alerts { moments: false, ..only }), [fog]);
+        assert_eq!(told([Some(Dense), None], config::Alerts { fog: false, ..only })[0], said(255, "Lost in the fog", "From 23:03 to 04:03"));
     }
 
     #[test]

@@ -893,7 +893,7 @@ mod tests {
                     fits(&capital(l.noun(k)), row, 25.0, Weight::Medium);
                     fits(&capital(l.noun(k)), hour, 24.0, Weight::Bold);
                     for other in Kind::ALL {
-                        let sky = Sky { kind: k, mix: Some((other, 49)), heat: None, heavy: false };
+                        let sky = Sky { kind: k, mix: Some((other, 49)), heat: None, sorts: [None; 2] };
                         fits(&sky.short_shares(l), 456.0, 26.0, Weight::Medium);
                     }
                 }

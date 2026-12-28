@@ -188,6 +188,12 @@ pub enum Icon {
     /// A palm under the evening's moon.
     Palm,
     FoggyCity,
+    /// Clouds as tall as towers beside the sun going down.
+    TallClouds,
+    /// The sun over the sea, behind fog.
+    SeaFog,
+    /// A street lamp in thick fog.
+    StreetLamp,
     /// The sign of a season, in its colour.
     Season(Season),
 }
@@ -260,6 +266,8 @@ const HALF_SUN_IN: &str = "M17 40 C17 31.72 23.72 25 32 25 C40.28 25 47 31.72 47
 const GLOW: &str = "M14 48 L50 48 M22 56 L42 56";
 const GLOW_RAYS: &str = "M32 8 L32 13 M9 18 L13 21.5 M55 18 L51 21.5";
 const STARS: &str = "M24 8 L28 19 L39 23 L28 27 L24 38 L20 27 L9 23 L20 19 Z M46 30 L48.5 37 L55.5 39.5 L48.5 42 L46 49 L43.5 42 L36.5 39.5 L43.5 37 Z";
+const TOWER: &str = "M25 51 C17 51 15 41 22 38 C18 31 23 24 29 25 C27 16 33 8 41 9 C50 7 56 15 52 22 C59 24 60 33 55 37 C62 41 60 51 53 51 Z";
+const TOWER_LIT: &str = "M25 51 C17 51 15 41 22 38 C18 31 23 24 29 25 C27 16 33 8 41 9 C34 13 32 21 35 28 C28 28 25 34 29 40 C24 42 25 48 30 51 Z";
 const SPARKLE: &str = "M53 3 L55.5 9.5 L62 12 L55.5 14.5 L53 21 L50.5 14.5 L44 12 L50.5 9.5 Z";
 const DAY_RAYS: &str = "M32 7 L32 13 M10.5 17 L15 21.5 M53.5 17 L49 21.5 M3 34 L7 35 M61 34 L57 35";
 const HALF_MOON_SPOTS: [(f32, f32, f32); 3] = [(25.0, 30.0, 3.4), (37.0, 25.0, 2.4), (41.0, 35.0, 3.0)];
@@ -854,6 +862,32 @@ impl<'a> Canvas<'a> {
                 self.stroke(shape("M4 33 L30 33 M38 33 L60 33"), (hex(0xDCE4E8), 0.85), 4.0, at);
                 self.stroke(shape("M8 43 L48 43 M56 43 L58 43"), (hex(0xDCE4E8), 0.95), 4.0, at);
                 self.stroke(shape("M4 53 L16 53 M24 53 L56 53"), (hex(0xDCE4E8), 0.75), 4.0, at);
+            }
+            Icon::TallClouds => {
+                self.fill(shape(HALF_SUN), &solid((hex(0xF7A62C), 1.0)), on(-1.0, 22.0, 0.72));
+                self.fill(shape(HALF_SUN_IN), &solid((hex(0xFFC64F), 1.0)), on(-1.0, 22.0, 0.72));
+                self.fill(shape(TOWER), &solid((hex(0xF1EDF0), 1.0)), at);
+                self.fill(shape(TOWER_LIT), &solid((hex(0xFFB48A), 1.0)), at);
+                self.stroke(shape("M4 51 L60 51"), WHITE, 3.0, at);
+                self.stroke(shape("M12 58 L42 58"), (hex(0xFF8D5C), 1.0), 4.0, at);
+            }
+            Icon::SeaFog => {
+                self.fill(shape(HALF_SUN), &solid((hex(0xFFC24A), 1.0)), on(6.4, -6.0, 0.8));
+                self.fill(shape(HALF_SUN_IN), &solid((hex(0xFFDD73), 1.0)), on(6.4, -6.0, 0.8));
+                self.stroke(shape("M4 28 L34 28 M42 28 L60 28"), (hex(0xDCE4E8), 0.95), 4.0, at);
+                self.stroke(shape("M8 37 L18 37 M26 37 L56 37"), (hex(0xDCE4E8), 0.8), 4.0, at);
+                self.stroke(shape(WAVES), (RAIN, 1.0), 4.0, on(0.0, -8.0, 1.0));
+                self.stroke(shape(WAVES), (RAIN, 0.7), 4.0, on(0.0, 1.5, 1.0));
+            }
+            Icon::StreetLamp => {
+                self.fill(circle(38.0, 19.0, 15.0), &solid((hex(0xFFD15C), 0.22)), at);
+                self.fill(circle(38.0, 19.0, 9.5), &solid((hex(0xFFD15C), 0.35)), at);
+                self.stroke(shape("M22 58 L22 16 C22 9 30 7 38 11"), (hex(0x9FB0C8), 1.0), 3.5, at);
+                self.fill(shape("M31 17 C31 11 45 11 45 17 Z"), &solid((hex(0x9FB0C8), 1.0)), at);
+                self.fill(circle(38.0, 19.0, 4.5), &solid((hex(0xFFE9A8), 1.0)), at);
+                self.stroke(shape("M4 33 L30 33 M38 33 L60 33"), (hex(0xDCE4E8), 0.75), 4.0, at);
+                self.stroke(shape("M8 43 L48 43 M56 43 L58 43"), (hex(0xDCE4E8), 0.95), 4.0, at);
+                self.stroke(shape("M4 53 L16 53 M24 53 L60 53"), (hex(0xDCE4E8), 0.95), 4.0, at);
             }
             Icon::Hurricane => {
                 let at = on(32.0, 32.0, 1.0);

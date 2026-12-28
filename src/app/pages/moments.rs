@@ -54,7 +54,7 @@ pub(super) fn moments_page(r: &Report) -> Layout<'_> {
 fn hidden(r: &Report, all: &[Moment]) -> Vec<(String, Icon)> {
     let (l, today) = (r.language, r.now.div_euclid(DAY) * DAY);
     let sunset = today + r.sun.1;
-    let missing = |what, by: i64| !all.iter().any(|m| (m.what == what || what == What::Stars && m.what == What::FullMoon) && m.from < by);
+    let missing = |what, by: i64| !all.iter().any(|m| (m.what == what || matches!((what, m.what), (What::Stars, What::FullMoon) | (What::Sunset, What::Towers))) && m.from < by);
     let mut hidden = Vec::new();
     if sunset > r.now {
         // (Or it is hidden just before, while it has its colours.)

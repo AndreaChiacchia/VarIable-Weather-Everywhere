@@ -6,7 +6,7 @@ use super::draw::Icon;
 use super::outlook::Chances;
 use super::recap::Recap;
 use super::words::{Day, Language, capital};
-use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, SpellKind, Weather, calendar};
+use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, Sort as Version, SpellKind, Weather, calendar};
 use crate::heat::Heat;
 use crate::moon::Moon;
 use crate::season::{Cycle, Season, Spot, is_cold_front};
@@ -34,8 +34,8 @@ pub struct Sky {
     pub mix: Option<(Kind, u8)>,
     /// In the player's unit.
     pub heat: Option<Heat>,
-    /// Its showers, if it has some, are as heavy as heavy rain.
-    pub heavy: bool,
+    /// What the versions of the two are beside their season: dense fog, heavy showers and so on.
+    pub sorts: [Option<Version>; 2],
 }
 
 /// A weather to come.
@@ -161,10 +161,10 @@ impl Sky {
     pub fn new(weather: u32, mix: Option<(u32, u8)>, heat: Option<Heat>) -> Option<Sky> {
         let kind = Kind::of_sky(weather)?;
         let both = [Some(weather), mix.map(|(other, _)| other)];
-        let heavy = both.into_iter().flatten().filter_map(Weather::from_hash).any(Weather::is_heavy_shower);
+        let sorts = both.map(|w| Weather::from_hash(w?)?.sort());
         // (Two versions of one kind are one weather here.)
         let mix = mix.and_then(|(other, share)| Some((Kind::of_sky(other)?, share))).filter(|(k, _)| *k != kind);
-        Some(Sky { kind, mix, heat, heavy })
+        Some(Sky { kind, mix, heat, sorts })
     }
 
     /// As it is by night: a sunny sky is a clear one then.
@@ -176,7 +176,8 @@ impl Sky {
     }
 
     pub fn wet(&self) -> Wet {
-        let shower = |k| self.heavy && matches!(k, Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower);
+        let heavy = self.sorts.contains(&Some(Version::Heavy));
+        let shower = |k| heavy && matches!(k, Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower);
         let rain_of = |k| rain_of(if shower(k) { Kind::HeavyRain } else { k });
         let (main, other) = (rain_of(self.kind), self.mix.map_or((0.0, 0.0), |(k, share)| (rain_of(k), share as f32 / 100.0)));
         match (main > 0.0, other.0 > 0.0) {
@@ -395,7 +396,7 @@ impl Sort {
 
 impl Later {
     pub fn icon(&self) -> Icon {
-        Sky { kind: self.kind, mix: None, heat: None, heavy: false }.icon(false)
+        Sky { kind: self.kind, mix: None, heat: None, sorts: [None; 2] }.icon(false)
     }
 }
 
@@ -730,7 +731,7 @@ pub mod tests {
     pub const NOW: i64 = 750_000 * DAY + 18 * 60 + 3;
 
     pub fn sky(kind: Kind, mix: Option<(Kind, u8)>, degrees: i32) -> Sky {
-        Sky { kind, mix, heat: Some(Heat::Now(degrees)), heavy: false }
+        Sky { kind, mix, heat: Some(Heat::Now(degrees)), sorts: [None; 2] }
     }
 
     /// The plan of the mockups: a storm now, a dry night, drizzle in the morning.
