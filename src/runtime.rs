@@ -441,6 +441,10 @@ impl Runtime {
     pub fn load_state(&mut self, path: PathBuf) {
         match std::fs::read_to_string(&path).ok().map(|t| (state::parse(&t), t)) {
             Some((Some(s), t)) => {
+                if s.speed.is_some_and(|was| was != self.speed()) {
+                    log!("the weather clock ran at another speed then (dev = 1 does that): the plan keeps its hours, and the season its day");
+                }
+                let s = s.at_speed(self.speed());
                 let no_plan = s.saved.planned.is_empty();
                 self.clock.ms = s.weather_ms;
                 self.pending = Some(s.saved);
@@ -480,7 +484,7 @@ impl Runtime {
         let weather = self.weather.as_ref().filter(|w| w.forced.is_none() && self.by_play.is_none());
         let (Some(path), Some(w)) = (self.state_path.as_ref(), weather) else { return };
         let time = state::Time::Even(self.hours.game_clock(self.clock.ms, self.speed()));
-        let text = state::to_text(&State { weather_ms: self.clock.ms, time, saved: w.saved(), pace: self.pace });
+        let text = state::to_text(&State { weather_ms: self.clock.ms, speed: Some(self.speed()), time, saved: w.saved(), pace: self.pace });
         if !write_whole(path, &text) {
             dlog!("the weather state could not be written to {}", path.display());
         }
