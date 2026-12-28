@@ -22,6 +22,11 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   has a mood of its own, so that no two years are alike. The spells, how long the weathers last and the mixes are as
   before, and today and tomorrow stay as told. New settings: `seasons`, `season_days` and `first_season`,
   also on the phone (#24).
+- The mood of a season is out of eleven things that combine as they come: it can be stormy or calm, sunny or grey, foggy,
+  showery, hazy, tropical (a busy year for hurricanes, or a quiet one), electric (thunder and lightning rather than
+  rain), crisp or mild (many cold fronts or few), dramatic (big, broken clouds), drizzly, and come some days early or
+  late. They are odds, mostly mild, and even out over the years. The season's page in Weather+ names the one or two that
+  stand out ("A grey and foggy autumn"), and so does the page on how the last season was (#24).
 - The changes from one weather to the next take longer: a typical one about 6 minutes of play, as in the game's own
   cycle (it was about four and a half). Each still takes its own time, from 2.5 minutes to 24. How long the weathers
   last and how often each comes stay the same (#24).

@@ -5,7 +5,7 @@ use WeatherEvolved::app::recap::counted_as;
 use WeatherEvolved::app::report::Sort;
 use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, Look, LongSpells, SpellKind, SunnyBreaks, Tuning, Variance, Weather, hash};
 use WeatherEvolved::heat::ByHour;
-use WeatherEvolved::season::{First, Season, is_cold_front};
+use WeatherEvolved::season::{First, Mood, Season, is_cold_front};
 
 /// A day of the game's on the weather clock, and how often it is looked at the sky.
 const DAY: i64 = 3_600;
@@ -50,6 +50,8 @@ struct Was {
     /// How much of the time in a version of the season's own.
     own: f64,
     unrest: f64,
+    /// What Weather+ says it is known for.
+    known: Vec<Mood>,
 }
 
 fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
@@ -80,6 +82,9 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
                 let Some(w) = e.current else { continue };
                 let cycle = e.seasons_by_the_clock();
                 was.season = cycle.map_or(0, |c| c.at(e.hours.game_min(clock_min), 1_440).season() as usize);
+                if i == 0 {
+                    was.known = cycle.map_or(Vec::new(), |c| c.known_for(e.hours.game_min(clock_min), 1_440));
+                }
                 let unlike = cycle.is_some_and(|c| c.unlike(e.hours.game_min(clock_min), 1_440).is_some());
                 let share = e.partner.map_or(0.0, |p| p.share_at(clock_min) as f64);
                 let parts = [Some((w, 1.0 - share)), e.partner.map(|p| (p.weather, share))];
@@ -206,5 +211,35 @@ fn main() {
             each(&|w| w.hot), each(&|w| w.hottest), each(&|w| (w.fronts > 0) as usize) * 100.0, each(&|w| w.unlike),
             per(&|w| w.unlike_looks, many) * EVERY as f64 / DAY as f64, per(&|w| w.unlike_sun, there) * 100.0, per(&|w| w.unlike_storms, there) * 100.0, per(&|w| w.broke as f64, many) * 100.0,
             per(&|w| w.unlike_hot as f64, sum(&|w| w.unlike_days as f64)) * 100.0, per(&|w| w.unlike_hottest as f64, sum(&|w| w.unlike_days as f64)) * 100.0);
+    }
+    println!("What they are known for:");
+    for season in Season::ALL {
+        let of: Vec<&Was> = all.iter().filter(|w| w.season == season as usize).collect();
+        let part = |many: usize| many as f64 * 100.0 / of.len().max(1) as f64;
+        let [none, one, two] = [0, 1, 2].map(|n| part(of.iter().filter(|w| w.known.len() == n).count()));
+        println!("{:7} nothing {none:.0}%, one thing {one:.0}%, two {two:.0}%", season.name());
+        let time = |mood: Mood| of.iter().map(|w| mood.weathers().iter().map(|&k| w.kinds[k as usize]).sum::<f64>()).sum::<f64>() * 100.0 / of.iter().map(|w| w.looks).sum::<f64>();
+        let usual: Vec<String> = Mood::ALL.into_iter().filter(|m| !m.weathers().is_empty()).map(|m| format!("{m:?} {:.1}%", time(m))).collect();
+        println!("        the weathers of each, of the time of all of them: {}", usual.join(", "));
+        for mood in Mood::ALL {
+            let (is, others): (Vec<&Was>, Vec<&Was>) = of.iter().partition(|w| w.known.contains(&mood));
+            if part(is.len()) < 1.0 {
+                continue;
+            }
+            // How much there is of its own weathers, of sun, rain and storms, and how many cold fronts and hurricanes:
+            // in those seasons, and in the others.
+            let of = |all: &[&Was]| {
+                let looks: f64 = all.iter().map(|w| w.looks).sum();
+                let time = |is: &dyn Fn(Kind) -> bool| all.iter().map(|w| Kind::ALL.iter().filter(|k| is(**k)).map(|&k| w.kinds[k as usize]).sum::<f64>()).sum::<f64>() * 100.0 / looks;
+                let each = |f: &dyn Fn(&Was) -> usize| all.iter().map(|w| f(w)).sum::<usize>() as f64 / all.len() as f64;
+                let own = time(&|k| mood.weathers().contains(&k));
+                [own, time(&Kind::is_fair), time(&|k| k.is_wet() && !k.is_stormy()), time(&Kind::is_stormy), each(&|w| w.fronts), each(&|w| w.tropics[1]), each(&|w| w.stormy)]
+            };
+            let names = ["its own weathers", "sun", "rain", "storms", "cold fronts", "hurricanes", "stormy days"];
+            // (Some have no weathers of their own.)
+            let told: Vec<String> = names.iter().zip(of(&is).into_iter().zip(of(&others))).skip(mood.weathers().is_empty() as usize)
+                .map(|(what, (is, not))| format!("{what} {is:.1} ({not:.1})")).collect();
+            println!("        {:9} {:2.0}%: {}", format!("{mood:?}"), part(is.len()), told.join(", "));
+        }
     }
 }
