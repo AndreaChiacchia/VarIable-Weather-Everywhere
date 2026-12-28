@@ -19,6 +19,8 @@ const GAP: i64 = 10;
 const HOT: (i32, i32) = (32, 90);
 /// So many days are named one by one.
 const NAMED: usize = 4;
+/// The skies behind a cold front clear in so many in-game minutes at the most, from the start of that to halfway.
+const CLEARS: i64 = 6 * HOUR;
 /// So many letters an alert has room for.
 const SHORT: usize = 24;
 
@@ -177,8 +179,12 @@ impl Diary {
         // (With another length its days are other ones.)
         self.seasons.retain(|s| s.number == now && s.days == cycle.days || s.number == now - 1);
         // (While the skies clear behind a front, the spell told is the one behind it already, and the front none of those to
-        // come. It is still the one told before that.)
-        let clears = r.spans.get(1).filter(|_| r.spans[0].spell != Some(SpellKind::StormSystem)).map_or(0, |next| next.from + HOUR - r.now);
+        // come. It is still the one told before that, if it is in this spell. Just after a mission none is told for a moment.)
+        let mut told = r.spans.iter().filter_map(|s| Some((s.from, s.spell?)));
+        let clears = match told.next() {
+            Some((_, clear @ (SpellKind::Fair | SpellKind::LongSunny))) => told.find(|s| s.1 != clear).map_or(CLEARS, |(end, _)| (end - r.now).min(CLEARS)),
+            _ => 0,
+        };
         self.seasons.iter_mut().filter(|s| s.number == now).for_each(|s| s.cut(gone(r.now), gone(r.now) + clears));
         for (from, to, sky) in &r.before {
             // (Each part in its own day, and so in its own season.)
@@ -797,6 +803,15 @@ pub mod tests {
         assert_eq!(diary.seasons[0].fronts, [2 * DAY]);
         fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + 2 * DAY + 60..start + 6 * DAY, 30);
         assert_eq!(diary.seasons[0].fronts, [2 * DAY, 5 * DAY]);
+        // One whose skies began to clear in a mission: just after it nothing is told for a moment, and then the clear skies.
+        let mut diary = Diary::default();
+        let before = fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + DAY..start + DAY + 18 * HOUR, 30);
+        let mut after = Report { now: start + 2 * DAY - 4 * HOUR, ..before };
+        after.spans.retain(|s| s.from >= start + 2 * DAY);
+        after.spans.insert(0, crate::app::report::Span { from: after.now + 5, ..after.spans[0].clone() });
+        after.spans.insert(0, crate::app::report::Span { from: after.now, play: 0, sky: None, spell: None });
+        diary.look(&after);
+        assert_eq!(diary.seasons[0].fronts, [2 * DAY]);
     }
 
     #[test]
