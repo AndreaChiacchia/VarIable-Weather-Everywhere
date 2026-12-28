@@ -11,8 +11,8 @@ zip=VarIableWeather-$version-pengvin.zip
 rm -rf "$out" "dist/$zip" "dist/$zip.sha256"
 mkdir -p "$out/docs"
 cp target/release/libVarIableWeather.so VarIableWeather.ini README.md CHANGELOG.md "$out"
-# The README's picture: PengVIn shows it on the Mods page.
-cp docs/hurricane.jpg "$out/docs"
+# The README's pictures: PengVIn shows them on the Mods page.
+cp docs/readme-*.jpg "$out/docs"
 sed "s/^version = .*/version = \"$version\"/" mod.toml >"$out/mod.toml"
 cp LICENSE "$out/LICENSE.txt"
 cp THIRD-PARTY.txt "$out"
