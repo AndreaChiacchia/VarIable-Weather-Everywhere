@@ -107,20 +107,23 @@ You need PengVIn 0.3.2 or newer. An older one with native mods runs the mod too,
 and before 0.3.1 also without the phone's forecast and the sleep. The alerts look like the phone's own
 notifications with PengVIn-fixes 0.3.3-f2 or newer, and are cards on the right without it.
 
-1. Unpack `VarIableWeather-<version>-pengvin.zip` and copy the `VarIableWeather` folder into your mods
+1. Unpack `WeatherEvolved-<version>-pengvin.zip` and copy the `WeatherEvolved` folder into your mods
    folder.
-2. Turn the mod on in **PengVIn Launcher → Mods** (new mods start off). It is still listed there as VarIable Weather
-   Everywhere, the name it had before, and its folder and files have that name too.
+2. Turn the mod on in **PengVIn Launcher → Mods** (new mods start off).
 3. If your PengVIn has a stuck weather watchdog, turn it off (`weather_watchdog = false` under
    `[title]` in PengVIn's config). It lets go of any weather held for two minutes, which is what this
    mod does.
 4. Start the game.
 
-**To update**, replace the files in that folder, but keep your own `VarIableWeather.ini` if you
+**To update**, replace the files in that folder, but keep your own `WeatherEvolved.ini` if you
 changed it: the one in the ZIP has the default settings. A setting your file doesn't have yet gets its
 default. The weather planned stays as it was ([when it doesn't](#settings)).
 
-**To uninstall**, delete the `VarIableWeather` folder, and `.pengvin/data/VarIableWeather/` in the
+**From VarIable Weather Everywhere**, or a version of this mod up to 1.1.0, which had that name: to keep your
+settings, copy your `VarIableWeather.ini` into the `WeatherEvolved` folder as `WeatherEvolved.ini`. Then delete the
+`VarIableWeather` folder, or both mods would run. The weather planned starts afresh.
+
+**To uninstall**, delete the `WeatherEvolved` folder, and `.pengvin/data/WeatherEvolved/` in the
 mods folder.
 
 On Windows, use [the original mod][original]. The code for it is still here, but this version
@@ -129,13 +132,13 @@ On Windows, use [the original mod][original]. The code for it is still here, but
 ## Settings
 
 The last tab of Weather+ has those that change how it plays, and they count without a restart ([more][phone-settings]).
-All of them are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value there, save, and
+All of them are in `WeatherEvolved.ini`, in the mod's folder, with a note on each. Change a value there, save, and
 restart the game.
 
 Today and tomorrow in the game are planned for sure, and that plan stays when you change the settings or
 update the mod. New spell, weather and mix settings count for the days after it, also those that turn something
 off (hurricanes, sunny breaks, a kind of spell, mixes, the seasons). To have all of it drawn anew at once, choose New forecast
-in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.
+in the settings of Weather+, or delete `WeatherEvolved.state` ([where it is](#files)) while the game is closed.
 
 <details>
 <summary><b>All settings</b></summary>
@@ -177,12 +180,12 @@ All of these are in the mods folder:
 
 | File | |
 |---|---|
-| `VarIableWeather/VarIableWeather.ini` | The settings. |
+| `WeatherEvolved/WeatherEvolved.ini` | The settings. |
 | `.pengvin/logs/` | The mod's log. Look there first if something seems off. |
-| `.pengvin/data/VarIableWeather/VarIableWeather.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it][schedule]). |
-| `.pengvin/data/VarIableWeather/VarIableWeather.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
-| `.pengvin/data/VarIableWeather/VarIableWeather.alerts` | Which alerts were told for whole days, so that a restart doesn't tell them again. |
-| `.pengvin/data/VarIableWeather/VarIableWeather.days` | What the weather was like in this season and the last one, for Weather+'s page on how it was. |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it][schedule]). |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.alerts` | Which alerts were told for whole days, so that a restart doesn't tell them again. |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.days` | What the weather was like in this season and the last one, for Weather+'s page on how it was. |
 
 </details>
 

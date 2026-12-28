@@ -101,7 +101,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
   middle of summer (`src/sun.rs`). Whether the game leaves these times alone hasn't been seen in play yet. The log
   tells, in lines that begin with "the sun:".
 * **In Weather+:** a page for the season there is, and "How summer was" for the one that is over, with a short alert. The
-  days for that are kept in a file of their own, `VarIableWeather.days` (`src/app/recap.rs`). Nothing in the plan goes
+  days for that are kept in a file of their own, `WeatherEvolved.days` (`src/app/recap.rs`). Nothing in the plan goes
   by it.
 * **What stays the same all year:** how the spells work, how long everything lasts, the mixes and the fades.
 * **Settings:** `seasons`, `season_days`, `first_season`, `sun_times`, `alert_season`.
@@ -116,7 +116,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 * **Sleep** moves the weather on. **A loaded save** or a mission that sets the clock leaves the plan at its hours.
 * **Missions.** The mod steps aside once a mission sets its own weather. Afterwards it keeps the mission's sky for a
   moment, and then fades to what the plan has.
-* **Restarts, updates, new settings.** `VarIableWeather.state` keeps the plan. New settings count from the draft on.
+* **Restarts, updates, new settings.** `WeatherEvolved.state` keeps the plan. New settings count from the draft on.
 
 ## What the weather is like: a simulation
 
@@ -265,7 +265,7 @@ the highest temperature of each day, in °C.
 | How long weathers and fades last | `weather_minutes`, `fade_ms` in `src/brain.rs` | `examples/clock_speeds.rs` |
 | The versions of a weather | `GAME_TYPE_NAMES` in `src/brain.rs` | A curve in `src/heat.rs`, the names in `weather.md`, raise `ODDS` |
 | How sure the days are | `REDRAWN`, `Unrest` in `src/brain.rs` | Never let it depend on the weather: that would make some weathers rarer |
-| A setting | `src/config.rs`, `VarIableWeather.ini` | For the phone: `src/settings.rs`, `src/app/pages/settings.rs`. If the weather goes by it: `Tuning::words` |
+| A setting | `src/config.rs`, `WeatherEvolved.ini` | For the phone: `src/settings.rs`, `src/app/pages/settings.rs`. If the weather goes by it: `Tuning::words` |
 | An alert | `src/app/alerts.rs` | Its switch, as a setting. `examples/alerts.rs` counts them |
 | A page of Weather+ | `src/app/pages/` | `examples/app_pages.rs` draws them as pictures |
 | What is saved | `src/state.rs`, `Saved` in `src/brain.rs` | A test with an old file |
