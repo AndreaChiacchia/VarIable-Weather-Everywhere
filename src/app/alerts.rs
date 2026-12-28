@@ -941,10 +941,10 @@ fn today(r: &Report, to: i64) -> Option<Alert> {
 fn begins(season: Season, r: &Report) -> Alert {
     let l = r.language;
     let words = match season {
-        Season::Winter => l.say("Cool, with clear skies", "Fresco e cieli sereni"),
-        Season::Spring => l.say("Mild, with some showers", "Mite, con dei rovesci"),
-        Season::Summer => l.say("Hot, with sudden storms", "Caldo, tuoni improvvisi"),
-        Season::Autumn => l.say("Grey, with long rain", "Grigio, piogge lunghe"),
+        Season::Winter => l.say("Cool, mostly clear skies", "Fresco, cieli sereni"),
+        Season::Spring => l.say("Mild, scattered showers", "Mite, rovesci sparsi"),
+        Season::Summer => l.say("Hot, scattered storms", "Caldo, temporali sparsi"),
+        Season::Autumn => l.say("Cloudy, prolonged rain", "Nubi, piogge prolungate"),
     };
     Alert { topic: Topic::Season, title: l.season_begins(season).into(), words: words.into(), icon: Icon::Season(season) }
 }
@@ -1020,30 +1020,30 @@ fn title(topic: Topic, r: &Report) -> &'static str {
         Topic::Moment => l.say("Best moment", "Momento migliore"),
         Topic::FullMoon => l.moon(Phase::Full, true),
         Topic::Temperature => much_warmer(false, r),
-        Topic::RainEnding => l.say("Rain stops", "Smette di piovere"),
-        Topic::Clearing => l.say("Clearing up", "Schiarite"),
-        Topic::LongSpell => l.say("Settled weather", "Tempo stabile"),
+        Topic::RainEnding => l.say("Rain ending", "Fine della pioggia"),
+        Topic::Clearing => l.say("Clearing skies", "Schiarite"),
+        Topic::LongSpell => l.say("Stable conditions", "Condizioni stabili"),
         Topic::Tomorrow => l.say("Tomorrow", "Domani"),
-        Topic::StormAhead => l.say("Storm on the way", "Temporale in arrivo"),
-        Topic::Changed => l.say("Forecast changed", "Previsione cambiata"),
+        Topic::StormAhead => l.say("Storms likely", "Temporali probabili"),
+        Topic::Changed => l.say("Forecast updated", "Previsione aggiornata"),
         Topic::Season => l.say("A new season", "Nuova stagione"),
         Topic::ColdFront => l.say("First cold front", "Primo fronte freddo"),
-        Topic::Recap => l.say("The season is over", "Stagione finita"),
+        Topic::Recap => l.say("Season has ended", "Stagione terminata"),
     }
 }
 
 fn much_warmer(warmer: bool, r: &Report) -> &'static str {
     match warmer {
-        true => r.language.say("Much warmer", "Molto più caldo"),
-        false => r.language.say("Much cooler", "Molto più fresco"),
+        true => r.language.say("Sharp temp. rise", "Forte rialzo termico"),
+        false => r.language.say("Sharp temp. drop", "Forte calo termico"),
     }
 }
 
 fn days_of(spell: SpellKind, r: &Report) -> &'static str {
     match spell {
-        SpellKind::LongRainy => r.language.say("Rainy days ahead", "Giorni di pioggia"),
-        SpellKind::LongGrey => r.language.say("Grey days ahead", "Giorni grigi"),
-        SpellKind::LongSunny => r.language.say("Sunny days ahead", "Giorni di sole"),
+        SpellKind::LongRainy => r.language.say("Persistent rain", "Piogge persistenti"),
+        SpellKind::LongGrey => r.language.say("Persistent cloud", "Nubi persistenti"),
+        SpellKind::LongSunny => r.language.say("Persistent sunshine", "Sole persistente"),
         _ => title(Topic::LongSpell, r),
     }
 }
@@ -1206,8 +1206,8 @@ mod tests {
         // Rain without open sky, then sun by day.
         let plan = [(0, Overcast), (600, Rain), (900, Clear), (1_200, Clouds)];
         let only = |s: config::Alerts| Player::new(config::Alerts { morning: false, rain: false, ..s }).play(&plan, 0..1_000);
-        assert_eq!(only(every()), [said(855, "Clearing up", "Sun from 09:00")]);
-        assert_eq!(only(config::Alerts { clearing: false, ..every() }), [said(855, "Rain stops", "Around 09:00")]);
+        assert_eq!(only(every()), [said(855, "Clearing skies", "Sun from 09:00")]);
+        assert_eq!(only(config::Alerts { clearing: false, ..every() }), [said(855, "Rain ending", "Around 09:00")]);
         assert_eq!(only(usual()), []);
         // A short break, or a short shower, is not worth it.
         assert_eq!(Player::new(every()).play(&[(0, Rain), (200, Overcast), (250, Rain)], 0..240), []);
@@ -1224,7 +1224,7 @@ mod tests {
         r.spans[1..].iter_mut().for_each(|s| s.spell = Some(SpellKind::LongGrey));
         assert_eq!(a.look(&r, 0, true), None);
         let alert = a.look(&r, SETTLED_MS, true).unwrap();
-        assert_eq!((alert.title.as_str(), alert.words.as_str(), alert.icon), ("Grey days ahead", "Around 19:40", Icon::Overcast));
+        assert_eq!((alert.title.as_str(), alert.words.as_str(), alert.icon), ("Persistent cloud", "Around 19:40", Icon::Overcast));
         assert_eq!(a.look(&r, 1_000_000, true), None);
     }
 
@@ -1267,8 +1267,8 @@ mod tests {
         let all = config::Alerts { heat: false, morning: false, tomorrow: false, storm_ahead: false, changed: false, rain: false, full_moon: false, ..Default::default() };
         let told = |s: config::Alerts| Player::new(s).play(&plan, 500..1_100).into_iter().map(|a| a.1).collect::<Vec<_>>();
         assert_eq!(told(all), ["After the rain", "Beach weather"]);
-        assert_eq!(told(config::Alerts { moments: false, ..all }), ["Clearing up"]);
-        assert_eq!(told(config::Alerts { moments: false, clearing: false, ..all }), ["Rain stops"]);
+        assert_eq!(told(config::Alerts { moments: false, ..all }), ["Clearing skies"]);
+        assert_eq!(told(config::Alerts { moments: false, clearing: false, ..all }), ["Rain ending"]);
     }
 
     #[test]
@@ -1295,10 +1295,10 @@ mod tests {
             told
         };
         let only = config::Alerts { heat: false, clearing: false, ..every() };
-        assert_eq!(told(config::Alerts { moments: true, ..only }), ["Clear sunset", "Much cooler"]);
+        assert_eq!(told(config::Alerts { moments: true, ..only }), ["Clear sunset", "Sharp temp. drop"]);
         assert_eq!(told(config::Alerts { moments: true, temperature: false, ..only }), ["Clear sunset", "Cool evening walk"]);
         // Nor each time that it goes up and down.
-        assert_eq!(told(only), ["Much cooler"]);
+        assert_eq!(told(only), ["Sharp temp. drop"]);
     }
 
     /// These days after tomorrow, each with its weather and how likely a storm and a hurricane are. It is
@@ -1349,17 +1349,17 @@ mod tests {
             (Thunder, &[(Sunny, 0.1, 0.0), (Sunny, 0.2, 0.0), (Clouds, 0.6, 0.3)]),
             (Clouds, &[(Sunny, 0.1, 0.0), (Clouds, 0.6, 0.3), (Clouds, 0.2, 0.0)]),
         ];
-        let want = [vec![], says("Storm on the way", &format!("{}, 80% likely", day(3))), vec![], says("Hurricane possible", &format!("{}, 30% likely", day(6))), vec![]];
+        let want = [vec![], says("Storms likely", &format!("{}, 80% chance", day(3))), vec![], says("Hurricane possible", &format!("{}, 30% chance", day(6))), vec![]];
         assert_eq!(mornings(ahead(true, true), &days), want);
         // Without that alert it is told as a change, while the day is near enough.
-        let changed = says("Forecast changed", &format!("{}: now storms", day(3)));
+        let changed = says("Forecast updated", &format!("{}: now storms", day(3)));
         assert_eq!(mornings(ahead(false, true), &days), [vec![], changed, vec![], vec![], vec![]]);
         assert_eq!(mornings(ahead(false, false), &days), vec![vec![]; 5]);
     }
 
     #[test]
     fn a_day_that_changes_is_told_once() {
-        let says = |words: &str| vec![("Forecast changed".to_string(), words.to_string())];
+        let says = |words: &str| vec![("Forecast updated".to_string(), words.to_string())];
         let first = week(0, 9, Clouds, &[(Sunny, 0.1, 0.0)]);
         let day = |i: i64| first.weekday(first.tomorrow() + i * DAY);
         let dry = 0.1;
@@ -1531,7 +1531,7 @@ mod tests {
             told.filter(|t| t.1.topic == Topic::Recap).map(|(hour, alert)| (hour, alert.title, alert.words)).collect()
         };
         let mut a = Alerts::new(settings);
-        assert_eq!(hours(&mut a, 1, 6..14), [(10, "Summer is over".into(), "7 sunny days, 4 stormy".into())]);
+        assert_eq!(hours(&mut a, 1, 6..14), [(10, "Summer has ended".into(), "7 sunny days, 4 stormy".into())]);
         // Not again after a restart or a new forecast.
         let mut again = Alerts::new(settings);
         again.recall(Kept::parse(&a.kept().unwrap().to_text()).unwrap());
@@ -1575,8 +1575,8 @@ mod tests {
             };
             (0..440).filter_map(|min| a.look(&of(min), min as u64 * 5_000, true)).map(|a| a.title).collect::<Vec<_>>()
         };
-        assert_eq!(told(every()), ["Rain stops"]);
-        assert_eq!(told(config::Alerts { rain_ending: false, ..every() }), ["Much warmer"]);
+        assert_eq!(told(every()), ["Rain ending"]);
+        assert_eq!(told(config::Alerts { rain_ending: false, ..every() }), ["Sharp temp. rise"]);
     }
 
     #[test]
@@ -1629,8 +1629,8 @@ mod tests {
             [0, 100_000, 400_000].map(|ms| a.look(&r, ms, true).map(|a| (a.title, a.words)))
         };
         let told = |title: &str, words: &str| [None, Some((title.to_string(), words.to_string())), None];
-        assert_eq!(look(every(), 24), told("Much cooler", "24° around 18:40"));
-        assert_eq!(look(every(), 35), told("Much warmer", "35° around 18:40"));
+        assert_eq!(look(every(), 24), told("Sharp temp. drop", "24° around 18:40"));
+        assert_eq!(look(every(), 35), told("Sharp temp. rise", "35° around 18:40"));
         assert_eq!([look(every(), 27), look(usual(), 24)], [const { [const { None }; 3] }; 2]);
     }
 

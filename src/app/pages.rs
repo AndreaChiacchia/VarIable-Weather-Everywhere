@@ -863,22 +863,15 @@ mod tests {
             for (storm, hurricane) in [(0.0, 0.0), (0.99, 0.0), (0.99, 0.99)] {
                 fits(&l.chances(&Chances { rain: 0.99, storm, hurricane, same: 1.0 })[1], 334.0, 22.0, Weight::Bold);
             }
-            // What a season is known for: one thing or two of them, in two lines at most.
-            for season in Season::ALL {
-                // (Those that there are: a summer isn't known for its drizzle.)
-                for moods in (0..5_000).map(|year| Cycle::new(season, year, 0, 14, First::Chapter).known_for(0, DAY)).filter(|m| !m.is_empty()) {
-                    let lines = season::mood(&c, l, season, &moods, 232.0);
-                    assert!((1..=2).contains(&lines.len()) && lines.join(" ") == l.season_like(season, &moods), "{lines:?}");
-                    lines.iter().for_each(|line| fits(line, 232.0, 26.0, Weight::Medium));
-                }
-            }
+            // What a season is known for, beside the ring of the year.
+            (0..5_000).flat_map(|number| Cycle { number, ..Cycle::new(Season::Winter, 0, 0, 14, First::Chapter) }.known_for(0, DAY)).for_each(|mood| fits(l.mood(mood), 232.0, 26.0, Weight::Medium));
             // How a season was: the head of its page, its cards, and what stood out beside when and how much.
             for (i, season) in Season::ALL.into_iter().enumerate() {
-                fits(l.how_season_was(season), RIGHT - 48.0 - LEFT - 96.0, 27.0, Weight::Bold);
-                fits(l.see_how_season_was(season), RIGHT - 48.0 - LEFT - 96.0, 22.5, Weight::Medium);
+                fits(l.season_summary(season), RIGHT - 48.0 - LEFT - 96.0, 27.0, Weight::Bold);
+                fits(&l.season_summary_there(season), RIGHT - 48.0 - LEFT - 96.0, 22.5, Weight::Medium);
                 for days in [&SUMMER[..], &[(Kind::Hurricane, 34.0), (Kind::Fog, 20.0), (Kind::Hurricane, 34.0), (Kind::Rain, 20.0)].repeat(30)] {
                     let recap = recap(season, i as i64, days, 1).recap.unwrap();
-                    fits(&recap.headline(l), WIDTH as f32 - 56.0, 32.0, Weight::Bold);
+                    recap.headline(l).iter().for_each(|line| fits(line, WIDTH as f32 - 56.0, 32.0, Weight::Bold));
                     let line = if days.len() > 99 { recap.short_line(l) } else { recap.line(l) };
                     fits(&line, RIGHT - 48.0 - LEFT - 96.0, 22.5, Weight::Medium);
                     for r in recap.records(l, i % 2 == 0) {

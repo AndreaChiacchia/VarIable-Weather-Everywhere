@@ -24,16 +24,16 @@ fn sure(r: &Report) -> impl Iterator<Item = i64> {
     (r.tomorrow() + DAY..r.end).step_by(DAY as usize).filter(|&day| r.at(day + AFTERNOON).is_some())
 }
 
-/// How much of the days after tomorrow may come out differently, in a phrase: by how many of the six are likely
+/// How sure the days after tomorrow are, in a phrase: by how many of the six are likely
 /// to change, one or none to over three.
 fn changes(r: &Report) -> &'static str {
     let l = r.language;
     match r.sureness() {
-        Some(0.89..) => l.say("Very reliable forecast", "Previsioni molto affidabili"),
-        Some(0.76..) => l.say("Few changes expected", "Pochi cambiamenti previsti"),
-        None | Some(0.53..) => l.say("Some days may change", "Alcuni giorni possono cambiare"),
-        Some(0.45..) => l.say("Expect changes", "Aspettati cambiamenti"),
-        _ => l.say("Anything can happen", "Può succedere di tutto"),
+        Some(0.89..) => l.say("Very high confidence", "Affidabilità molto alta"),
+        Some(0.76..) => l.say("High confidence", "Affidabilità alta"),
+        None | Some(0.53..) => l.say("Moderate confidence", "Affidabilità media"),
+        Some(0.45..) => l.say("Low confidence", "Affidabilità bassa"),
+        _ => l.say("Very low confidence", "Affidabilità molto bassa"),
     }
 }
 
@@ -202,7 +202,7 @@ mod tests {
         let said = |same| changes(&week(same, Language::English));
         assert_eq!(
             [0.95, 0.8, 0.6, 0.5, 0.4].map(said),
-            ["Very reliable forecast", "Few changes expected", "Some days may change", "Expect changes", "Anything can happen"]
+            ["Very high confidence", "High confidence", "Moderate confidence", "Low confidence", "Very low confidence"]
         );
         for language in [Language::English, Language::Italian] {
             assert!([0.95, 0.8, 0.6, 0.5, 0.4].iter().all(|&same| art.font.width(changes(&week(same, language)), 24.0, Weight::Bold) < WIDE - 20.0));
@@ -210,7 +210,7 @@ mod tests {
         // Before the chances are worked out.
         let mut unknown = week(0.95, Language::English);
         unknown.later[2].chances = None;
-        assert_eq!(changes(&unknown), "Some days may change");
+        assert_eq!(changes(&unknown), "Moderate confidence");
     }
 
     #[test]

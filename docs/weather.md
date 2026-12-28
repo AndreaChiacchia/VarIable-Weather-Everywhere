@@ -106,23 +106,23 @@ then strong, and they combine as they come: an autumn can be foggy, a bit stormy
 too, on top of the season's own, so a foggy autumn has sunny mornings and a calm summer has storms. Over the years they
 even out: each weather is as common as it would be without them.
 
-The season's page in Weather+ names what stands out, the strongest first: "A foggy autumn", or, with two things, "A
-grey and foggy autumn". It names two at most; whatever else there is still counts. About four seasons in ten are known
-for one thing and three for two. The rest is like most, and its page has no such line.
+The season's page in Weather+ says what stands out, the strongest first: "Frequent fog", or, with two things, "High
+cloud cover" and "Frequent fog" under each other. It says two at most; whatever else there is still counts. About four
+seasons in ten are known for one thing and three for two. The rest is like most, and its page has no such line.
 
 | On its page | What it is like | When |
 |---|---|---|
-| Stormy, calm | 9 stormy days in a summer, or 6; 8 in an autumn, or 5 | Any season |
-| Sunny, grey | Open sky for 41% of a summer, or 31% | Any season |
-| Foggy | Misty mornings and foggy nights, twice as many as usual | Autumn and winter |
-| Showery | Many short showers with sun in between, for 13% of the time instead of 7% | Spring, hardly ever summer |
-| Hazy | Heavy, hazy heat, more than twice as much as usual | Summer |
-| Tropical | About two hurricanes that year, and tropical storms more often. A quiet year has mostly one or none; the page has no word for it, but the line on hurricanes tells | Summer and autumn, both of the same year |
-| Electric | Thunder and lightning for 8.5% of the time instead of 5%, and less rain | Summer, now and then spring or autumn |
-| Crisp, mild | Many cold fronts, mostly two or more, with clear, cool days behind them; or few, often none, and still | Winter |
-| Dramatic | Big, broken clouds and mixed skies, half as much again as usual | Any season |
-| Early, late | It comes 2 to 4 days before its first day on the calendar, or after it. The calendar, sunrise and sunset stay as they are | Any season |
-| Drizzly | Soft, light rain, twice as much as usual, rather than downpours | Autumn, now and then winter |
+| High storm activity, Low storm activity | 9 stormy days in a summer, or 6; 8 in an autumn, or 5 | Any season |
+| Abundant sunshine, High cloud cover | Open sky for 41% of a summer, or 31% | Any season |
+| Frequent fog | Misty mornings and foggy nights, twice as many as usual | Autumn and winter |
+| Frequent showers | Many short showers with sun in between, for 13% of the time instead of 7% | Spring, hardly ever summer |
+| Persistent heat haze | Heavy, hazy heat, more than twice as much as usual | Summer |
+| High tropical activity | About two hurricanes that year, and tropical storms more often. A quiet year has mostly one or none; the page has no word for it, but the line on hurricanes tells | Summer and autumn, both of the same year |
+| Frequent lightning | Thunder and lightning for 8.5% of the time instead of 5%, and less rain | Summer, now and then spring or autumn |
+| Frequent cold fronts, Few cold fronts | Many cold fronts, mostly two or more, with clear, cool days behind them; or few, often none, and still | Winter |
+| Towering clouds | Big, broken clouds and mixed skies, half as much again as usual | Any season |
+| Early onset, Late onset | It comes 2 to 4 days before its first day on the calendar, or after it. The calendar, sunrise and sunset stay as they are | Any season |
+| Frequent drizzle | Soft, light rain, twice as much as usual, rather than downpours | Autumn, now and then winter |
 
 The figures are what seasons known for it have, for 14 days and with the default settings. In longer seasons an early
 or a late one is up to 9 days off.
@@ -248,30 +248,31 @@ at a time and six moments ahead; this one shows the plan itself.
 
   | It says | How many of the six days change, on average | How often you see it, over a year |
   |---|---|---|
-  | Very reliable forecast | Less than one | 8% of the days |
-  | Few changes expected | One | 19% |
-  | Some days may change | Two or three | 47% |
-  | Expect changes | Three | 17% |
-  | Anything can happen | More than three | 9% |
+  | Very high confidence | Less than one | 8% of the days |
+  | High confidence | One | 19% |
+  | Moderate confidence | Two or three | 47% |
+  | Low confidence | Three | 17% |
+  | Very low confidence | More than three | 9% |
 
   In winter you see the first two more often, in autumn the last two.
   Where a season changes, "Autumn begins" stands between the days, here and on the first page.
-* **Season**: which one it is, how far along, when the next one begins, and what this one is like ("A stormy summer"),
-  or "A grey and foggy autumn", if it is [unlike others](#the-mood-of-a-season). Under it are its warmest hours, how
-  much rain and how many storms it has against the whole year (less than usual, as usual, more than usual), and how
-  likely hurricanes are: rare now, likelier now, or, in their time, few or many this year. Below, how long the day
-  is, how much longer or shorter tomorrow will be, and its way through the year. A card at the end has how the last
-  season was, and opens its page. In the first three days of a season the card on the first page says so.
-* **How summer was**: a season that is over, in a line ("Lots of sun, and a hurricane", or "A foggy autumn" if it was
-  known for that and there was more fog than usual; a crisp winter goes by its cold fronts) and day by day, each with
-  the weather it had most of from 6:00 to 22:00 and its warmest hour. A hurricane, by night too, makes it a hurricane's
-  day, in red, and the hottest days are marked. From 22 days on there is only the weather, and from 36 on only a colour
-  for it. Under them is how many days were sunny, cloudy, rainy and stormy, and how many are as a rule, by the
-  simulation with the default settings. Then come the things that stood out: a heat wave (three sunny days of 32 °C
-  (90 °F) or more on end), the hottest days, the coolest nights of a winter, the longest rain, hurricanes. It stays until
-  the next season is over. Only days that were played count, for eight hours between 6:00 and 22:00 at least, and there is a page from three of them on. So the
-  first one comes after the season that was going on when you put this version in, and may have fewer days. If you
-  change `season_days`, the season you are in is counted anew.
+* **Season**: which one it is, how far along, when the next one begins, and what this one is like ("High storm
+  activity"), if it is [unlike others](#the-mood-of-a-season). Under it are the highs of its days, how much rain and
+  how many storms it has against the whole year (below, near or above the annual average), and how likely hurricanes
+  are: a low or a moderate risk, or, in their time, a year of low or high activity. Below, how long the day is, how
+  much longer or shorter tomorrow will be, and its way through the year. A card at the end has how the last season
+  was, and opens its page. In the first three days of a season the card on the first page says so.
+* **Summer summary**: a season that is over, in a line or two ("Abundant sunshine", "1 hurricane", or "Frequent fog"
+  if it was known for that and there was more of it than usual; a winter with many cold fronts or few goes by those
+  that there were) and day by day, each with the weather it had most of from 6:00 to 22:00 and its warmest hour. A
+  hurricane, by night too, makes it a hurricane's day, in red, and the hottest days are marked. From 22 days on there
+  is only the weather, and from 36 on only a colour for it. Under them is how many days were sunny, cloudy, rainy and
+  stormy, and how many are on average, by the simulation with the default settings. Then come the notable events: a
+  heat wave (three sunny days of 32 °C (90 °F) or more on end), the season's high, the low of a winter, the longest
+  rainfall, hurricanes. It stays until the next season is over. Only days that were played count, for eight hours
+  between 6:00 and 22:00 at least, and there is a page from three of them on. So the first one comes after the season
+  that was going on when you put this version in, and may have fewer days. If you change `season_days`, the season you
+  are in is counted anew.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.
 
 ![The next seven days on the first page, tomorrow by the hour, and the days that may still change: in a steady period, and in a restless one](weather-plus-days.jpg)
@@ -379,20 +380,20 @@ of the rain and clearing skies are one or two of the seven.
 | `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather | From 20:00 |
 | `alert_storm_ahead` | yes | A thunderstorm that has become likely (55% or more) on one of the days that aren't sure yet, or a hurricane that is possible (25% or more) | From 8:00, once for a day |
 | `alert_forecast_changed` | yes | One of the next four days that was told as fine and is rainy now, or the other way round | From 8:00 |
-| `alert_season` | yes | A new season, and what it is mostly like. How the last one was ("Summer is over"). The first cold front of a winter | On its first day, from 5:00, and from 10:00 how the last one was. Up to eight in-game hours before the front, by day |
+| `alert_season` | yes | A new season, and what it is mostly like. The summary of the last one ("Summer has ended"). The first cold front of a winter | On its first day, from 5:00, and from 10:00 the summary. Up to eight in-game hours before the front, by day |
 
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
   same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning, and
   the calm before it, are only told as best moments when you have turned the alert of storms off, and a dry
   stretch for a drive is on the page alone: it comes on most days. The end of the rain, a sky that clears and a
-  best moment that begins with it are one alert. A storm that you were told is on the way isn't told as a changed
+  best moment that begins with it are one alert. A day that you were told a storm is likely on isn't told as a changed
   forecast as well, and there is one alert a day at most of the days ahead.
   A restart of the game doesn't tell again what it told of a day.
 * **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
 * **They go by today and tomorrow**, which are sure, so they come true unless a mission takes the sky or
-  something sets the clock. Only two of them are about the days that may still change, and say so: a storm on
-  the way has its chance ("Friday, 60% likely"), and a changed forecast may change again.
+  something sets the clock. Only two of them are about the days that may still change, and say so: a storm that
+  is likely has its chance ("Friday, 60% chance"), and a changed forecast may change again.
 * **A red dot** is on Weather+ after an alert until you open it. Its Alerts page has those of today and
   yesterday, since you started the game.
 * **How they look**: as the phone's own notifications at the bottom right with PengVIn-fixes 0.3.3-f2 or
