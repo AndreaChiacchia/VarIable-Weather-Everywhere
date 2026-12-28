@@ -90,10 +90,10 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 * **Soft borders.** Around each change, for a tenth to a quarter of a season to either side, both seasons count.
 * **No two years are alike.** Each season has a mood of eleven traits (`Traits`, `Cycle::mood`): how stormy, sunny, foggy,
   showery, hazy, tropical, electric, crisp, dramatic and drizzly it is, and how early or late. The season's number draws
-  each of them, mostly mild, now and then strong. None goes by another, and they add up. Weather+ names the strongest, two
-  at most (`Cycle::known_for`): "A grey and foggy autumn". Over the years they even out (`evened`), so no weather gets
-  more common by them. An early season moves only the odds and the versions (`Cycle::beside`), not the calendar or the
-  sun. [What each one changes](#what-the-weather-is-like-a-simulation).
+  each of them, mostly mild, now and then strong. None goes by another, and they add up. Weather+ tells the strongest, two
+  at most (`Cycle::known_for`): "High cloud cover", "Frequent fog". Over the years they even out (`evened`), so no
+  weather gets more common by them. An early season moves only the odds and the versions (`Cycle::beside`), not the
+  calendar or the sun. [What each one changes](#what-the-weather-is-like-a-simulation).
 * **Cold fronts.** In winter about every other band of rain or thunder ends in a settled sunny spell with cooler air. An
   alert tells of the first one.
 * **Heat waves** in some summers, **late summer days** in the middle of some autumns (`Stretch`): about three days in a
@@ -105,7 +105,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 * **Sunrise and sunset** move by some minutes a day, from 7:10 and 17:45 in the middle of winter to 6:26 and 20:29 in the
   middle of summer (`src/sun.rs`). Whether the game leaves these times alone hasn't been seen in play yet. The log
   tells, in lines that begin with "the sun:".
-* **In Weather+:** a page for the season there is, and "How summer was" for the one that is over, with a short alert. The
+* **In Weather+:** a page for the season there is, and "Summer summary" for the one that is over, with a short alert. The
   days for that are kept in a file of their own, `WeatherEvolved.days` (`src/app/recap.rs`). Nothing in the plan goes
   by it.
 * **What stays the same all year:** how the spells work, how long everything lasts, the mixes and the fades.
@@ -273,7 +273,7 @@ the highest temperature of each day, in °C.
    game.
 9. **The game's memory is checked first.** Where the bytes aren't those of 1.0.2.1, that feature switches off.
 10. **Nothing slow on the script thread.** The app is drawn on a thread of its own, and long work goes in small parts.
-11. **Everything the player reads is in English and Italian** (`src/app/words.rs`).
+11. **Everything the player reads is in English and Italian** (`src/app/words.rs`), worded as a weather service would.
 
 ## Where to change what
 
