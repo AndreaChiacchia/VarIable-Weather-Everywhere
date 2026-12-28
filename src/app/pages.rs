@@ -393,7 +393,7 @@ fn coming(c: &mut Canvas, y: f32, r: &Report, list: &[(i64, &Sky)]) {
         let t = degrees(Some(sky), *from);
         c.text(&t, right, y, ROW, 25.0, Weight::Bold, Align::Right);
         let room = right - c.font.width(&t, 25.0, Weight::Bold) - 11.0 - at;
-        c.text_in(&[&sky.words(l), &sky.short_words(l), l.name(sky.kind), &capital(l.noun(sky.kind))], room, at, y, ROW, 25.0, Weight::Medium);
+        c.text_in(&[&sky.words(l), &sky.short_words(l), l.name(sky.kind), &l.short_name(sky.kind)], room, at, y, ROW, 25.0, Weight::Medium);
     }
 }
 
@@ -510,7 +510,7 @@ fn first_page(r: &Report) -> Layout<'_> {
         let from = r.now.div_euclid(10) * 10;
         Bars { report: r, from, minutes: 360, step: 10, every: 1, height: bars, named: false }.paint(c, LEFT + 18.0, y + TITLE + 18.0, WIDE - 36.0);
     });
-    let next: Vec<(i64, &Sky)> = r.until(r.now + DAY).skip(1).map(|(from, .., sky)| (from, sky)).take(MOST_ROWS).collect();
+    let next: Vec<(i64, &Sky)> = r.rows(r.now + DAY).into_iter().skip(1).map(|(from, .., sky)| (from, sky)).take(MOST_ROWS).collect();
     let tall = TITLE + ROW * next.len().max(1) as f32;
     page.add(16.0, tall, Some(Card::Hours), move |c, y| {
         panel(c, y, tall, Some((l.say("Next 24 hours", "Prossime 24 ore"), HEAD)));
@@ -606,7 +606,7 @@ fn rain_page(r: &Report) -> Layout<'_> {
         let from = r.now.div_euclid(30) * 30;
         Bars { report: r, from, minutes: DAY, step: 30, every: 6, height: 130.0, named: true }.paint(c, LEFT + 18.0, y + TITLE + 34.0, WIDE - 36.0);
     });
-    let showers: Vec<(i64, i64, &Sky)> = r.until(r.now + DAY).filter(|(.., sky)| sky.wet() != Wet::Dry).map(|(a, b, _, sky)| (a, b, sky)).collect();
+    let showers: Vec<(i64, i64, &Sky)> = r.rows(r.now + DAY).into_iter().filter(|(.., sky)| sky.wet() != Wet::Dry).collect();
     if !showers.is_empty() {
         const EACH: f32 = 84.0;
         let tall = TITLE + EACH * showers.len() as f32;
@@ -664,8 +664,8 @@ fn hours_page(r: &Report) -> Layout<'_> {
     let l = r.language;
     let mut page = Layout::new(Some(Sign::Clock), l.say("Next 24 hours", "Prossime 24 ore"));
     page.shade = 0.42;
-    for (i, (from, _, _, sky)) in r.until(r.now + DAY).enumerate() {
-        let tall = if sky.mix.is_some() { 112.0 } else { 74.0 };
+    for (i, (from, _, sky)) in r.rows(r.now + DAY).into_iter().enumerate() {
+        let tall = if sky.other().is_some() { 112.0 } else { 74.0 };
         page.add(if i == 0 { 16.0 } else { 11.0 }, tall, None, move |c, y| {
             c.card(LEFT, y, WIDE, tall, ROUND, glass(0.12));
             if i == 0 {
@@ -680,18 +680,18 @@ fn hours_page(r: &Report) -> Layout<'_> {
             c.text(&t, RIGHT - 20.0, y, tall, 28.0, Weight::Bold, Align::Right);
             let (at, right) = (icon + 67.0, RIGHT - 33.0 - c.font.width(&t, 28.0, Weight::Bold));
             let room = right - at;
-            let Some((other, share)) = sky.mix else {
-                c.text_in(&[l.name(sky.kind), &capital(l.noun(sky.kind))], room, at, y, tall, 24.0, Weight::Bold);
+            let (Some((other, share)), Some([main, with])) = (sky.other(), sky.lines(l)) else {
+                c.text_in(&[l.name(sky.kind), &l.short_name(sky.kind)], room, at, y, tall, 24.0, Weight::Bold);
                 return;
             };
-            let texts = |k, share| [format!("{} {share}%", l.name(k)), format!("{} {share}%", capital(l.noun(k))), capital(l.noun(k))];
-            let [long, short, least] = texts(sky.kind, 100 - share);
-            c.text_in(&[&long, &short, &least], room, at, y + 19.0, 28.0, 23.0, Weight::Bold);
+            fn texts(all: &[String]) -> Vec<&str> {
+                all.iter().map(String::as_str).collect()
+            }
+            c.text_in(&texts(&main), room, at, y + 19.0, 28.0, 23.0, Weight::Bold);
             let first = (room - 4.0) * (100 - share) as f32 / 100.0;
             c.card(at, y + 53.0, first, 8.0, 4.0, tint(sky.kind));
             c.card(at + first + 4.0, y + 53.0, room - 4.0 - first, 8.0, 4.0, tint(other));
-            let [long, short, least] = texts(other, share);
-            c.text_in(&[&long, &short, &least], room, at, y + 67.0, 26.0, 22.0, Weight::Medium);
+            c.text_in(&texts(&with), room, at, y + 67.0, 26.0, 22.0, Weight::Medium);
         });
     }
     if page.blocks.is_empty() {
@@ -890,11 +890,19 @@ mod tests {
                 // The rows of the coming weathers, and those of the page of hours.
                 let (row, hour) = (222.0 - half, 200.0 - half);
                 for k in Kind::ALL {
-                    fits(&capital(l.noun(k)), row, 25.0, Weight::Medium);
-                    fits(&capital(l.noun(k)), hour, 24.0, Weight::Bold);
+                    fits(&l.short_name(k), row, 25.0, Weight::Medium);
+                    fits(&l.short_name(k), hour, 24.0, Weight::Bold);
                     for other in Kind::ALL {
                         let sky = Sky { kind: k, mix: Some((other, 49)), heat: None, sorts: [None; 2] };
                         fits(&sky.short_shares(l), 456.0, 26.0, Weight::Medium);
+                        let Some(lines) = sky.lines(l).filter(|_| k != other) else { continue };
+                        let read = lines.map(|all| {
+                            let text = all.iter().find(|t| c.fitting(t, hour, 22.0, Weight::Bold).is_some());
+                            text.unwrap_or_else(|| panic!("{all:?} in {hour}")).trim_end_matches(|c: char| !c.is_alphabetic()).to_lowercase()
+                        });
+                        // (By the first letters: "Temporale" and "temporali" are the same to a reader.)
+                        let stem = |t: &str| t.chars().take(t.chars().count().max(5) - 1).collect::<String>();
+                        assert!(stem(&read[0]) != stem(&read[1]), "{read:?}");
                     }
                 }
                 // The lines under the big numbers, for each hour the rain can change at.

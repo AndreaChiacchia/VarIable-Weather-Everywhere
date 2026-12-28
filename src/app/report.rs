@@ -198,9 +198,21 @@ impl Sky {
         self.kind.is_stormy() || self.mix.is_some_and(|(k, share)| k.is_stormy() && share >= COUNTS)
     }
 
-    /// The other weather of a mix, unless a sentence has the same word for both: "showers, some showers".
+    /// The other weather of a mix, unless the two are the same to whoever reads their names: such a mix is told as the
+    /// stronger one alone.
+    pub fn other(&self) -> Option<(Kind, u8)> {
+        let group = |k| match k {
+            Kind::Sunny | Kind::Clear => 1,
+            Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower => 2,
+            Kind::Thunder | Kind::ThunderLightning => 3,
+            _ => 0,
+        };
+        self.mix.filter(|&(other, _)| group(other) == 0 || group(other) != group(self.kind))
+    }
+
+    /// The same, unless a sentence has the same word for both: "clouds, some clouds".
     fn said_apart(&self, l: Language) -> Option<(Kind, u8)> {
-        self.mix.filter(|&(other, _)| l.noun(other) != l.noun(self.kind))
+        self.other().filter(|&(other, _)| l.noun(other) != l.noun(self.kind))
     }
 
     /// "Clouds, some drizzle": the weather in a few words.
@@ -222,7 +234,7 @@ impl Sky {
 
     /// "Thunderstorm 56%, thunder 44%".
     pub fn shares(&self, l: Language) -> String {
-        match self.mix {
+        match self.other() {
             Some((other, share)) => format!("{} {}%, {} {share}%", l.name(self.kind), 100 - share, l.name(other).to_lowercase()),
             None => l.name(self.kind).into(),
         }
@@ -230,10 +242,28 @@ impl Sky {
 
     /// The same in fewer: "Storms 56%, thunder 44%".
     pub fn short_shares(&self, l: Language) -> String {
-        match self.mix {
+        match self.said_apart(l) {
             Some((other, share)) => format!("{} {}%, {} {share}%", capital(l.noun(self.kind)), 100 - share, l.noun(other)),
             None => l.name(self.kind).into(),
         }
+    }
+
+    /// The two weathers of a mix with their shares, a line each, and the same in fewer and fewer letters: only in such
+    /// that don't call both the same.
+    pub fn lines(&self, l: Language) -> Option<[Vec<String>; 2]> {
+        let (other, share) = self.other()?;
+        let apart = self.said_apart(l).is_some();
+        Some([(self.kind, 100 - share), (other, share)].map(|(k, share)| {
+            let (name, noun) = (l.name(k), l.short_name(k));
+            if apart { vec![format!("{name} {share}%"), format!("{noun} {share}%"), noun] } else { vec![format!("{name} {share}%"), name.into()] }
+        }))
+    }
+
+    /// The same mix as `before` still, whose other weather has just become the stronger one.
+    fn turned(&self, before: &Sky) -> bool {
+        const HALF: u8 = 45;
+        let (Some((a, _)), Some((b, share))) = (before.mix, self.mix) else { return false };
+        (self.kind, b) == (a, before.kind) && share >= HALF && self.sorts == [before.sorts[1], before.sorts[0]]
     }
 
     /// The other weather of a mix shows in it: some sun behind the clouds, or rain, or a storm.
@@ -489,6 +519,20 @@ impl Report {
     pub fn until(&self, end: i64) -> impl Iterator<Item = (i64, i64, &Span, &Sky)> {
         let ends = self.spans.iter().skip(1).map(|s| s.from).chain([self.end]);
         self.spans.iter().zip(ends).filter(move |(s, _)| s.from < end).filter_map(|(s, to)| Some((s.from, to, s, s.sky.as_ref()?)))
+    }
+
+    /// The same for a list to read: a mix stays one row when its shares cross the half.
+    pub fn rows(&self, end: i64) -> Vec<(i64, i64, &Sky)> {
+        let mut rows: Vec<(i64, i64, &Sky)> = Vec::new();
+        let mut last: Option<&Sky> = None;
+        for (from, to, _, sky) in self.until(end) {
+            match rows.last_mut().filter(|row| row.1 == from && last.is_some_and(|last| sky.turned(last))) {
+                Some(row) => row.1 = to,
+                None => rows.push((from, to, sky)),
+            }
+            last = Some(sky);
+        }
+        rows
     }
 
     pub fn at(&self, min: i64) -> Option<&Sky> {
@@ -1083,5 +1127,43 @@ pub mod tests {
         assert_eq!(sky(Clouds, Some((Drizzle, 38)), 0).icon(false), Icon::CloudRain);
         assert_eq!(sky(Clouds, Some((Haze, 15)), 0).icon(true), Icon::MoonCloud);
         assert_eq!(sky(Clear, Some((Clouds, 43)), 0).icon(true), Icon::MoonCloud);
+    }
+
+    #[test]
+    fn a_mix_never_has_two_words_for_the_same() {
+        use Kind::*;
+        let (en, it) = (Language::English, Language::Italian);
+        // Andrea saw "Temporale 62%, Temporali 38%" for this one.
+        let storms = sky(Thunderstorm, Some((TropicalStorm, 38)), 0);
+        assert_eq!(storms.shares(it), "Temporale 62%, tempesta tropicale 38%");
+        assert_eq!(storms.short_shares(it), "Temporali 62%, tempesta tropicale 38%");
+        assert_eq!(storms.short_shares(en), "Storms 62%, tropical storms 38%");
+        assert_eq!(storms.lines(it).unwrap()[1], ["Tempesta tropicale 38%", "Tempesta trop. 38%", "Tempesta trop."]);
+        let showers = sky(Shower, Some((ShowerClear, 40)), 0);
+        assert_eq!([showers.shares(it), showers.short_shares(it), showers.words(it)], ["Rovesci"; 3]);
+        assert!(showers.lines(it).is_none());
+        assert_eq!(sky(Clear, Some((Sunny, 40)), 0).shares(it), "Sereno");
+        assert_eq!(sky(ThunderLightning, Some((Thunder, 40)), 0).shares(en), "Thunder and lightning");
+        let clouds = sky(Clouds, Some((ScatteredClouds, 40)), 0);
+        assert_eq!(clouds.lines(en).unwrap()[1], ["Scattered clouds 40%", "Scattered clouds"]);
+    }
+
+    #[test]
+    fn a_mix_stays_one_row_when_its_other_weather_becomes_the_stronger_one() {
+        use Kind::*;
+        let list = |all: &[(i64, Kind, Option<(Kind, u8)>)]| {
+            let mut r = with(&all.iter().map(|a| (a.0, a.1)).collect::<Vec<_>>());
+            r.spans.iter_mut().zip(all).for_each(|(s, a)| s.sky.as_mut().unwrap().mix = a.2);
+            r
+        };
+        let rows = |r: &Report| r.rows(NOW + DAY).iter().map(|row| (row.0 - NOW, row.1 - NOW, row.2.kind)).collect::<Vec<_>>();
+        let (light, clear) = (ThunderLightning, Clear);
+        // As Andrea saw it: 23:14, 1:22 and 1:40.
+        let r = list(&[(0, light, Some((clear, 45))), (128, clear, Some((light, 50))), (146, light, Some((clear, 50))), (178, Clouds, None)]);
+        assert_eq!(rows(&r)[0], (0, 178, light));
+        assert_eq!(rows(&r)[1].2, Clouds);
+        // Another mix of the same two is one of its own, and so is one with something in between.
+        let r = list(&[(0, light, Some((clear, 45))), (128, clear, Some((light, 30))), (146, Clouds, None), (178, light, Some((clear, 50)))]);
+        assert_eq!(rows(&r).len(), 4);
     }
 }

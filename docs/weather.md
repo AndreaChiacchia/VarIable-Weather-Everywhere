@@ -237,7 +237,8 @@ at a time and six moments ahead; this one shows the plan itself.
   Accept opens the chosen one. Back goes back, and closes the app on the first page.
 * **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
   hours, and each shower.
-* **Next 24 hours**: each weather, and what it is a mix of.
+* **Next 24 hours**: each weather, and what it is a mix of. A mix of two that say the same (sunny and clear, two sorts of
+  showers, thunder with and without lightning) has the name of the stronger one.
 * **Next days**: of tomorrow the afternoon in short, the four parts of the day, and each weather from 6:00 on. That
   is sure. Under it are the six days that may still change, each as a whole: what it is mostly like, the most
   and the least degrees, and how likely rain is, and storms or a hurricane if one may come. The chances are

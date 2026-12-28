@@ -75,6 +75,15 @@ impl Language {
         }
     }
 
+    /// A weather's name where there is little room.
+    pub fn short_name(self, k: Kind) -> String {
+        match (self, k) {
+            // ("Tempesta" alone is the same as "Temporale" to a reader.)
+            (Italian, Kind::TropicalStorm) => "Tempesta trop.".into(),
+            _ => capital(self.noun(k)),
+        }
+    }
+
     /// So much of a weather, as part of a sentence: "a little haze", "some clouds".
     pub fn some(self, k: Kind, share: u8) -> String {
         const MUCH: u8 = 20;
@@ -666,7 +675,8 @@ const fn noun(k: Kind) -> &'static str {
         Kind::HeavyRain => "heavy rain",
         Kind::Thunder => "thunder",
         Kind::ThunderLightning => "lightning",
-        Kind::Thunderstorm | Kind::TropicalStorm => "storms",
+        Kind::Thunderstorm => "storms",
+        Kind::TropicalStorm => "tropical storms",
         Kind::Hurricane => "hurricane",
     }
 }
@@ -698,7 +708,7 @@ const fn italian(k: Kind) -> [&'static str; 4] {
         Kind::Thunder => ["Tuoni", "tuoni", "alcuni tuoni", "rari tuoni"],
         Kind::ThunderLightning => ["Tuoni e fulmini", "fulmini", "alcuni fulmini", "rari fulmini"],
         Kind::Thunderstorm => ["Temporale", "temporali", "temporali sparsi", "rari temporali"],
-        Kind::TropicalStorm => ["Tempesta tropicale", "temporali", "temporali sparsi", "rari temporali"],
+        Kind::TropicalStorm => ["Tempesta tropicale", "tempesta tropicale", "tempesta tropicale", "tempesta tropicale"],
         Kind::Hurricane => ["Uragano", "uragano", "uragano", "uragano"],
     }
 }
