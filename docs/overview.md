@@ -108,7 +108,11 @@ first is that of the story's chapter. From there they go on by themselves (`src/
   of the year and from when it is noon on it. So the mod writes those two (`Day::of` in `src/sun.rs`), once a night with
   the sun deep under the ground, or on a dark screen. (Times written straight into the sky were gone within a tenth of a
   second.) This has run only on a model of the game so far. The log tells how it goes, in lines that begin with "the
-  sun:". The game's moon never sets and is the same every night (`src/moon.rs`).
+  sun:".
+* **The moon** is the game's own (`src/moon.rs`), and the mod leaves it as it is. It never sets and doesn't go by the
+  date, but it grows through the night and with the seasons: 42% lit at midnight and 88% before sunrise in the middle of
+  summer, 77% and 97% in the middle of winter. For Weather+ a clear night in which it gets to 97% is a full moon night,
+  about five in a winter.
 * **In Weather+:** a page for the season there is, and "Summer summary" for the one that is over, with a short alert. The
   days for that are kept in a file of their own, `WeatherEvolved.days` (`src/app/recap.rs`). Nothing in the plan goes
   by it.
