@@ -343,7 +343,7 @@ end of this table.
 | Full moon night | A clear night with a full moon |
 
 The game's own moon is as good as full (97% lit) only in winter, for some two hours before the morning. In a clear one of
-those nights, about five in a winter, that is the full moon night. It never sets, so there is no moonrise with it.
+those nights, about six in a winter, that is the full moon night. It never sets, so there is no moonrise with it.
 
 Three of them are rare: big clouds at sunset come about once in 35 in-game days, a night lost in the fog once in 130,
 and sea fog at dawn once in 160.
