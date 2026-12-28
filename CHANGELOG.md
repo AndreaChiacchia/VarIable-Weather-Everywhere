@@ -2,6 +2,14 @@
 
 ## 1.2.0 (not released yet)
 
+**The mod is called Weather Evolved now**, and its folder and files have that name. PengVIn takes it for a new mod:
+
+1. Delete the old `VarIableWeather` folder from your mods folder. Before that, copy your `VarIableWeather.ini` into the
+   new folder as `WeatherEvolved.ini` if you want to keep your settings.
+2. Turn on Weather Evolved in **PengVIn Launcher → Mods**.
+
+The weather planned starts afresh, this once. If the old mod is still on, the new one stays off and says so (#24).
+
 ### Features
 
 - Seasons of the mod's own: winter, spring, summer and autumn follow each other, 14 in-game days each, from that of

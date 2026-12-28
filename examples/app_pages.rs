@@ -13,20 +13,20 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use VarIableWeather::app::alerts::{Alerts, Past, Told};
-    use VarIableWeather::app::draw::{Font, HEIGHT, WIDTH, tile};
-    use VarIableWeather::app::pages::{self, Art};
-    use VarIableWeather::app::outlook::Chances;
-    use VarIableWeather::app::recap::Diary;
-    use VarIableWeather::app::report::{DAY, DAYS, Report, Seasons, Sky, Span, Whose};
-    use VarIableWeather::app::words::Language;
-    use VarIableWeather::app::{Card, Hands, Page, Ui};
-    use VarIableWeather::brain::Kind::{self, *};
-    use VarIableWeather::brain::{clock_minutes, joaat};
-    use VarIableWeather::config::Config;
-    use VarIableWeather::heat::{ByHour, Heat};
-    use VarIableWeather::moon::Moon;
-    use VarIableWeather::season::{Cycle, First, Season};
+    use WeatherEvolved::app::alerts::{Alerts, Past, Told};
+    use WeatherEvolved::app::draw::{Font, HEIGHT, WIDTH, tile};
+    use WeatherEvolved::app::pages::{self, Art};
+    use WeatherEvolved::app::outlook::Chances;
+    use WeatherEvolved::app::recap::Diary;
+    use WeatherEvolved::app::report::{DAY, DAYS, Report, Seasons, Sky, Span, Whose};
+    use WeatherEvolved::app::words::Language;
+    use WeatherEvolved::app::{Card, Hands, Page, Ui};
+    use WeatherEvolved::brain::Kind::{self, *};
+    use WeatherEvolved::brain::{clock_minutes, joaat};
+    use WeatherEvolved::config::Config;
+    use WeatherEvolved::heat::{ByHour, Heat};
+    use WeatherEvolved::moon::Moon;
+    use WeatherEvolved::season::{Cycle, First, Season};
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
 

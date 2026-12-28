@@ -174,7 +174,7 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   and its fades, and so does the weather there is now. New settings count for the days after it: the draft is
   drawn anew with them. That goes for what you turn off as well: a hurricane that is told for tomorrow
   still comes. With `force`, or with `enabled = 0`, the plan waits. To have it all drawn anew at once, choose
-  New forecast in the [settings of Weather+](#settings-on-the-phone), or delete `VarIableWeather.state` while the
+  New forecast in the [settings of Weather+](#settings-on-the-phone), or delete `WeatherEvolved.state` while the
   game is closed.
 * **The weather carries on.** Loading a save, a mission setting the time, or restarting the game
   doesn't start it over: it picks up where it was. When you load in, the weather is there straight
@@ -321,7 +321,7 @@ it, and Accept goes to its next value, or turns it on and off.
   tomorrow stay as they are told, also what you turn off. **New forecast** on the first page of the
   settings draws all of it anew after the weather now, so that new settings show there too. It asks for a second
   press first, because the old forecast is gone then.
-* **They are kept** in your own `VarIableWeather.ini`: the mod changes the value in its line, and leaves your
+* **They are kept** in your own `WeatherEvolved.ini`: the mod changes the value in its line, and leaves your
   notes, your other settings and their order as they are. A setting that an older file doesn't have is added
   with its note. If the file can't be written, the page says so, and what you changed lasts until you close
   the game.
@@ -402,7 +402,7 @@ counts for its stronger weather. To see the figures for other settings, see
 
 ## Names of the weathers
 
-These are the names that `VarIableWeather.log` and the schedule file have, and that `force` takes. A weather
+These are the names that `WeatherEvolved.log` and the schedule file have, and that `force` takes. A weather
 alone is its general version, and another one is the weather with its version in brackets: `force = Clear`,
 `force = Clear (winter)` or `force = Clear (cool, summer) 60% + Shower (thin, autumn) 40%`.
 
@@ -438,7 +438,7 @@ them one after the other, 20 seconds each, with the name on the screen, use `dev
 
 ## The schedule
 
-`VarIableWeather.schedule.txt` is a plain text file beside `VarIableWeather.state`. The mod writes it
+`WeatherEvolved.schedule.txt` is a plain text file beside `WeatherEvolved.state`. The mod writes it
 again every 15 seconds and whenever something in it changes. All its times are the game's clock:
 
 ```
@@ -469,4 +469,4 @@ EARLIER: the weather the game showed, newest first
 * **Earlier** has the last 60 weathers, a mission's own included. A mix has the share its stronger
   weather had meanwhile, such as `Clouds 51 to 70% + Overcast`.
 
-The file from the last time you played becomes `VarIableWeather.schedule.previous.txt`.
+The file from the last time you played becomes `WeatherEvolved.schedule.previous.txt`.

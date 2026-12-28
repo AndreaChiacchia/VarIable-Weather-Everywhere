@@ -1,11 +1,11 @@
 //! What each season is like: so many years of the mod's own seasons, without the game.
 //! `cargo run --release --example seasons -- [years] [days in a season, 0: no seasons] [variance] [fair share] [light share]`
 
-use VarIableWeather::app::recap::counted_as;
-use VarIableWeather::app::report::Sort;
-use VarIableWeather::brain::{Engine, Fades, Holder, Kind, Look, LongSpells, SpellKind, SunnyBreaks, Tuning, Variance, Weather, hash};
-use VarIableWeather::heat::ByHour;
-use VarIableWeather::season::{First, Season, is_cold_front};
+use WeatherEvolved::app::recap::counted_as;
+use WeatherEvolved::app::report::Sort;
+use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, Look, LongSpells, SpellKind, SunnyBreaks, Tuning, Variance, Weather, hash};
+use WeatherEvolved::heat::ByHour;
+use WeatherEvolved::season::{First, Season, is_cold_front};
 
 /// A day of the game's on the weather clock, and how often it is looked at the sky.
 const DAY: i64 = 3_600;

@@ -212,7 +212,7 @@ pub(super) fn settings_page(r: &Report, ui: Ui) -> Layout<'_> {
         note(c, y, words, 0.85);
     });
     page.add(18.0, 2.0 * 29.0, None, move |c, y| {
-        let words = l.say("More settings are in the mod's file, VarIableWeather.ini.", "Altre impostazioni sono nel file della mod, VarIableWeather.ini.");
+        let words = l.say("More settings are in the mod's file, WeatherEvolved.ini.", "Altre impostazioni sono nel file della mod, WeatherEvolved.ini.");
         note(c, y, words, 0.6);
     });
     page.choose(ui.row);
@@ -268,7 +268,7 @@ pub(super) fn list_page(r: &Report, ui: Ui) -> Layout<'_> {
         }
     }
     page.foot = Some(match settings.get(ui.row) {
-        _ if ui.unsaved => l.say("VarIableWeather.ini can't be written: this lasts until you close the game.", "Impossibile scrivere VarIableWeather.ini: vale finché non chiudi il gioco.").into(),
+        _ if ui.unsaved => l.say("WeatherEvolved.ini can't be written: this lasts until you close the game.", "Impossibile scrivere WeatherEvolved.ini: vale finché non chiudi il gioco.").into(),
         Some(s) => hint(*s, &c, l),
         None => String::new(),
     });

@@ -1,4 +1,4 @@
-//! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
+//! `WeatherEvolved.ini`, beside the DLL: read at start, written with the defaults when missing.
 
 use crate::brain::{Fades, Kind, LongSpells, MOST_SPELL_MINUTES, Partner, SunnyBreaks, Variance, Weather};
 use crate::season;
@@ -187,7 +187,7 @@ impl Default for Config {
 }
 
 pub const DEFAULT_INI: &str = "\
-; VarIable Weather Everywhere
+; Weather Evolved
 ; Lines starting with ; are notes. Change a value, save, and restart the game. Many of them can be changed
 ; on the phone too, in the settings of Weather+: the mod then changes the value here and nothing else.
 ;
@@ -212,11 +212,11 @@ pub const DEFAULT_INI: &str = "\
 ; twelve in winter, and always at random. Fair and light spells have no rain or storm of their own,
 ; only in a mix.
 ; The weather carries on where it was after a save loads, a mission or a restart of the game
-; (VarIableWeather.state remembers it; delete that file to start afresh).
+; (WeatherEvolved.state remembers it; delete that file to start afresh).
 ; Today and tomorrow are planned for sure, and six more days as a draft that may still change at
 ; midnight. What is sure is kept, also when you change the settings below or install a new version:
 ; those count for the days after it, also what you turn off. To have all of it drawn anew at once,
-; choose New forecast in the settings of Weather+, or delete VarIableWeather.state while the game is closed.
+; choose New forecast in the settings of Weather+, or delete WeatherEvolved.state while the game is closed.
 
 [weather]
 ; 1 = on, 0 = the whole mod off.
@@ -326,14 +326,14 @@ phone_app = 1
 ; 0 = the weather waits for you, as it was when you went to bed.
 sleep = 1
 
-; 1 = keep VarIableWeather.schedule.txt up to date as you play: the weather now and to come, what
+; 1 = keep WeatherEvolved.schedule.txt up to date as you play: the weather now and to come, what
 ; the phone's Weather app was told and what then came, and the weather there was. It is beside
-; VarIableWeather.state (under PengVIn: .pengvin/data/VarIableWeather in the mods folder).
+; WeatherEvolved.state (under PengVIn: .pengvin/data/WeatherEvolved in the mods folder).
 ; 0 = no such file.
 schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
-; Thunderstorm, Rain, Rain (summer), Shower (thin, autumn)...). VarIableWeather.log lists the names of
+; Thunderstorm, Rain, Rain (summer), Shower (thin, autumn)...). WeatherEvolved.log lists the names of
 ; all versions. It is there as soon as you load in. A mix of two works too, any two, with the shares
 ; you give it: force = Clouds 60% + Overcast 40%
 ; Story missions still get their own weather. none = the spells as usual, from where they were.
@@ -387,7 +387,7 @@ alert_season = 1
 alert_look = phone
 
 [dev]
-; 1 = development mode: the keys below work, VarIableWeather.log says everything the mod sees
+; 1 = development mode: the keys below work, WeatherEvolved.log says everything the mod sees
 ; and does, and (with fast = 1) the mod's timing runs on a fast clock. Turn it off for normal play.
 dev = 0
 
@@ -624,8 +624,8 @@ mod tests {
 
     #[test]
     fn the_ini_beside_the_dll_matches_the_defaults() {
-        let file = include_str!("../VarIableWeather.ini").replace("\r\n", "\n");
-        assert_eq!(file, DEFAULT_INI, "VarIableWeather.ini and DEFAULT_INI differ");
+        let file = include_str!("../WeatherEvolved.ini").replace("\r\n", "\n");
+        assert_eq!(file, DEFAULT_INI, "WeatherEvolved.ini and DEFAULT_INI differ");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! `VarIableWeather.schedule.txt`, beside the state file: the weather to come, what the phone's
+//! `WeatherEvolved.schedule.txt`, beside the state file: the weather to come, what the phone's
 //! Weather app was told and what then came, and the weather there was. For people to read.
 //!
 //! The weather that came is the one the game says it shows, not the one the mod meant it to show, so
@@ -363,11 +363,11 @@ impl Schedule {
     pub fn text(&self, coming: Option<&[Next]>, mission: bool, app: bool) -> String {
         let now = self.now.unwrap_or(0);
         let mut out = format!(
-            "VarIable Weather Everywhere: the weather schedule\n\
+            "Weather Evolved: the weather schedule\n\
              Written at {} on the game's clock, and again as you play. All times here are the game's.\n\
              A weather's time is when it is halfway faded in. In a mix of two the stronger one comes first:\n\
              the phone and the game know only that one. To turn this file off: schedule = 0 in\n\
-             VarIableWeather.ini.\n\nNOW\n",
+             WeatherEvolved.ini.\n\nNOW\n",
             time(now, now)
         );
         // (Writing to a String can't fail.)
@@ -677,11 +677,11 @@ mod tests {
         assert_eq!(
             s.text(Some(&coming), false, true),
             "\
-VarIable Weather Everywhere: the weather schedule
+Weather Evolved: the weather schedule
 Written at 15:06 on the game's clock, and again as you play. All times here are the game's.
 A weather's time is when it is halfway faded in. In a mix of two the stronger one comes first:
 the phone and the game know only that one. To turn this file off: schedule = 0 in
-VarIableWeather.ini.
+WeatherEvolved.ini.
 
 NOW
   15:06              Changeable: Thunder and lightning, until 15:40 (in 4 min of play)

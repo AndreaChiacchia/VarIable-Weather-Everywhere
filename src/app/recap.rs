@@ -181,7 +181,7 @@ impl Diary {
     /// As its file has it.
     pub fn to_text(&self) -> String {
         let mut text = String::from(
-            "; VarIable Weather Everywhere: what the weather was like in this season and the one before it, for the recap in Weather+.\n\
+            "; Weather Evolved: what the weather was like in this season and the one before it, for the recap in Weather+.\n\
              ; Written by the mod. A season is its number and how many days it has, a weather goes from one minute of it to another.\n",
         );
         for s in &self.seasons {
