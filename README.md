@@ -14,7 +14,7 @@ It is built on [VarIable Weather Everywhere][original] by **Adstar123**, and has
 ## Main features
 
 * **[Seasons](#seasons).** Winter, spring, summer and autumn follow each other, each with its own weather, warmth
-  and length of the day.
+  and length of the day, and with a mood that changes from year to year.
 * **24 kinds of weather**, from high pressure to hurricanes, in every version the game has of them. About one in
   three is a mix of two, such as 60% clouds and 40% overcast, or a storm with the sun beside it.
 * **One sky grows out of the other.** Clouds mostly come before rain, and storms build up slowly, or now and then
@@ -36,16 +36,18 @@ there they go on by themselves.
 
 | Season | What it is like | Time with open sky | Stormy days of 14 | Warmest hours |
 |---|---|---|---|---|
-| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 44% | 2 | 25 to 28 °C |
-| **Spring** | Mild and changeable: showers, and sun in between | 34% | 4 | 28 to 29 °C |
-| **Summer** | Hot, with sudden storms straight out of the sun, and a heat wave in some years | 36% | 8 | 32 to 34 °C |
-| **Autumn** | The wettest, often grey and hard to foretell, with late, warm days in some years | 25% | 7 | 29 to 32 °C |
+| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 43% | 3 | 25 to 28 °C |
+| **Spring** | Mild and changeable: showers, and sun in between | 34% | 5 | 28 to 29 °C |
+| **Summer** | Hot, with sudden storms straight out of the sun, and a heat wave in some years | 36% | 7 | 32 to 34 °C |
+| **Autumn** | The wettest, often grey and hard to foretell, with late, warm days in some years | 26% | 6 | 29 to 32 °C |
 
 The figures are from 4,000 simulated years. A stormy day has a storm or heavy rain at some time.
 
 * **Odds, not rules.** Rain, storms and sun can come at any time of the year. A season only makes them likelier or
   rarer, and one goes over into the next within a few days.
-* **No two years are alike.** One summer is calm and sunny, the next one stormy.
+* **No two years are alike.** Each season has [a mood of its own][moods]: stormy or calm, sunny or grey, foggy, showery,
+  hazy, early or late, and more, also two at once. The app tells which: "A grey and foggy autumn". Some years are busier
+  with hurricanes than others.
 * **A time of hurricanes**, from late summer to the middle of autumn. Over a year there is one about every 85 hours
   of play.
 * **The days get longer and shorter.** The sun rises at 7:10 and sets at 17:45 in the middle of winter, and at 6:26
@@ -258,6 +260,7 @@ Offline story mode only. This contains no game files or game code.
 [overview]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/overview.md
 [weather]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md
 [seasons]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-seasons
+[moods]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-mood-of-a-season
 [alerts]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#alerts
 [names]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#names-of-the-weathers
 [schedule]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-schedule
