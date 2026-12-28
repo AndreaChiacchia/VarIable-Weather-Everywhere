@@ -86,8 +86,8 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   clouds that build by day, heavy showers, showers under big clouds, cool nights, and summer's cool scattered clouds.
   They are versions of the weathers there are, alone and in mixes, so each weather is as common as before. The rare
   ones are rare, about as in the game's own plan, some keep to their hours of the day, those for a season come only in
-  it, and a season's mood brings more of those that suit it. Weather+ and the alerts tell of heavy showers as heavy
-  rain. `tour = new` in development mode shows them, with hail and a sandstorm at its end, which the mod doesn't bring,
+  it, and a season's mood brings more of those that suit it. Weather+ and the alerts tell of heavy showers under a mixed
+  sky as heavy rain; those under scattered clouds only rain near one, and are told as showers. `tour = new` in development mode shows them, with hail and a sandstorm at its end, which the mod doesn't bring,
   and Page Up and Page Down go on and back in any tour (#26).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,

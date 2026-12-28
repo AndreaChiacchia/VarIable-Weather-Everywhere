@@ -176,10 +176,11 @@ impl Sky {
     }
 
     pub fn wet(&self) -> Wet {
-        let heavy = self.sorts.contains(&Some(Version::Heavy));
-        let shower = |k| heavy && matches!(k, Kind::ShowerClear | Kind::ShowerMixed | Kind::Shower);
-        let rain_of = |k| rain_of(if shower(k) { Kind::HeavyRain } else { k });
-        let (main, other) = (rain_of(self.kind), self.mix.map_or((0.0, 0.0), |(k, share)| (rain_of(k), share as f32 / 100.0)));
+        // (The heavy showers under a mixed sky pour. Those under scattered clouds only rain near one, as Andrea saw in the
+        // game, so they are showers like others.)
+        let rain_of = |k, sort| rain_of(if k == Kind::ShowerMixed && sort == Some(Version::Heavy) { Kind::HeavyRain } else { k });
+        let [main, other] = self.sorts;
+        let (main, other) = (rain_of(self.kind, main), self.mix.map_or((0.0, 0.0), |(k, share)| (rain_of(k, other), share as f32 / 100.0)));
         match (main > 0.0, other.0 > 0.0) {
             (true, _) => Wet::Rain((main * (1.0 - other.1) + other.0 * other.1).max(main * 0.7)),
             (false, true) if other.0 * other.1 >= ENOUGH => Wet::Rain(other.0 * other.1),
@@ -900,20 +901,26 @@ pub mod tests {
     }
 
     #[test]
-    fn heavy_showers_have_the_rain_of_heavy_rain() {
+    fn heavy_showers_under_a_mixed_sky_have_the_rain_of_heavy_rain() {
         let sky = |name: &str, with: Option<&str>| {
             let of = |name: &str| Weather::parse(name).unwrap().hash;
             Sky::new(of(name), with.map(|w| (of(w), 40)), None).unwrap()
         };
         let much = |s: Sky| s.wet().words(Language::English);
         assert_eq!(much(sky("Shower", None)), "Moderate");
-        for name in ["Shower (heavy)", "Shower (heavy, summer)", "Mixed-sky shower (heavy, autumn)", "Heavy rain"] {
+        for name in ["Mixed-sky shower (heavy)", "Mixed-sky shower (heavy, summer)", "Mixed-sky shower (heavy, autumn)", "Heavy rain"] {
             assert_eq!(much(sky(name, None)), "Heavy", "{name}");
         }
+        // Those under scattered clouds are showers like others, also beside one of these.
+        for name in ["Shower (heavy)", "Shower (heavy, summer)", "Shower (heavy, autumn)"] {
+            assert_eq!(sky(name, None).wet(), sky("Shower", None).wet(), "{name}");
+            assert_eq!(sky(name, Some("Mixed-sky shower (heavy)")).wet(), sky("Shower", Some("Mixed-sky shower (heavy)")).wet(), "{name}");
+            assert_eq!(sky(name, Some("Mixed-sky shower")).wet(), sky("Shower", Some("Mixed-sky shower")).wet(), "{name}");
+        }
         // Beside others only as much of it as there is, and nothing else gets heavier.
-        assert_eq!(much(sky("Clouds", Some("Shower (heavy)"))), "Light");
-        assert_eq!(much(sky("Drizzle", Some("Shower (heavy)"))), "Moderate");
-        assert_eq!((much(sky("Shower (heavy)", Some("Clouds"))), much(sky("Shower", Some("Clouds")))), ("Moderate", "Light"));
+        assert_eq!(much(sky("Clouds", Some("Mixed-sky shower (heavy)"))), "Light");
+        assert_eq!(much(sky("Drizzle", Some("Mixed-sky shower (heavy)"))), "Moderate");
+        assert_eq!((much(sky("Mixed-sky shower (heavy)", Some("Clouds"))), much(sky("Mixed-sky shower", Some("Clouds")))), ("Moderate", "Light"));
         // Two versions of one weather are one.
         assert_eq!(sky("Shower", Some("Shower (heavy)")).mix, None);
         assert_eq!(Sky::new(0x1234, None, None), None);

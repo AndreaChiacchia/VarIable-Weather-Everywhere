@@ -498,11 +498,12 @@ But for dense fog, these come about as often as in the game's own plan, in the s
 | Heat haze (strong) | Thick haze at up to 34 degrees | About two in-game hours of a summer, most in the afternoon; hardly ever else | Hazy seasons, heat waves |
 | Scattered clouds (building) | Clouds that grow in the warmth of the day | By day, most in summer | Dramatic and electric seasons |
 | Scattered clouds (cool, summer) | A little less hot than others | Summer | |
-| Shower (heavy), Mixed-sky shower (heavy) | As much rain as heavy rain has | Mostly on summer and autumn afternoons | Showery seasons, not drizzly ones |
+| Shower (heavy), Mixed-sky shower (heavy) | As much rain as heavy rain has, but the first only near its scattered clouds | Mostly on summer and autumn afternoons | Showery seasons, not drizzly ones |
 | Mixed-sky shower (big clouds) | Light showers under big, broken clouds | Spring, summer, autumn | Dramatic seasons |
 | Clear and High pressure (cool nights) | The coldest clear skies there are | Winter and spring, from the evening to the morning | Crisp seasons |
 
-Weather+ and the alerts call them by the names of their weathers. Heavy showers count as heavy rain in both.
+Weather+ and the alerts call them by the names of their weathers. Heavy showers under a mixed sky count as heavy rain
+in both. Those under scattered clouds are showers like others there, because most places stay dry.
 
 ## The schedule
 
