@@ -1134,10 +1134,11 @@ impl Runtime {
             let now = seasons.at(w.hours.game_min(look.clock_min), clock::DAY);
             let c = w.climate(look.clock_min);
             log!(
-                "the season: {}, day {} of {}; the odds: sun {:+.2}, settled {:+.2}, storms {:+.2}, sudden {:+.2}, unrest {:+.2}",
+                "the season: {}, day {} of {}, known for {:?}; the odds: sun {:+.2}, settled {:+.2}, storms {:+.2}, sudden {:+.2}, unrest {:+.2}",
                 now.season().name(),
                 now.day(),
                 now.days,
+                seasons.known_for(w.hours.game_min(look.clock_min), clock::DAY),
                 c.sun,
                 c.fair,
                 c.storms,

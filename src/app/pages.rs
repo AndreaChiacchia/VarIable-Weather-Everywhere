@@ -727,6 +727,7 @@ mod tests {
     use super::super::report::tests::{NOW, in_season, stormy, with, with_days};
     use super::super::report::{DAYS, Seasons, Whose};
     use super::*;
+    use crate::season::{Cycle, First};
 
     const PAGES: [Page; 13] = [
         Page::Now,
@@ -861,6 +862,15 @@ mod tests {
             }
             for (storm, hurricane) in [(0.0, 0.0), (0.99, 0.0), (0.99, 0.99)] {
                 fits(&l.chances(&Chances { rain: 0.99, storm, hurricane, same: 1.0 })[1], 334.0, 22.0, Weight::Bold);
+            }
+            // What a season is known for: one thing or two of them, in two lines at most.
+            for season in Season::ALL {
+                // (Those that there are: a summer isn't known for its drizzle.)
+                for moods in (0..5_000).map(|year| Cycle::new(season, year, 0, 14, First::Chapter).known_for(0, DAY)).filter(|m| !m.is_empty()) {
+                    let lines = season::mood(&c, l, season, &moods, 232.0);
+                    assert!((1..=2).contains(&lines.len()) && lines.join(" ") == l.season_like(season, &moods), "{lines:?}");
+                    lines.iter().for_each(|line| fits(line, 232.0, 26.0, Weight::Medium));
+                }
             }
             // How a season was: the head of its page, its cards, and what stood out beside when and how much.
             for (i, season) in Season::ALL.into_iter().enumerate() {

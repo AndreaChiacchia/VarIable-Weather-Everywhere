@@ -7,7 +7,7 @@ use super::*;
 use crate::app::draw::season_ink;
 use crate::app::report::Seasons;
 use crate::heat;
-use crate::season::{Season, Spot, sun_at};
+use crate::season::{Hurricanes, Mood, Season, Spot, sun_at};
 
 /// The card on the first page, and the row between two days.
 pub(super) const CARD: f32 = 92.0;
@@ -86,10 +86,30 @@ fn is_like(r: &Report, seasons: &Seasons, now: Spot) -> Vec<(Icon, &'static str,
         (Icon::Storm, l.say("Storms", "Temporali"), against_usual(storms, l).into()),
     ];
     if seasons.hurricanes {
-        let how = if seasons.cycle.has_hurricanes(r.now, DAY) { l.say("Likelier now", "Più probabili") } else { l.say("Rare now", "Rari ora") };
+        let how = match seasons.cycle.hurricanes(r.now, DAY) {
+            Hurricanes::Rare => l.say("Rare now", "Rari ora"),
+            Hurricanes::Few => l.say("Few this year", "Pochi quest'anno"),
+            Hurricanes::Likelier => l.say("Likelier now", "Più probabili"),
+            Hurricanes::Many => l.say("Many this year", "Molti quest'anno"),
+        };
         all.push((Icon::Hurricane, l.say("Hurricanes", "Uragani"), how.into()));
     }
     all
+}
+
+/// What the season is known for, if for anything: in one line, or in two where it is of two things.
+pub(super) fn mood(c: &Canvas, l: Language, season: Season, moods: &[Mood], room: f32) -> Vec<String> {
+    const SMALL: f32 = 23.0;
+    if moods.is_empty() {
+        return Vec::new();
+    }
+    let text = l.season_like(season, moods);
+    if c.font.width(&text, SMALL, Weight::Medium) <= room {
+        return vec![text];
+    }
+    // (Two that are about as long.)
+    let wraps = (0..30).map(|i| c.wrapped(&text, room - 6.0 * i as f32, SMALL, Weight::Medium));
+    wraps.take_while(|lines| lines.len() <= 2).last().unwrap_or_else(|| vec![text])
 }
 
 pub(super) fn season_page(r: &Report) -> Layout<'_> {
@@ -103,12 +123,13 @@ pub(super) fn season_page(r: &Report) -> Layout<'_> {
     page.add(0.0, TOP, None, move |c, y| {
         c.rect(0.0, y, WIDTH as f32, TOP, BODY);
         ring(c, (134.0, y + TOP / 2.0), now);
-        let mood = seasons.cycle.known_for(r.now, DAY).map(|mood| l.season_like(season, mood));
-        let lines = [Some((capital(&l.season_day(now.day(), now.days)), Weight::Medium)), Some((next(r, now), Weight::Bold)), mood.map(|m| (m.into(), Weight::Medium))];
-        let (x, many) = (260.0, lines.iter().flatten().count() as f32);
-        let (room, top) = (WIDTH as f32 - 20.0 - x, y + (TOP - 70.0 - 36.0 * many) / 2.0);
+        let x = 260.0;
+        let room = WIDTH as f32 - 20.0 - x;
+        let mut lines = vec![(capital(&l.season_day(now.day(), now.days)), Weight::Medium), (next(r, now), Weight::Bold)];
+        lines.extend(mood(c, l, season, &seasons.cycle.known_for(r.now, DAY), room).into_iter().map(|line| (line, Weight::Medium)));
+        let top = y + (TOP - 70.0 - 36.0 * lines.len() as f32) / 2.0;
         c.text_in(&[l.season(season)], room, x, top, 58.0, 46.0, Weight::Bold);
-        for (i, (line, weight)) in lines.iter().flatten().enumerate() {
+        for (i, (line, weight)) in lines.iter().enumerate() {
             c.text_in(&[line], room, x, top + 64.0 + 36.0 * i as f32, 34.0, 26.0, *weight);
         }
     });

@@ -26,7 +26,7 @@ mod linux {
     use WeatherEvolved::config::Config;
     use WeatherEvolved::heat::{ByHour, Heat};
     use WeatherEvolved::moon::Moon;
-    use WeatherEvolved::season::{Cycle, First, Season};
+    use WeatherEvolved::season::{Cycle, First, Mood, Season};
 
     type Part = (i64, Kind, Option<(Kind, u8)>, i32);
 
@@ -114,6 +114,11 @@ mod linux {
         r.seasons = Some(Seasons { cycle, sun: true, own: true, hurricanes: true });
         r.sun = cycle.sun_on(r.now, DAY);
         r
+    }
+
+    /// The first year from this one on whose season is known for just this.
+    fn known_for(season: Season, moods: &[Mood], from: u64) -> u64 {
+        (from..).find(|&year| Cycle::new(season, year, 0, 14, First::Chapter).known_for(0, DAY) == moods).expect("a year")
     }
 
     /// The same on that day of a season, after one with these days, each of one weather and as warm.
@@ -233,12 +238,25 @@ mod linux {
         ];
         let first_days = in_season(storm.clone(), Season::Autumn, 14, 3);
         let two = Report { seasons: Some(Seasons { cycle: Cycle::new(Season::Spring, 1, storm.tomorrow() - 3 * DAY, 4, First::Chapter), sun: false, own: false, hurricanes: false }), ..storm.clone() };
-        let seasons = [(Season::Winter, 7, 5), (Season::Spring, 3, 7), (Season::Summer, 10, 12), (Season::Autumn, 12, 4)].map(|(season, day, year)| in_season(sunny.clone(), season, day, year));
+        let seasons = [
+            (Season::Winter, 7, &[Mood::Crisp][..]),
+            (Season::Spring, 3, &[Mood::Showery, Mood::Sunny]),
+            (Season::Summer, 10, &[Mood::Tropical, Mood::Electric]),
+            (Season::Autumn, 12, &[Mood::Grey, Mood::Foggy]),
+            (Season::Autumn, 4, &[]),
+            // (The longest words of all.)
+            (Season::Spring, 5, &[Mood::Dramatic, Mood::Showery]),
+        ]
+        .map(|(season, day, moods)| in_season(sunny.clone(), season, day, known_for(season, moods, 1)));
         let was = [
             (Sunny, 31), (Sunny, 33), (Clouds, 30), (Thunderstorm, 31), (Sunny, 33), (Rain, 28), (Sunny, 32), (Sunny, 34), (Thunder, 32), (ThunderLightning, 30),
             (Sunny, 34), (Hurricane, 27), (Shower, 28), (Clear, 32),
         ];
         let grey = [(Fog, 20), (Overcast, 21), (Rain, 19), (Sunny, 23), (Clouds, 22), (Clear, 24), (Drizzle, 20), (HeavyRain, 18), (Overcast, 20), (Rain, 19)];
+        let foggy = [
+            (Fog, 22), (Sunny, 27), (MixedSky, 26), (Rain, 23), (Misty, 24), (Thunder, 26), (Overcast, 23), (ScatteredClouds, 27), (Rain, 22), (Clear, 26),
+            (Fog, 21), (ThunderLightning, 25), (Drizzle, 22), (Sunny, 28),
+        ];
         let of = |days: &[(Kind, i32)], many: usize| -> Vec<(Kind, i32)> { days.iter().copied().cycle().take(many).collect() };
         let recaps = [
             after(sunny.clone(), (Season::Autumn, 1, 2), &was),
@@ -247,13 +265,14 @@ mod linux {
             after(sunny.clone(), (Season::Spring, 3, 4), &of(&grey, 4)),
             after(sunny.clone(), (Season::Summer, 1, 5), &of(&grey, 30)),
             after(sunny.clone(), (Season::Autumn, 5, 6), &of(&was, 90)),
+            after(sunny.clone(), (Season::Winter, 1, known_for(Season::Autumn, &[Mood::Foggy, Mood::Dramatic], 3) + 1), &foggy),
         ];
         let none = Report { seasons: None, sun: (6 * 60 + 50, 19 * 60 + 30), ..storm.clone() };
         let no_moon = Report { moon: None, ..storm.clone() };
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 94] = [
+        let pages: [(&str, Option<&Report>, Ui); 97] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -268,6 +287,8 @@ mod linux {
             ("season-spring", Some(&seasons[1]), at(Page::Season, Card::Season)),
             ("season-summer", Some(&seasons[2]), at(Page::Season, Card::Season)),
             ("season-autumn", Some(&seasons[3]), at(Page::Season, Card::Season)),
+            ("season-like-most", Some(&seasons[4]), at(Page::Season, Card::Season)),
+            ("season-long-words", Some(&seasons[5]), at(Page::Season, Card::Season)),
             ("season-short", Some(&two), at(Page::Season, Card::Season)),
             ("now-recap", Some(&recaps[0]), at(Page::Now, Card::Season)),
             ("season-recap", Some(&recaps[0]), Ui { scroll: 9_999.0, ..at(Page::Season, Card::Season) }),
@@ -275,6 +296,7 @@ mod linux {
             ("recap-end", Some(&recaps[0]), Ui { scroll: 9_999.0, ..at(Page::Recap, Card::Season) }),
             ("recap-fahrenheit", Some(&recaps[1]), Ui { scroll: 9_999.0, ..at(Page::Recap, Card::Season) }),
             ("recap-autumn", Some(&recaps[2]), at(Page::Recap, Card::Season)),
+            ("recap-foggy", Some(&recaps[6]), at(Page::Recap, Card::Season)),
             ("recap-short", Some(&recaps[3]), at(Page::Recap, Card::Season)),
             ("recap-month", Some(&recaps[4]), at(Page::Recap, Card::Season)),
             ("recap-long", Some(&recaps[5]), at(Page::Recap, Card::Season)),

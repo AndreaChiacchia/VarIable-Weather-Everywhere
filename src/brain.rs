@@ -7521,7 +7521,7 @@ mod tests {
         for (seed, first) in (1..=12).zip(Season::ALL.into_iter().cycle()) {
             // (A season as long as the test: no other one is near.)
             let plan = skies(seasoned(120, first), seed, 80);
-            let from = plan.iter().position(|p| p.start_min > 35 * DAY_MIN).unwrap();
+            let from = plan.iter().position(|p| p.start_min > 40 * DAY_MIN).unwrap();
             for w in plan[from..].iter().flat_map(|p| [Some(p.weather), p.partner.map(|p| p.weather)]).flatten() {
                 // (Winter has spring's showers under an open sky.)
                 let lent = first == Season::Winter && w.kind.is_sun_shower() && w.season() == Some("spring");
@@ -7540,12 +7540,12 @@ mod tests {
         let (mut sun, mut storms, mut all, mut sudden) = ([0.0; 4], [0.0; 4], [0.0; 4], [0; 4]);
         // And how much rain and thunder there is, and how much the phone's page of the season says.
         let (mut wet, mut thunder, mut said) = ([0.0; 4], [0.0; 4], [(0.0, 0.0); 4]);
-        for seed in 1..=24 {
+        for seed in 1..=72 {
             let (plan, cycle) = skies_and_seasons(seasoned(14, Season::Winter), seed, 224);
             for day in (7..224).step_by(14) {
                 let (rain, storms) = cycle.unwrap().against_the_year(day * DAY_MIN, DAY_MIN);
                 let said = &mut said[(day / 14 % 4) as usize];
-                (said.0, said.1) = (said.0 + rain / 96.0, said.1 + storms / 96.0);
+                (said.0, said.1) = (said.0 + rain / 288.0, said.1 + storms / 288.0);
             }
             for (i, p) in plan.iter().enumerate() {
                 let season = (p.start_min / DAY_MIN / 14 % 4) as usize;
@@ -7568,7 +7568,7 @@ mod tests {
         assert!(winter.0 > summer.0 && summer.0 > autumn.0 + 0.06 && spring.0 > autumn.0 + 0.06, "sun: {told}");
         assert!(winter.1 < spring.1 && spring.1 < autumn.1 && spring.1 * 1.7 < summer.1 && winter.1 > 0.01, "storms: {told}");
         // They come in all of them, and most in summer.
-        assert!([winter, spring, autumn].iter().all(|s| s.2 > 40 && s.2 * 4 < summer.2 * 3), "out of the sun: {told}");
+        assert!([winter, spring, autumn].iter().all(|s| s.2 > 120 && s.2 * 4 < summer.2 * 3), "out of the sun: {told}");
         // The autumn is the wettest, storms and all.
         let rain = std::array::from_fn::<f64, 4, _>(|i| (wet[i] + thunder[i]) / all[i]);
         assert!(rain[..3].iter().all(|&r| r + 0.03 < rain[3]), "{rain:?}");
@@ -7587,7 +7587,7 @@ mod tests {
         for t in [seasoned(14, Season::Winter), calmer] {
             // By the season they come in. (One that is back within six in-game hours is the same.)
             let mut came = [[0; 4]; 2];
-            for seed in 1..=60 {
+            for seed in 1..=150 {
                 let mut last = [-DAY_MIN; 2];
                 for p in skies(t, seed, 224) {
                     let is = |k: Kind| p.weather.kind == k || p.partner.is_some_and(|x| x.weather.kind == k && x.percent >= 35);
@@ -7598,7 +7598,7 @@ mod tests {
                 }
             }
             // An in-game day is two hours of play.
-            let [storms, hurricanes] = came.map(|n| 60 * 224 * 2 / n.iter().sum::<usize>());
+            let [storms, hurricanes] = came.map(|n| 150 * 224 * 2 / n.iter().sum::<usize>());
             assert!((36..56).contains(&storms) && (70..108).contains(&hurricanes), "{storms} {hurricanes} {came:?}");
             // Most in summer and autumn, and in the others too.
             assert!(came.iter().all(|n| n[..2].iter().all(|&few| few > 0 && n[2..].iter().all(|&many| few * 2 < many + 5))), "{came:?}");

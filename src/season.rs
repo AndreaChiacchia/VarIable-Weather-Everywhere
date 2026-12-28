@@ -6,8 +6,9 @@
 //! lasts, the mixes and the fades stay what they are.
 //!
 //! * No border is sharp: for some days around a change both seasons count ([`Cycle::climate`]).
-//! * No two years are alike: each season has a mood of its own ([`Cycle::mood`]). One summer is mild, another
-//!   one rough.
+//! * No two years are alike: each season has a mood of its own ([`Cycle::mood`]), out of many traits that
+//!   combine as they come ([`Traits`]). One summer is mild and hazy, another one rough.
+//! * Now and then a season comes some days early or late ([`Traits::late`]). The calendar and the sun don't.
 //! * Now and then a season has some days in a row that are unlike the rest ([`Stretch`]): a heat wave in summer,
 //!   late summer days in the middle of autumn.
 //! * Some spells have cooler air ([`Air`]): then the cooler versions come, for as long as the spell lasts, so
@@ -166,8 +167,11 @@ impl Stretch {
         // The part of the season they can be in, how many summers or autumns of ten have some, and how long the
         // odds take to go back behind them.
         let (what, within, odds, after) = match Season::ALL[number.rem_euclid(4) as usize] {
-            // (Rather in a sunny summer than in a grey one.)
-            Season::Summer => (Unlike::HeatWave, (0.03, 0.97), 0.55 + 0.4 * Cycle::rough_and_bright(number).1, 1.2),
+            // (Rather in a sunny summer than in a grey one, and while it is summer by the weather too.)
+            Season::Summer => {
+                let [late, next] = [number, number + 1].map(|number| Traits::of(number).late(days) / days as f64);
+                (Unlike::HeatWave, (late.max(0.03), (1.0 + next).min(0.97)), 0.55 + 0.4 * Traits::of(number).bright, 1.2)
+            }
             Season::Autumn => (Unlike::LateSummer, (0.2, 0.75), 0.4, 0.0),
             _ => (Unlike::HeatWave, (0.0, 0.0), 0.0, 0.0),
         };
@@ -265,27 +269,30 @@ impl Cycle {
         sun_times(self.at(min, day))
     }
 
-    /// The neighbour of the season there is at `min` that counts then too, and how much (0 to 1, half at the
-    /// border itself).
-    fn beside(&self, min: i64, day: i64) -> (Spot, i64, f64) {
-        let now = self.at(min, day);
-        let (gone, left) = (now.gone, now.days as f64 - now.gone);
+    /// The season there is at `min` by the weather, which may be some days ahead of the calendar or behind it, and its
+    /// neighbour that counts then too, and how much (0 to 1, half at the border itself).
+    fn beside(&self, min: i64, day: i64) -> (i64, i64, f64) {
+        let (now, days) = (self.at(min, day), self.days as f64);
+        // When each begins by the weather, in days since the calendar's one did.
+        let begins = |number: i64| days * (number - now.number) as f64 + Traits::of(number).late(self.days);
+        let number = now.number - (now.gone < begins(now.number)) as i64 + (now.gone >= begins(now.number + 1)) as i64;
+        let (gone, left) = (now.gone - begins(number), begins(number + 1) - now.gone);
         // Each border has its own width: from a tenth of a season to a quarter, to either side.
-        let wide = |number: i64| now.days as f64 * (0.1 + 0.15 * trait_of(number, 0xB0));
-        let (other, from, wide) = if gone < left { (now.number - 1, gone, wide(now.number)) } else { (now.number + 1, left, wide(now.number + 1)) };
+        let wide = |number: i64| days * (0.1 + 0.15 * trait_of(number, 0xB0));
+        let (other, from, wide) = if gone < left { (number - 1, gone, wide(number)) } else { (number + 1, left, wide(number + 1)) };
         let x = (0.5 - from / wide / 2.0).max(0.0);
-        (now, other, x * x * (3.0 - 2.0 * x))
+        (number, other, x * x * (3.0 - 2.0 * x))
     }
 
     /// What the odds are like at `min`.
     pub fn climate(&self, min: i64, day: i64) -> Climate {
-        let (now, other, share) = self.beside(min, day);
+        let (now, (number, other, share)) = (self.at(min, day), self.beside(min, day));
         let of = |number: i64| Climate::of(Season::ALL[number.rem_euclid(4) as usize]).plus(&Cycle::mood(number));
-        let mut c = of(now.number);
+        let mut c = of(number);
         if share > 0.0 {
             c = c.between(&of(other), share);
         }
-        for (k, by) in tropics(now.of_year()) {
+        for (k, by) in tropics(now.of_year(), Traits::of(now.number).tropics) {
             c.kinds[k as usize] += by;
         }
         self.stretches(min, day).fold(c, |c, stretch| c.plus(&stretch.climate(now.gone)))
@@ -303,57 +310,69 @@ impl Cycle {
         self.stretches(min, day).find(|s| (s.from..s.to).contains(&gone)).map(|s| s.what)
     }
 
-    /// How rough one season is, whichever it is, and how bright: -1 to 1, mostly near 0.
-    fn rough_and_bright(number: i64) -> (f64, f64) {
-        (either_way(number, 0x50), either_way(number, 0x60))
-    }
-
     /// What is special about one season: mostly not much, now and then a lot.
     fn mood(number: i64) -> Climate {
         let of = |which: u64| either_way(number, which);
-        let ((rough, bright), steady) = (Cycle::rough_and_bright(number), of(0x70));
-        let mut kinds = [0.0; KINDS];
+        let t = Traits::of(number);
+        let mut kinds = Kind::ALL.map(|k| t.of_kind(k));
         for k in Kind::ALL.into_iter().filter(|k| k.is_stormy()) {
-            kinds[k as usize] = 0.35 * rough;
+            kinds[k as usize] += 0.35 * t.rough;
         }
+        let (fronts, showers, drizzle) = (t.fronts.0, t.showers.0, t.drizzle.0);
         Climate {
-            sun: 0.55 * bright - 0.35 * rough,
-            fair: 0.4 * of(0x80),
-            storms: 0.9 * rough,
+            sun: 0.55 * t.bright - 0.35 * t.rough + 0.25 * fronts,
+            fair: 0.4 * of(0x80) - 0.3 * showers,
+            // (A winter's fronts are its storm systems.)
+            storms: 0.9 * t.rough + t.fronts.by(1.3) - 0.4 * showers - 0.4 * drizzle,
             long: 0.5 * of(0x90),
-            long_kinds: [-0.4 * bright, -0.3 * bright, 0.4 * bright],
-            sudden: 0.8 * rough,
-            clears: 0.0,
-            unrest: -0.45 * steady,
-            cool: 0.12 * of(0xA0),
+            long_kinds: [-0.4 * t.bright - 0.4 * showers, -0.3 * t.bright - 0.4 * fronts, 0.4 * t.bright],
+            sudden: 0.8 * t.rough + t.lightning.by(0.6) + t.showers.by(0.3) - 0.3 * drizzle,
+            clears: fronts,
+            unrest: -0.45 * of(0x70) + 0.3 * fronts + 0.2 * showers,
+            cool: 0.12 * of(0xA0) + 0.2 * fronts - 0.15 * t.haze.0,
             kinds,
         }
     }
 
-    /// What the season at `min` is known for, if it isn't one like most.
-    pub fn known_for(&self, min: i64, day: i64) -> Option<Mood> {
-        const MUCH: f64 = 0.4;
-        let (rough, bright) = Cycle::rough_and_bright(self.at(min, day).number);
-        let (more, less) = if rough.abs() >= bright.abs() { (Mood::Stormy, Mood::Calm) } else { (Mood::Sunny, Mood::Grey) };
-        let much = if rough.abs() >= bright.abs() { rough } else { bright };
-        (much.abs() >= MUCH).then_some(if much > 0.0 { more } else { less })
+    /// What the season at `min` is known for, if it isn't one like most: the one or two things that are the most
+    /// special about it, the first one more.
+    pub fn known_for(&self, min: i64, day: i64) -> Vec<Mood> {
+        const MOST: usize = 2;
+        let mut all = Traits::of(self.at(min, day).number).moods();
+        all.retain(|(_, much)| *much >= MUCH);
+        all.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut known: Vec<Mood> = Vec::new();
+        for (mood, _) in all {
+            if known.len() < MOST && known.iter().all(|&other| mood.goes_with(other)) {
+                known.push(mood);
+            }
+        }
+        known
     }
 
     /// How much of the time it rains in the season at `min`, storms aside, and how much it storms, against the
     /// whole of a year: 1 is as much as then.
     pub fn against_the_year(&self, min: i64, day: i64) -> (f64, f64) {
         /// Winter first. These, and what a mood does to them, are from thousands of years of `examples/seasons.rs`.
-        const RAIN: [f64; 4] = [0.57, 0.98, 1.0, 1.41];
-        const STORMS: [f64; 4] = [0.32, 0.69, 1.57, 1.23];
+        const RAIN: [f64; 4] = [0.62, 0.97, 1.0, 1.38];
+        const STORMS: [f64; 4] = [0.34, 0.7, 1.56, 1.21];
         let now = self.at(min, day);
-        let (rough, bright) = Cycle::rough_and_bright(now.number);
+        let t = Traits::of(now.number);
+        let rain = 0.12 * t.rough - 0.21 * t.bright + 0.14 * t.showers.0 - 0.18 * t.lightning.0;
+        let storms = 0.58 * t.rough - 0.22 * t.bright + 0.4 * t.lightning.0 + 0.19 * t.fronts.0 + 0.16 * (t.tropics.0 - t.drizzle.0);
         let season = now.season() as usize;
-        (RAIN[season] * (0.15 * rough - 0.21 * bright).exp(), STORMS[season] * (0.6 * rough - 0.19 * bright).exp())
+        (RAIN[season] * rain.exp(), STORMS[season] * storms.exp())
     }
 
-    /// Hurricanes are likelier at `min` than in most of the year.
-    pub fn has_hurricanes(&self, min: i64, day: i64) -> bool {
-        hurricane_time(self.at(min, day).of_year()) > 0.25
+    /// How it is with hurricanes at `min`.
+    pub fn hurricanes(&self, min: i64, day: i64) -> Hurricanes {
+        let now = self.at(min, day);
+        match Traits::of(now.number).tropics.0 {
+            _ if hurricane_time(now.of_year()) <= 0.25 => Hurricanes::Rare,
+            busy if busy >= MUCH => Hurricanes::Many,
+            busy if busy <= -MUCH => Hurricanes::Few,
+            _ => Hurricanes::Likelier,
+        }
     }
 
     /// The air of a spell that begins at `min`.
@@ -363,7 +382,7 @@ impl Cycle {
         let climate = self.climate(min, day);
         // (After a cold front, and wherever winter has open skies, the air is cool.)
         let cool = climate.cool + if bright { climate.clears * 0.2 } else { 0.0 };
-        let (mine, near) = (season(now.number), season(other));
+        let (mine, near) = (season(now), season(other));
         let season = if trait_of(min, 0xA1) < share { near } else { mine };
         Air { season: Some(season), near: (share > 0.0).then_some(if season == mine { near } else { mine }), cool: trait_of(min, 0xC0) < cool }
     }
@@ -379,6 +398,138 @@ fn either_way(number: i64, which: u64) -> f64 {
     trait_of(number, which) + trait_of(number, which + 1) - 1.0
 }
 
+/// So much of a trait is what a season is known for.
+const MUCH: f64 = 0.5;
+
+/// A trait of one season that is about how common some weathers are: how much there is of it (-1 to 1, mostly near 0),
+/// and how much there can be in a season of that name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Trait(f64, f64);
+
+impl Trait {
+    /// Winter first: how well it goes with each season.
+    fn of(number: i64, which: u64, goes: [f64; 4]) -> Trait {
+        let most = goes[number.rem_euclid(4) as usize];
+        Trait(either_way(number, which) * most, most)
+    }
+
+    /// The same for something that all seasons of a year have together.
+    fn of_year(number: i64, which: u64, goes: [f64; 4]) -> Trait {
+        let most = goes[number.rem_euclid(4) as usize];
+        Trait(either_way(number.div_euclid(4) * 4, which) * most, most)
+    }
+
+    /// What it adds to the odds of something, `by` at the most. It is a logarithm, so a bit is taken off: over many
+    /// years that something is as common as without the trait.
+    fn by(self, by: f64) -> f64 {
+        by * self.0 - evened(by * self.1)
+    }
+}
+
+/// The logarithm of the mean of `exp(by * x)` over all x of [`either_way`].
+fn evened(by: f64) -> f64 {
+    if by.abs() < 0.01 { 0.0 } else { (2.0 * (by.cosh() - 1.0) / (by * by)).ln() }
+}
+
+/// What is special about one season. Each goes from -1 to 1 and is mostly near 0, and none knows of the others, so
+/// they combine as they come. What each does to the odds: [`Cycle::mood`], [`Traits::of_kind`].
+#[derive(Clone, Copy, Debug)]
+struct Traits {
+    /// Storms, and sun.
+    rough: f64,
+    bright: f64,
+    fog: Trait,
+    /// Short showers with sun in between.
+    showers: Trait,
+    haze: Trait,
+    /// How busy the hurricanes' time is, from summer to autumn.
+    tropics: Trait,
+    /// Thunder and lightning rather than heavy rain.
+    lightning: Trait,
+    /// How many cold fronts go through, with clear, cool days behind them.
+    fronts: Trait,
+    /// Big, broken clouds and mixed skies.
+    drama: Trait,
+    /// How late it comes, by the weather.
+    late: f64,
+    /// Soft, light rain rather than downpours.
+    drizzle: Trait,
+}
+
+impl Traits {
+    fn of(number: i64) -> Traits {
+        Traits {
+            rough: either_way(number, 0x50),
+            bright: either_way(number, 0x60),
+            fog: Trait::of(number, 0xE0, [0.9, 0.5, 0.2, 1.0]),
+            showers: Trait::of(number, 0xE2, [0.3, 1.0, 0.6, 0.4]),
+            haze: Trait::of(number, 0xE4, [0.1, 0.4, 1.0, 0.3]),
+            tropics: Trait::of_year(number, 0xE6, [0.0, 0.0, 1.0, 1.0]),
+            lightning: Trait::of(number, 0xE8, [0.2, 0.6, 1.0, 0.6]),
+            fronts: Trait::of(number, 0xEA, [1.0, 0.4, 0.0, 0.4]),
+            drama: Trait::of(number, 0xEC, [0.8; 4]),
+            late: either_way(number, 0xEE),
+            drizzle: Trait::of(number, 0xF0, [0.8, 0.5, 0.2, 1.0]),
+        }
+    }
+
+    /// How many days late the season comes by the weather (less than 0: early), with so many days to each.
+    fn late(&self, days: u32) -> f64 {
+        const MOST: f64 = 9.0;
+        self.late * (0.3 * days as f64).min(MOST)
+    }
+
+    /// What they do to how common a weather is.
+    fn of_kind(&self, k: Kind) -> f64 {
+        let (fog, showers, haze, lightning, drama, drizzle) = (self.fog, self.showers, self.haze, self.lightning, self.drama, self.drizzle);
+        match k {
+            Kind::Sunny => haze.by(0.2) + showers.by(0.3),
+            Kind::Clear => drama.by(-0.4) + showers.by(0.3),
+            Kind::HighPressure => drama.by(-0.5) + self.fronts.by(-0.4),
+            Kind::ScatteredClouds => drama.by(1.1),
+            Kind::Clouds => 0.0,
+            Kind::MixedSky => drama.by(1.9),
+            Kind::LightOvercast => drama.by(-0.9) + drizzle.by(0.4),
+            Kind::Overcast => drama.by(-0.9) + showers.by(-0.6),
+            Kind::MixedHeavy => drama.by(1.9),
+            Kind::DarkOvercast => showers.by(-0.5),
+            Kind::Misty => fog.by(1.6) + self.fronts.by(-0.4),
+            Kind::Fog => fog.by(2.0),
+            Kind::Haze => haze.by(1.8),
+            Kind::Drizzle => drizzle.by(1.4) + showers.by(-0.4),
+            Kind::ShowerClear | Kind::ShowerMixed => showers.by(1.6),
+            Kind::Shower => showers.by(1.2),
+            Kind::Rain => showers.by(-0.8) + drizzle.by(-0.6) + lightning.by(-0.4),
+            Kind::HeavyRain => showers.by(-0.5) + drizzle.by(-1.2) + lightning.by(-1.2),
+            Kind::Thunder => lightning.by(0.9),
+            Kind::ThunderLightning => lightning.by(1.3),
+            Kind::Thunderstorm => drizzle.by(-0.5),
+            Kind::TropicalStorm | Kind::Hurricane => 0.0,
+        }
+    }
+
+    /// The moods of the season, and how much it is of each.
+    fn moods(&self) -> Vec<(Mood, f64)> {
+        vec![
+            (Mood::Stormy, self.rough),
+            (Mood::Calm, -self.rough),
+            (Mood::Sunny, self.bright),
+            (Mood::Grey, -self.bright),
+            (Mood::Foggy, self.fog.0),
+            (Mood::Showery, self.showers.0),
+            (Mood::Hazy, self.haze.0),
+            (Mood::Tropical, self.tropics.0),
+            (Mood::Electric, self.lightning.0),
+            (Mood::Crisp, self.fronts.0),
+            (Mood::Mild, -self.fronts.0),
+            (Mood::Dramatic, self.drama.0),
+            (Mood::Early, -self.late),
+            (Mood::Late, self.late),
+            (Mood::Drizzly, self.drizzle.0),
+        ]
+    }
+}
+
 /// What a season can be known for, against others of the same name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
@@ -386,6 +537,59 @@ pub enum Mood {
     Calm,
     Sunny,
     Grey,
+    Foggy,
+    Showery,
+    Hazy,
+    /// Many hurricanes.
+    Tropical,
+    Electric,
+    /// Many cold fronts, and few.
+    Crisp,
+    Mild,
+    Dramatic,
+    Early,
+    Late,
+    Drizzly,
+}
+
+impl Mood {
+    pub const ALL: [Mood; 15] = [
+        Mood::Stormy, Mood::Calm, Mood::Sunny, Mood::Grey, Mood::Foggy, Mood::Showery, Mood::Hazy, Mood::Tropical,
+        Mood::Electric, Mood::Crisp, Mood::Mild, Mood::Dramatic, Mood::Early, Mood::Late, Mood::Drizzly,
+    ];
+
+    /// Whether the two can be told of one season without sounding like opposites.
+    fn goes_with(self, other: Mood) -> bool {
+        let clash = |a: Mood, b: Mood| match a {
+            Mood::Calm => matches!(b, Mood::Electric | Mood::Tropical | Mood::Crisp),
+            Mood::Sunny => b == Mood::Drizzly,
+            _ => false,
+        };
+        !clash(self, other) && !clash(other, self)
+    }
+
+    /// The weathers it has more of.
+    pub const fn weathers(self) -> &'static [Kind] {
+        match self {
+            Mood::Foggy => &[Kind::Misty, Kind::Fog],
+            Mood::Showery => &[Kind::ShowerClear, Kind::ShowerMixed, Kind::Shower],
+            Mood::Hazy => &[Kind::Haze],
+            Mood::Tropical => &[Kind::TropicalStorm, Kind::Hurricane],
+            Mood::Electric => &[Kind::Thunder, Kind::ThunderLightning],
+            Mood::Dramatic => &[Kind::ScatteredClouds, Kind::MixedSky, Kind::MixedHeavy],
+            Mood::Drizzly => &[Kind::Drizzle],
+            _ => &[],
+        }
+    }
+}
+
+/// How likely hurricanes are, against the whole of a year. Many and few: in their time, by how busy it is this year.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hurricanes {
+    Rare,
+    Few,
+    Likelier,
+    Many,
 }
 
 const KINDS: usize = Kind::ALL.len();
@@ -520,8 +724,9 @@ impl Climate {
     /// The same with tropical storms and hurricanes about as often as with the default settings. `storms`: how many
     /// weathers of storm systems the player's settings have, against those.
     pub fn with_tropics(mut self, storms: f64) -> Climate {
-        for k in [Kind::TropicalStorm, Kind::Hurricane] {
-            self.kinds[k as usize] -= storms.clamp(0.3, 2.0).ln();
+        // (Hurricanes come one at a time: with fewer storm systems, a busy year has room for fewer of them.)
+        for (k, by) in [(Kind::TropicalStorm, 1.0), (Kind::Hurricane, 1.2)] {
+            self.kinds[k as usize] -= by * storms.clamp(0.3, 2.0).ln();
         }
         self
     }
@@ -550,9 +755,9 @@ const fn percent(k: Kind) -> [f64; 4] {
         Kind::Overcast => [130.0, 90.0, 60.0, 115.0],
         Kind::MixedHeavy => [90.0, 100.0, 100.0, 110.0],
         Kind::DarkOvercast => [110.0, 80.0, 80.0, 115.0],
-        Kind::Misty => [150.0, 100.0, 40.0, 140.0],
-        Kind::Fog => [160.0, 80.0, 25.0, 150.0],
-        Kind::Haze => [20.0, 60.0, 230.0, 50.0],
+        Kind::Misty => [155.0, 100.0, 35.0, 150.0],
+        Kind::Fog => [165.0, 80.0, 25.0, 165.0],
+        Kind::Haze => [20.0, 60.0, 250.0, 50.0],
         Kind::Drizzle => [120.0, 120.0, 50.0, 130.0],
         // (In winter spring's come: see `Air`.)
         Kind::ShowerClear => [40.0, 150.0, 140.0, 80.0],
@@ -577,12 +782,12 @@ fn hurricane_time(of_year: f64) -> f64 {
     if off < WIDE { 0.5 + 0.5 * (PI * off / WIDE).cos() } else { 0.0 }
 }
 
-/// How likely tropical storms and hurricanes are then: rare in the rest of the year, but always possible. Over a year
-/// it makes a tropical storm about every 45 hours of play and a hurricane about every 85
-/// (`examples/seasons.rs` tells how many there are).
-fn tropics(of_year: f64) -> [(Kind, f64); 2] {
-    let much = hurricane_time(of_year);
-    [(Kind::TropicalStorm, 0.7 + 1.4 * much), (Kind::Hurricane, 0.9 + 11.0 * much)].map(|(k, times)| (k, times.ln()))
+/// How likely tropical storms and hurricanes are then: rare in the rest of the year, but always possible. In their time
+/// one year is busier than another. Over many years there is a tropical storm about every 45 hours of play and a
+/// hurricane about every 85 (`examples/seasons.rs` tells how many there are).
+fn tropics(of_year: f64, busy: Trait) -> [(Kind, f64); 2] {
+    let much = |by: f64| hurricane_time(of_year) * busy.by(by).exp();
+    [(Kind::TropicalStorm, 0.68 + 1.4 * much(1.0)), (Kind::Hurricane, 0.9 + 14.0 * much(1.8))].map(|(k, times)| (k, times.ln()))
 }
 
 /// How common each weather is, in percent of what the spells have, in the order of [`Kind::ALL`].
@@ -767,8 +972,8 @@ mod tests {
             let of = |f: fn(&Climate) -> f64| spread((0..YEARS).map(|year| f(&cycle(season, year).climate(7 * DAY, DAY))).collect());
             let usual = Climate::of(season);
             for ([low, middle, high], usual) in [(of(|c| c.storms), usual.storms), (of(|c| c.sun), usual.sun), (of(|c| c.sudden), usual.sudden)] {
-                // (Some are in days unlike the rest then.)
-                assert!((middle - usual).abs() < 0.2 && high - middle > 0.25 && middle - low > 0.25, "{season:?}: {low} {middle} {high}, {usual}");
+                // (Some are in days unlike the rest then, or near a border that came early or late.)
+                assert!((middle - usual).abs() < 0.3 && high - middle > 0.25 && middle - low > 0.25, "{season:?}: {low} {middle} {high}, {usual}");
             }
         }
         // Some summers are milder than a rough winter, for all that summers have more storms.
@@ -778,23 +983,112 @@ mod tests {
     }
 
     #[test]
-    fn a_season_out_of_three_is_known_for_nothing() {
+    fn most_seasons_are_known_for_something() {
         for season in Season::ALL {
-            let known = (0..YEARS).map(|year| cycle(season, year)).map(|c| (c.known_for(0, DAY), c.climate(7 * DAY, DAY)));
-            let (none, some): (Vec<_>, Vec<_>) = known.partition(|k| k.0.is_none());
-            assert!((YEARS / 4..YEARS / 2).contains(&(none.len() as u64)), "{season:?}: {}", none.len());
+            let known: Vec<(Vec<Mood>, Climate)> = (0..YEARS).map(|year| cycle(season, year)).map(|c| (c.known_for(0, DAY), c.climate(7 * DAY, DAY))).collect();
+            let of = |many: usize| known.iter().filter(|k| k.0.len() == many).count() as f64 / YEARS as f64;
+            assert!((0.18..0.42).contains(&of(0)) && (0.3..0.55).contains(&of(1)) && (0.15..0.45).contains(&of(2)), "{season:?}: {} {} {}", of(0), of(1), of(2));
             // What it is called goes with what it does.
-            let mean = |mood: Mood, of: fn(&Climate) -> f64| {
-                let of: Vec<f64> = some.iter().filter(|k| k.0 == Some(mood)).map(|k| of(&k.1)).collect();
-                assert!(of.len() > 30, "{mood:?}");
+            let mean = |mood: Mood, f: &dyn Fn(&Climate) -> f64| {
+                let of: Vec<f64> = known.iter().filter(|k| k.0.contains(&mood)).map(|k| f(&k.1)).collect();
+                assert!(of.len() > 20, "{mood:?} in {season:?}");
                 of.iter().sum::<f64>() / of.len() as f64
             };
-            assert!(mean(Mood::Stormy, |c| c.storms) > mean(Mood::Calm, |c| c.storms) + 0.8);
-            assert!(mean(Mood::Sunny, |c| c.sun) > mean(Mood::Grey, |c| c.sun) + 0.4);
+            assert!(mean(Mood::Stormy, &|c| c.storms) > mean(Mood::Calm, &|c| c.storms) + 0.8);
+            assert!(mean(Mood::Sunny, &|c| c.sun) > mean(Mood::Grey, &|c| c.sun) + 0.4);
+            assert!(mean(Mood::Early, &|_| 1.0) == mean(Mood::Late, &|_| 1.0));
+            if season == Season::Winter {
+                assert!(mean(Mood::Crisp, &|c| c.clears + c.storms) > mean(Mood::Mild, &|c| c.clears + c.storms) + 1.5);
+            }
+            // The weathers it is named after are a good deal more common than in most years.
+            let home: &[Mood] = match season {
+                Season::Winter => &[Mood::Foggy, Mood::Drizzly, Mood::Dramatic],
+                Season::Spring => &[Mood::Showery, Mood::Dramatic],
+                Season::Summer => &[Mood::Hazy, Mood::Electric, Mood::Dramatic],
+                Season::Autumn => &[Mood::Foggy, Mood::Drizzly, Mood::Dramatic],
+            };
+            for &mood in home {
+                for &k in mood.weathers() {
+                    let usual = known.iter().map(|k| &k.1).map(|c| c.kinds[k as usize]).sum::<f64>() / YEARS as f64;
+                    assert!(mean(mood, &|c| c.kinds[k as usize]) > usual + 0.35, "{mood:?} {k:?} in {season:?}");
+                }
+            }
         }
         // All the season long.
         let c = cycle(Season::Winter, 7);
         assert!((0..14).all(|day| c.known_for(day * DAY + 700, DAY) == c.known_for(0, DAY)));
+    }
+
+    #[test]
+    fn moods_combine_and_the_strongest_two_are_told() {
+        let mut pairs = std::collections::HashSet::new();
+        for number in 0..8_000 {
+            let known = Cycle { start: 0, number, days: 14, first: First::Chapter }.known_for(0, DAY);
+            let much = |mood: Mood| Traits::of(number).moods().into_iter().find(|m| m.0 == mood).unwrap().1;
+            assert!(known.len() <= 2 && known.iter().all(|&m| much(m) >= MUCH));
+            if let [first, second] = known[..] {
+                assert!(much(first) >= much(second) && first.goes_with(second) && second.goes_with(first));
+                pairs.insert(format!("{first:?} {second:?}"));
+            }
+            // The strongest is always told.
+            let most = Traits::of(number).moods().into_iter().map(|m| m.1).fold(0.0, f64::max);
+            assert_eq!(known.first().map(|&m| much(m)), Some(most).filter(|&most| most >= MUCH));
+        }
+        assert!(pairs.len() > 80 && pairs.contains("Foggy Grey") && pairs.contains("Grey Foggy"), "{}", pairs.len());
+        assert!(!pairs.contains("Calm Electric") && !pairs.contains("Drizzly Sunny") && !pairs.contains("Early Late"));
+        // Each of them comes in some season.
+        assert!(Mood::ALL.iter().all(|m| pairs.iter().any(|p| p.contains(&format!("{m:?}")))));
+    }
+
+    #[test]
+    fn over_the_years_the_moods_even_out() {
+        for season in Season::ALL {
+            for k in Kind::ALL {
+                let mean = (0..20 * YEARS as i64).map(|year| Traits::of(4 * year + season as i64).of_kind(k).exp()).sum::<f64>() / (20 * YEARS) as f64;
+                assert!((mean - 1.0).abs() < 0.04, "{k:?} in {season:?}: {mean}");
+            }
+        }
+        for of_year in [2.6, 3.0, 3.4] {
+            let odds = |busy: f64, i: usize| tropics(of_year, Trait(busy, 1.0))[i].1.exp();
+            // (The way an axis goes: the middle is the likeliest.)
+            let mean = |i: usize| (-100..=100).map(|x| x as f64 / 100.0).map(|x| odds(x, i) * (1.0 - x.abs())).sum::<f64>() / 100.0;
+            let of = |by: [f64; 2]| by[0] + by[1] * hurricane_time(of_year);
+            assert!((mean(0) / of([0.68, 1.4]) - 1.0).abs() < 0.01 && (mean(1) / of([0.9, 14.0]) - 1.0).abs() < 0.01);
+            assert!(odds(0.7, 1) > odds(-0.7, 1) * 4.0);
+        }
+    }
+
+    #[test]
+    fn a_season_comes_early_or_late_but_the_calendar_stays() {
+        let (mut early, mut late) = (0, 0);
+        for year in 0..YEARS {
+            // From the middle of the autumn to that of the winter.
+            let c = cycle(Season::Autumn, year);
+            let hours = (7 * 24..21 * 24).map(|hour| hour * 60);
+            let begins = hours.clone().find(|&min| c.beside(min, DAY).0 != c.number).unwrap() as f64 / DAY as f64 - 14.0;
+            assert!((begins - Traits::of(c.number + 1).late(14)).abs() < 0.1 && begins.abs() <= 4.2, "{begins}");
+            let known = c.known_for(14 * DAY, DAY);
+            assert!(known.contains(&Mood::Early) <= (begins <= -2.1) && known.contains(&Mood::Late) <= (begins >= 2.0), "{begins} {known:?}");
+            (early, late) = (early + (begins <= -2.1) as u64, late + (begins >= 2.1) as u64);
+            // The calendar and the sun know nothing of it.
+            assert!(hours.clone().all(|min| c.at(min, DAY).season() == if min < 14 * DAY { Season::Autumn } else { Season::Winter }));
+            assert_eq!(c.sun_on(14 * DAY, DAY), cycle(Season::Winter, 0).sun_on(0, DAY));
+        }
+        assert!([early, late].iter().all(|n| (YEARS / 13..YEARS / 6).contains(n)), "{early} {late}");
+        // In long seasons it isn't weeks.
+        assert!((0..YEARS as i64).all(|number| Traits::of(number).late(120).abs() <= 9.0));
+    }
+
+    #[test]
+    fn one_years_hurricanes_are_more_than_anothers() {
+        let of = |season, year| cycle(season, year).hurricanes(7 * DAY, DAY);
+        let count = |season, how: Hurricanes| (0..YEARS).filter(|&year| of(season, year) == how).count() as u64;
+        for how in [Hurricanes::Few, Hurricanes::Many] {
+            assert!((YEARS / 13..YEARS / 6).contains(&count(Season::Autumn, how)), "{how:?}");
+        }
+        assert!([Season::Winter, Season::Spring].iter().all(|&season| count(season, Hurricanes::Rare) == YEARS));
+        // From the end of the summer to the autumn it is the same one.
+        assert!((0..YEARS).all(|year| cycle(Season::Summer, year).hurricanes(13 * DAY, DAY) == cycle(Season::Autumn, year).hurricanes(DAY, DAY)));
     }
 
     #[test]
@@ -812,7 +1106,10 @@ mod tests {
                 assert_eq!((there(s.from - 0.1), there((s.from + s.to) / 2.0), there(s.to + 0.1)), (None, Some(what), None));
                 // Sunnier, warmer and calmer than the days before, but never for sure, and by and by.
                 let (before, middle) = (c.climate(at(s.from - 0.6).max(0), DAY), c.climate(at((s.from + s.to) / 2.0), DAY));
-                assert!(middle.sun > before.sun + 1.5 && middle.sudden < before.sudden && middle.cool < 0.0 && middle.sun < 6.5, "{middle:?}");
+                // (Around a border the other season counts too.)
+                let within = [s.from - 0.6, s.to].iter().all(|&gone| c.beside(at(gone).max(0), DAY).2 == 0.0);
+                assert!(!within || middle.sun > before.sun + 1.5 && middle.sudden < before.sudden && middle.cool < 0.0, "{middle:?}");
+                assert!(middle.sun < 6.5, "{middle:?}");
                 assert!(shifted(0.45, middle.sun) < 0.999 && middle.lean().of(Kind::Thunderstorm) >= 8);
                 for hour in 0..14 * 24 - 1 {
                     let [now, next] = [hour, hour + 1].map(|h| c.climate(h * 60, DAY));
@@ -835,13 +1132,16 @@ mod tests {
         let mut most = (f64::MIN, 0);
         let c = cycle(Season::Winter, 0);
         for day in 0..56 {
-            let [(_, storm), (_, hurricane)] = tropics(c.at(day * DAY, DAY).of_year());
-            assert!(storm > -0.4 && storm < 0.8 && hurricane > -0.2 && hurricane < 2.5);
+            let odds = |busy: f64| tropics(c.at(day * DAY, DAY).of_year(), Trait(busy, 1.0)).map(|(_, odds)| odds);
+            let [storm, hurricane] = odds(0.0);
+            assert!(storm > -0.4 && storm < 0.8 && hurricane > -0.2 && hurricane < 2.6);
+            // Also in the quietest year.
+            assert!(odds(-1.0).iter().all(|&odds| odds > -0.4) && odds(1.0)[1] < 4.2);
             if hurricane > most.0 {
                 most = (hurricane, day);
             }
             // (Late summer to the middle of autumn.)
-            assert_eq!(c.has_hurricanes(day * DAY, DAY), (36..=50).contains(&day), "{day}: {hurricane}");
+            assert_eq!(c.hurricanes(day * DAY, DAY) != Hurricanes::Rare, (36..=50).contains(&day), "{day}: {hurricane}");
         }
         assert!((40..=46).contains(&most.1), "{most:?}");
     }
@@ -878,7 +1178,7 @@ mod tests {
             }
         }
         // Far from a border there is only the one, near it both, and as much of the other the nearer it is.
-        let c = cycle(Season::Winter, 5);
+        let c = (0..).map(|year| cycle(Season::Winter, year)).find(|c| Traits::of(c.number + 1).late.abs() < 0.03).unwrap();
         let airs = |day: i64| (0..200).map(|i| c.air(day * DAY + i * 7, DAY, false)).collect::<Vec<_>>();
         assert!(airs(7).iter().all(|a| (a.season, a.near) == (Some(Season::Winter), None)));
         let springs = |day: i64| airs(day).iter().filter(|a| a.season == Some(Season::Spring)).count();

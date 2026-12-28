@@ -184,6 +184,15 @@ are. The numbers come from simulation (`examples/seasons.rs`), which gives the f
   seasons have just begun with another one, they begin anew with the right one. Later chapters change nothing. What is
   sure by then stays here too: on a first start with a chapter told late, today and tomorrow can still hold weathers
   of the season first taken.
+* **Moods** (`Cycle::mood`): eleven traits (`Traits`), each drawn by the season's number from -1 to 1, mostly near 0.
+  None knows of the others, so they add up as they come. Some go with a season more than with another (`Trait`): fog
+  goes with autumn and winter, showers with spring. The hurricanes' one is that of the whole year, so that a summer and
+  the autumn behind it agree. A trait that makes a weather likelier by a logarithm would make it more common over the
+  years, so the logarithm of the mean is taken off again (`evened`). From 0.5 on a trait is told: `Cycle::known_for`
+  has the two strongest, but for a second one that sounds like the opposite of the first (calm and electric).
+* **Early and late** (`Traits::late`): one of the traits moves the border itself by up to three tenths of a season, 9 days
+  at the most. Only the odds and the versions go by it (`Cycle::beside`). What day of the season it is, the recap, the
+  alerts and the sun go by the calendar.
 * **Borders:** each has a width of its own, from a tenth to a quarter of a season to either side. Within it the odds go
   from one season's to the other's, half and half at the border itself. Which season's versions a spell has is drawn
   for the whole of it by the same share, so they don't take turns with every cloud.
@@ -195,7 +204,7 @@ are. The numbers come from simulation (`examples/seasons.rs`), which gives the f
 * **Days unlike the rest** (`Stretch`): a heat wave in some summers, late summer days in some autumns. When they are, how
   long and how strong goes with the season's number, too. They add to the odds like the rest, over a day at either
   side: much more sun, no cooler air, few storms. Behind a heat wave storms are likelier for a day. So the weather
-  there is keeps its time when they begin, and a wave can be broken early or bring no great heat. The log names them.
+  there is keeps its time when they begin, and a wave can be broken early or bring no great heat. The log names them, and what the season is known for.
 * **What follows what**, the lengths, the mixes and the fades don't know the seasons. The `FITTED` odds were
   worked out without them, and the season's own come on top.
 
@@ -211,8 +220,10 @@ It is in `WeatherEvolved.days`, beside the state file, written once a minute if 
 game closes. Without the file, or without a state file, it starts afresh. Nothing in the plan goes by it.
 The page (`Recap`) is worked out from it each time. A heat wave is told as the player saw it: three sunny days in a row
 in summer or more, each with 32 °C (90 °F), whether or not the season was to have one (`Stretch`). Where it was, two are
-enough. Late summer days are told if the autumn was to have them and at least two in a row came out sunny. What is usual
-(`USUAL`) are the figures of `examples/seasons.rs`.
+enough. Late summer days are told if the autumn was to have them and at least two in a row came out sunny. The line at
+the top names a mood if the season was known for it, the days that there were more of than usual don't say something
+else, and its weathers were more common than usual (`usual_share`); a mood that has no weathers of its own, such as an
+early winter, is taken as it was. What is usual (`USUAL` and `usual_share`) are the figures of `examples/seasons.rs`.
 
 **Sunrise and sunset** (`src/sun.rs`). The game's sky has a clock of its own, from 0 at midnight over a quarter at
 sunrise, a half at noon and three quarters at sunset back to midnight. Three numbers in its memory say when those

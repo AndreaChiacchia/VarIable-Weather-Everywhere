@@ -53,18 +53,18 @@ three times in the other seasons.) Over 4,000 simulated years, with the default 
 
 | | Winter | Spring | Summer | Autumn |
 |---|---|---|---|---|
-| Sunny, clear or high pressure | 44% | 34% | 36% | 25% |
+| Sunny, clear or high pressure | 43% | 34% | 36% | 26% |
 | Clouds and haze | 21% | 24% | 21% | 17% |
 | Overcast | 17% | 16% | 13% | 20% |
-| Mist and fog | 5% | 4% | 1% | 5% |
-| Drizzle and showers | 5% | 12% | 9% | 14% |
-| Rain and heavy rain | 5% | 6% | 8% | 12% |
-| Thunder and storms | 2% | 4.5% | 11% | 8.5% |
-| Days of the 14 with a storm or heavy rain | 2 (0 to 5) | 4 (2 to 7) | 8 (4 to 11) | 7 (4 to 10) |
-| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.5 | 1.7 |
-| Hours of play from one tropical storm to the next | 130 | 85 | 30 | 27 |
-| Hours of play from one hurricane to the next | 420 | 340 | 52 | 46 |
-| Seasons with a hurricane | 6% | 8% | 41% | 46% |
+| Mist and fog | 5% | 3.5% | 1.5% | 4.5% |
+| Drizzle and showers | 6% | 11% | 10% | 13% |
+| Rain and heavy rain | 5% | 6% | 8% | 11% |
+| Thunder and storms | 2.5% | 5% | 10.5% | 8.5% |
+| Days of the 14 with a storm or heavy rain | 3 (0 to 5) | 5 (2 to 8) | 7 (4 to 10) | 6 (3 to 10) |
+| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.3 | 1.8 |
+| Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 |
+| Hours of play from one hurricane to the next | 440 | 350 | 50 | 45 |
+| Seasons with a hurricane | 6% | 8% | 42% | 45% |
 | Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
 | How well the days ahead can be told | best | as usual | as usual | worst |
 
@@ -73,11 +73,9 @@ own sunny weathers.)
 
 * **No sharp borders.** For a few days around a change the weathers and the odds of both seasons mix. In short
   seasons that is shorter.
-* **No two years are alike.** Each season has a mood of its own: calmer or stormier, sunnier or greyer than
-  others of its name. A calm summer has about 6 stormy days, a stormy one 9. Of three seasons, one is like most
-  and has no such word on its page.
+* **No two years are alike.** Each season has [a mood of its own](#the-mood-of-a-season).
 * **Cold fronts.** In winter most bands of rain or thunder are followed by clear skies in cooler air, and about every
-  other one by a long, settled spell of them, now and then in spring and autumn too. Eight winters in ten have such a
+  other one by a long, settled spell of them, now and then in spring and autumn too. Three winters in four have such a
   front, and an alert tells of the first one.
 * **Heat waves.** About every other summer has one, rather a sunny summer than a grey one: some three days in a row
   that are likely to be sunny and very hot, with hardly a storm. Mostly (seven times in ten) there is one on the day
@@ -88,7 +86,7 @@ own sunny weathers.)
 * **A time of hurricanes.** They are likeliest from late summer to the middle of autumn, and rare but possible
   in the rest of the year. Over a whole year there is one about every 85 hours of play, and a tropical storm about
   every 45, with other settings for the spells as well. (A year of 14-day seasons is 112 hours of play.) It is an
-  average: one year has none, another has three.
+  average: one year has none, another has three, and [some years are busier](#the-mood-of-a-season) than others.
 * **Sunrise and sunset** move by some minutes each day (`sun_times`): from about 7:10 and 17:45 in the middle of
   winter to 6:26 and 20:29 in the middle of summer. The light, the shadows and
   the night go along. Missions have the game's own times. The sun isn't seen to jump: a new day's times come at
@@ -100,6 +98,34 @@ Today and tomorrow stay as told when the seasons are turned on or off, or get an
 count from the days after that. A new length keeps you as far into the season as you are, and another
 `first_season` begins the year anew. With `seasons = 0` the odds are the same all year, and every version of a weather
 can come at any time.
+
+### The mood of a season
+
+A season differs from others of its name in eleven ways. Each is drawn anew for every season, mostly mild and now and
+then strong, and they combine as they come: an autumn can be foggy, a bit stormy and late, all at once. They are odds
+too, on top of the season's own, so a foggy autumn has sunny mornings and a calm summer has storms. Over the years they
+even out: each weather is as common as it would be without them.
+
+The season's page in Weather+ names what stands out, the strongest first: "A foggy autumn", or, with two things, "A
+grey and foggy autumn". It names two at most; whatever else there is still counts. About four seasons in ten are known
+for one thing and three for two. The rest is like most, and its page has no such line.
+
+| On its page | What it is like | When |
+|---|---|---|
+| Stormy, calm | 9 stormy days in a summer, or 6; 8 in an autumn, or 5 | Any season |
+| Sunny, grey | Open sky for 41% of a summer, or 31% | Any season |
+| Foggy | Misty mornings and foggy nights, twice as many as usual | Autumn and winter |
+| Showery | Many short showers with sun in between, for 13% of the time instead of 7% | Spring, hardly ever summer |
+| Hazy | Heavy, hazy heat, more than twice as much as usual | Summer |
+| Tropical | About two hurricanes that year, and tropical storms more often. A quiet year has mostly one or none; the page has no word for it, but the line on hurricanes tells | Summer and autumn, both of the same year |
+| Electric | Thunder and lightning for 8.5% of the time instead of 5%, and less rain | Summer, now and then spring or autumn |
+| Crisp, mild | Two cold fronts or more, with clear, cool days behind them; or hardly one, and still | Winter |
+| Dramatic | Big, broken clouds and mixed skies, half as much again as usual | Any season |
+| Early, late | It comes 2 to 4 days before its first day on the calendar, or after it. The calendar, sunrise and sunset stay as they are | Any season |
+| Drizzly | Soft, light rain, twice as much as usual, rather than downpours | Autumn, now and then winter |
+
+The figures are what seasons known for it have, for 14 days and with the default settings. In longer seasons an early
+or a late one is up to 9 days off.
 
 ## From one weather to the next
 
@@ -231,11 +257,13 @@ at a time and six moments ahead; this one shows the plan itself.
   In winter you see the first two more often, in autumn the last two.
   Where a season changes, "Autumn begins" stands between the days, here and on the first page.
 * **Season**: which one it is, how far along, when the next one begins, and what this one is like ("A stormy summer"),
-  if it is unlike others. Under it are its warmest hours, how much rain and how many storms it has against the whole
-  year (less than usual, as usual, more than usual), and whether hurricanes are likelier now. Below, how long the day
+  or "A grey and foggy autumn", if it is [unlike others](#the-mood-of-a-season). Under it are its warmest hours, how
+  much rain and how many storms it has against the whole year (less than usual, as usual, more than usual), and how
+  likely hurricanes are: rare now, likelier now, or, in their time, few or many this year. Below, how long the day
   is, how much longer or shorter tomorrow will be, and its way through the year. A card at the end has how the last
   season was, and opens its page. In the first three days of a season the card on the first page says so.
-* **How summer was**: a season that is over, in a line ("Lots of sun, and a hurricane") and day by day, each with the
+* **How summer was**: a season that is over, in a line ("Lots of sun, and a hurricane", or "A foggy autumn" if it was
+  known for that and there was more fog than usual) and day by day, each with the
   weather it had most of from 6:00 to 22:00 and its warmest hour. A hurricane, by night too, makes it a hurricane's
   day, in red, and the hottest days are marked. From 22 days on there is only the weather, and from 36 on only a colour
   for it. Under them is how many days were sunny, cloudy, rainy and stormy, and how many are as a rule, by the
@@ -248,7 +276,7 @@ at a time and six moments ahead; this one shows the plan itself.
 
 ![The next seven days on the first page, tomorrow by the hour, and the days that may still change: in a steady period, and in a restless one](weather-plus-days.jpg)
 
-![The season on the first page, the pages of a summer and a winter, the last day of an autumn, and the settings of the seasons](weather-plus-seasons.jpg)
+![The season on the first page, the pages of a summer and an autumn, the last day of an autumn, and the settings of the seasons](weather-plus-seasons.jpg)
 
 ![How the last season was: on the first page, on the season's page, the page of a summer and of an autumn, and of a season of 90 days](weather-plus-recap.jpg)
 
