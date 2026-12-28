@@ -24,7 +24,22 @@ const SHORT: usize = 24;
 
 /// How many days of 14 each season has as a rule that are sunny, cloudy, rainy and stormy, by the weather that makes
 /// most of them. From 4,000 years of `examples/seasons.rs`, with the default settings.
-const USUAL: [[f64; 4]; 4] = [[7.3, 4.1, 1.9, 0.7], [5.3, 4.0, 3.3, 1.4], [5.6, 2.3, 3.2, 2.9], [3.6, 3.7, 4.3, 2.4]];
+const USUAL: [[f64; 4]; 4] = [[7.1, 4.1, 2.1, 0.7], [5.4, 3.9, 3.3, 1.4], [5.5, 2.4, 3.2, 2.9], [3.7, 3.7, 4.2, 2.4]];
+
+/// How much of the time each season has the weathers of a mood ([`Mood::weathers`]) as a rule, in percent. From the same
+/// years.
+const fn usual_share(mood: Mood) -> [f64; 4] {
+    match mood {
+        Mood::Foggy => [4.6, 3.5, 1.4, 4.6],
+        Mood::Showery => [3.1, 7.4, 7.4, 7.6],
+        Mood::Hazy => [0.7, 1.6, 3.7, 1.1],
+        Mood::Tropical => [0.4, 0.6, 2.2, 2.5],
+        Mood::Electric => [1.3, 2.8, 5.2, 3.8],
+        Mood::Dramatic => [10.3, 12.7, 10.9, 9.0],
+        Mood::Drizzly => [3.0, 3.9, 2.2, 5.5],
+        _ => [0.0; 4],
+    }
+}
 
 /// A weather there was, by the minutes of its season.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,6 +127,17 @@ impl Kept {
         Some(Past { sort: if hurricane { Sort::Hurricane } else { sort }, heat })
     }
 
+    /// Whether the weather was like this mood of the season, as far as that can be told. (Of sun and storms the counts of
+    /// the days tell.)
+    fn was(&self, mood: Mood) -> bool {
+        let long = |is: &dyn Fn(Kind) -> bool| self.pieces.iter().filter(|p| is(p.kind)).map(|p| p.to - p.from).sum::<i64>() as f64;
+        match mood {
+            Mood::Stormy | Mood::Calm | Mood::Sunny | Mood::Grey => false,
+            _ if mood.weathers().is_empty() => true,
+            _ => long(&|k| mood.weathers().contains(&k)) * 100.0 > usual_share(mood)[self.number.rem_euclid(4) as usize] * long(&|_| true),
+        }
+    }
+
     /// The longest time that it rained without an end: when that began, and how long it was.
     fn longest_rain(&self) -> Option<(i64, i64)> {
         let mut longest: Option<(i64, i64)> = None;
@@ -175,13 +201,14 @@ impl Diary {
         let cycle = r.seasons?.cycle;
         let before = Cycle { start: 0, number: kept.number, days: kept.days, ..cycle };
         let unlike = before.stretches(0, DAY).map(|s| (s.what, s.from as usize..s.to as usize + 1)).collect();
-        Some(Recap { season: now.before().season(), days, rain, storms: kept.pieces.iter().any(|p| p.storms), unlike })
+        let known = before.known_for(0, DAY).into_iter().filter(|&mood| kept.was(mood)).collect();
+        Some(Recap { season: now.before().season(), days, rain, storms: kept.pieces.iter().any(|p| p.storms), unlike, known })
     }
 
     /// As its file has it.
     pub fn to_text(&self) -> String {
         let mut text = String::from(
-            "; VarIable Weather Everywhere: what the weather was like in this season and the one before it, for the recap in Weather+.\n\
+            "; Weather Evolved: what the weather was like in this season and the one before it, for the recap in Weather+.\n\
              ; Written by the mod. A season is its number and how many days it has, a weather goes from one minute of it to another.\n",
         );
         for s in &self.seasons {
@@ -275,6 +302,8 @@ pub struct Recap {
     storms: bool,
     /// The days it had that were to be unlike the rest, from 0.
     unlike: Vec<(Unlike, std::ops::Range<usize>)>,
+    /// What its page had it known for, as far as it was like that.
+    known: Vec<Mood>,
 }
 
 /// Something that stood out: a picture, what it is, on which days, and how much.
@@ -342,12 +371,18 @@ impl Recap {
         // (The rougher of two alike.)
         let most = (0..4).max_by(|&a, &b| more[a].total_cmp(&more[b])).filter(|&i| more[i] >= many);
         let hurricanes = self.hurricanes().len();
+        // What it was known for says more than the counts, if it goes with them.
+        let goes = |mood: &Mood, i: usize| mood.weathers().first().is_some_and(|&k| counted_as(Sort::of(k)) == i);
+        let known: Vec<Mood> = self.known.iter().copied().filter(|mood| most.is_none_or(|i| goes(mood, i))).collect();
+        // (Of two things only the first where there is more to tell.)
+        let named = if hurricanes > 0 || !self.storms { &known[..known.len().min(1)] } else { &known };
         let first = match most {
+            _ if !named.is_empty() => &l.season_like(self.season, named),
             Some(0) => l.say("Lots of sun", "Tanto sole"),
             Some(1) => l.say("Lots of clouds", "Tante nuvole"),
             Some(2) => l.say("Lots of rain", "Tanta pioggia"),
             Some(_) => l.say("Lots of storms", "Tanti temporali"),
-            None if !self.storms => l.season_like(self.season, Mood::Calm),
+            None if !self.storms => &l.season_like(self.season, &[Mood::Calm]),
             None => l.season_like_most(self.season),
         };
         match hurricanes {
@@ -527,8 +562,9 @@ pub mod tests {
 
     #[test]
     fn a_season_that_is_over_is_told_as_it_was() {
-        // (A year whose summer has no heat wave.)
-        let year = (0..).find(|&y| Cycle { start: 0, number: 4 * y + 2, days: 14, first: First::Chapter }.stretches(0, DAY).next().is_none()).unwrap();
+        // (A year whose summer has no heat wave, and is like most.)
+        let summer = |y: i64| Cycle { start: 0, number: 4 * y + 2, days: 14, first: First::Chapter };
+        let year = (0..).find(|&y| summer(y).stretches(0, DAY).next().is_none() && summer(y).known_for(0, DAY).is_empty()).unwrap();
         let r = recap(Season::Summer, year, &SUMMER, 1);
         let (was, l) = (r.recap.as_ref().unwrap(), Language::English);
         assert_eq!((was.season, was.counts(), was.usual()), (Season::Summer, [7, 1, 2, 4], [6, 2, 3, 3]));
@@ -550,12 +586,37 @@ pub mod tests {
         assert_eq!((few.counts(), few.length(l, 1), few.usual().iter().sum::<usize>()), ([6, 0, 1, 2], "9 of 14 days, over since yesterday".into(), 9));
     }
 
+    /// The headline after so many days of each weather, in a season that was known for this.
+    fn headline(season: Season, moods: &[Mood], kinds: &[(Kind, usize)], l: Language) -> String {
+        let days: Vec<(Kind, f32)> = kinds.iter().flat_map(|&(k, n)| std::iter::repeat_n((k, 28.0), n)).collect();
+        let cycle = |year: i64| Cycle { start: 0, number: 4 * year + season as i64, days: days.len() as u32, first: First::Chapter };
+        let year = (1..).find(|&year| cycle(year).known_for(0, DAY) == moods).unwrap();
+        recap(season, year, &days, 1).recap.unwrap().headline(l)
+    }
+
+    #[test]
+    fn the_headline_has_what_the_season_was_known_for() {
+        let of = |season, moods: &[Mood], kinds: &[(Kind, usize)]| [Language::English, Language::Italian].map(|l| headline(season, moods, kinds, l));
+        let usual = [(Sunny, 4), (Overcast, 2), (Rain, 3), (Drizzle, 1), (Thunder, 2)];
+        let and = |more: &[(Kind, usize)]| [&usual[..], more].concat();
+        let foggy = and(&[(Fog, 2)]);
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &foggy), ["A foggy autumn", "Autunno nebbioso"]);
+        // Two things, but only the first beside a hurricane.
+        let both = [Mood::Foggy, Mood::Drizzly];
+        assert_eq!(of(Season::Autumn, &both, &foggy), ["A foggy and drizzly autumn", "Autunno nebbioso e piovigginoso"]);
+        assert_eq!(of(Season::Autumn, &both, &and(&[(Fog, 1), (Hurricane, 1)])), ["A foggy autumn, and a hurricane", "Autunno nebbioso, e un uragano"]);
+        // Not if there was none of it, nor if the days were about something else. What the days tell isn't told twice.
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &and(&[(Clouds, 2)])), ["An autumn like most", "Un autunno come tanti"]);
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &[(Fog, 1), (Rain, 13)])[0], "Lots of rain, no storms");
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &[(Fog, 7), (Rain, 4), (Sunny, 3)])[0], "A foggy autumn, no storms");
+        assert_eq!(of(Season::Autumn, &[Mood::Sunny], &and(&[(Clouds, 2)]))[0], "An autumn like most");
+        // The days don't tell of these.
+        assert_eq!(of(Season::Winter, &[Mood::Early], &[(Sunny, 7), (Overcast, 4), (Rain, 2), (Thunder, 1)]), ["An early winter", "Inverno precoce"]);
+    }
+
     #[test]
     fn the_headline_has_what_was_more_than_usual() {
-        let of = |season, kinds: &[(Kind, usize)]| {
-            let days: Vec<(Kind, f32)> = kinds.iter().flat_map(|&(k, n)| std::iter::repeat_n((k, 28.0), n)).collect();
-            recap(season, 7, &days, 1).recap.unwrap().headline(Language::English)
-        };
+        let of = |season, kinds: &[(Kind, usize)]| headline(season, &[], kinds, Language::English);
         assert_eq!(of(Season::Winter, &[(Sunny, 8), (Overcast, 4), (Rain, 2)]), "A calm winter, no storms");
         assert_eq!(of(Season::Winter, &[(Sunny, 12), (Overcast, 2)]), "Lots of sun, no storms");
         assert_eq!(of(Season::Spring, &[(Sunny, 5), (Clouds, 4), (Shower, 4), (Thunder, 1)]), "A spring like most");

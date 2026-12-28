@@ -272,7 +272,7 @@ impl Kept {
     /// As its file has it.
     pub fn to_text(&self) -> String {
         let mut text = String::from(
-            "; VarIable Weather Everywhere: which alerts it has told of whole days, so that they don't come again after a restart.\n\
+            "; Weather Evolved: which alerts it has told of whole days, so that they don't come again after a restart.\n\
              ; Written by the mod. Times are in-game minutes, and days are counted.\n",
         );
         let mut line = |key: &str, value: String| text += &format!("{key} = {value}\n");

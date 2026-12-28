@@ -432,7 +432,7 @@ mod tests {
     fn the_file_is_written_in_place() {
         let folder = std::env::temp_dir().join(format!("weather-settings-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let path = folder.join("VarIableWeather.ini");
+        let path = folder.join("WeatherEvolved.ini");
         // Missing: with the defaults.
         save(&path, &one("mixes", "0")).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), DEFAULT_INI.replace("\nmixes = 33\n", "\nmixes = 0\n"));

@@ -195,7 +195,7 @@ pub fn key_down(vk: u32) -> bool {
 
 /// Tells the player a development key was taken.
 pub fn key_taken() {
-    crate::pengvin::toast("VarIable Weather: key taken");
+    crate::pengvin::toast("Weather Evolved: key taken");
 }
 
 /// Shows a line on the screen for a while.

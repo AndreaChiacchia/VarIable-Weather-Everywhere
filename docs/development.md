@@ -10,15 +10,15 @@ On Linux it needs only Rust:
 scripts/package.sh
 ```
 
-This runs the tests, builds `target/release/libVarIableWeather.so`, and puts the mod's folder in
-`dist/VarIableWeather/` and, if `zip` is installed, `VarIableWeather-<version>-pengvin.zip` beside it.
+This runs the tests, builds `target/release/libWeatherEvolved.so`, and puts the mod's folder in
+`dist/WeatherEvolved/` and, if `zip` is installed, `WeatherEvolved-<version>-pengvin.zip` beside it.
 
 On Windows it needs Rust (MSVC toolchain) and the Visual Studio C++ build tools (for MinHook and
 `guard.c`). See [windows.md](windows.md) first:
 
 ```powershell
 cargo test --release
-cargo build --release          # target\release\VarIableWeather.dll
+cargo build --release          # target\release\WeatherEvolved.dll
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the files to copy
 ```
 
@@ -93,7 +93,8 @@ from the end.
 
 `examples/simulate.rs` has no seasons. `examples/seasons.rs` plays years of them, and tells for each season how much
 sun, rain and storms it has, how many stormy days (the 5th, 10th, 50th, 90th and 95th of 100 years), storms out of the
-sun, cold fronts, and how many hours of play lie between two tropical storms and two hurricanes:
+sun, cold fronts, and how many hours of play lie between two tropical storms and two hurricanes. At the end it has what
+the seasons are known for: how many are known for each mood, and what those are like against the others:
 
 ```sh
 cargo run --release --example seasons -- 250 14 high 25 20
@@ -101,8 +102,9 @@ cargo run --release --example seasons -- 250 14 high 25 20
 
 The values are the years (a hundred take about 50 seconds), the days in a season (`0`: no seasons, to compare),
 `variance`, `fair_share` and `light_share`. After a change of the odds in `src/season.rs`, put what it says into
-`Cycle::against_the_year`, which the season's page goes by, into `USUAL` in `src/app/recap.rs` (the line "of 14 days"),
-and into [weather.md](weather.md#the-seasons).
+`Cycle::against_the_year`, which the season's page goes by, into `USUAL` and `usual_share` in `src/app/recap.rs` (the
+lines "of 14 days" and "the weathers of each"), and into [weather.md](weather.md#the-seasons), and add one to `ODDS` in
+`src/flow.rs`, so that the days that aren't sure yet are drawn anew.
 
 `examples/clock_speeds.rs` plays the weather by a game's clock that runs as unevenly as the real one. It
 shows how long weathers and changes last in play by day and by night, and whether the hours told stay and
@@ -114,7 +116,7 @@ cargo run --release --example clock_speeds -- medium 40 1 60
 
 ## Development mode
 
-Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
+Set `dev = 1` in `WeatherEvolved.ini` to see the mod working straight away:
 
 * With `fast = 1`, the mod's timing runs twice as fast, and fades take about half as long (20–30
   seconds with `fades = even`).

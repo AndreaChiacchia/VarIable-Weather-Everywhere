@@ -5,15 +5,15 @@
 
 use std::collections::HashMap;
 
-use VarIableWeather::app::alerts::{Alerts, Topic};
-use VarIableWeather::app::outlook::Outlook;
-use VarIableWeather::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
-use VarIableWeather::app::words::Language;
-use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
-use VarIableWeather::clock::Hours;
-use VarIableWeather::config;
-use VarIableWeather::heat::{ByHour, Heat};
-use VarIableWeather::moon::Moon;
+use WeatherEvolved::app::alerts::{Alerts, Topic};
+use WeatherEvolved::app::outlook::Outlook;
+use WeatherEvolved::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
+use WeatherEvolved::app::words::Language;
+use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
+use WeatherEvolved::clock::Hours;
+use WeatherEvolved::config;
+use WeatherEvolved::heat::{ByHour, Heat};
+use WeatherEvolved::moon::Moon;
 
 /// Real ms from one tick to the next, how long an in-game minute is, and how often the alerts look.
 const TICK_MS: u64 = 1_000;

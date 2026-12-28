@@ -344,26 +344,45 @@ impl Language {
         }
     }
 
-    /// What is special about one season.
-    pub const fn season_like(self, season: Season, mood: Mood) -> &'static str {
-        match (season, mood) {
-            (Season::Winter, Mood::Stormy) => self.say("A stormy winter", "Inverno agitato"),
-            (Season::Winter, Mood::Calm) => self.say("A calm winter", "Inverno tranquillo"),
-            (Season::Winter, Mood::Sunny) => self.say("A sunny winter", "Inverno soleggiato"),
-            (Season::Winter, Mood::Grey) => self.say("A grey winter", "Inverno grigio"),
-            (Season::Spring, Mood::Stormy) => self.say("A stormy spring", "Primavera agitata"),
-            (Season::Spring, Mood::Calm) => self.say("A calm spring", "Primavera tranquilla"),
-            (Season::Spring, Mood::Sunny) => self.say("A sunny spring", "Primavera di sole"),
-            (Season::Spring, Mood::Grey) => self.say("A grey spring", "Primavera grigia"),
-            (Season::Summer, Mood::Stormy) => self.say("A stormy summer", "Un'estate agitata"),
-            (Season::Summer, Mood::Calm) => self.say("A calm summer", "Un'estate tranquilla"),
-            (Season::Summer, Mood::Sunny) => self.say("A sunny summer", "Un'estate di sole"),
-            (Season::Summer, Mood::Grey) => self.say("A grey summer", "Un'estate grigia"),
-            (Season::Autumn, Mood::Stormy) => self.say("A stormy autumn", "Autunno agitato"),
-            (Season::Autumn, Mood::Calm) => self.say("A calm autumn", "Autunno tranquillo"),
-            (Season::Autumn, Mood::Sunny) => self.say("A sunny autumn", "Autunno di sole"),
-            (Season::Autumn, Mood::Grey) => self.say("A grey autumn", "Autunno grigio"),
+    /// What is special about one season, the most of it first: "A foggy and grey autumn".
+    pub fn season_like(self, season: Season, moods: &[Mood]) -> String {
+        // (Spring and summer are female in Italian.)
+        let female = matches!(season, Season::Spring | Season::Summer);
+        let words: Vec<&str> = moods.iter().map(|&mood| self.mood(mood, female)).collect();
+        let vowel = |word: &str| word.starts_with(['a', 'e', 'i', 'o', 'u']);
+        match self {
+            English => {
+                let like = words.join(" and ");
+                format!("{} {like} {}", if vowel(&like) { "An" } else { "A" }, self.season(season).to_lowercase())
+            }
+            Italian => {
+                let like = words.iter().skip(1).fold(words.first().map_or(String::new(), |w| w.to_string()), |like, word| {
+                    format!("{like} {} {word}", if word.starts_with('e') { "ed" } else { "e" })
+                });
+                format!("{} {like}", if season == Season::Summer { "Un'estate" } else { self.season(season) })
+            }
         }
+    }
+
+    const fn mood(self, mood: Mood, female: bool) -> &'static str {
+        let (english, him, her) = match mood {
+            Mood::Stormy => ("stormy", "agitato", "agitata"),
+            Mood::Calm => ("calm", "tranquillo", "tranquilla"),
+            Mood::Sunny => ("sunny", "soleggiato", "soleggiata"),
+            Mood::Grey => ("grey", "grigio", "grigia"),
+            Mood::Foggy => ("foggy", "nebbioso", "nebbiosa"),
+            Mood::Showery => ("showery", "di rovesci", "di rovesci"),
+            Mood::Hazy => ("hazy", "afoso", "afosa"),
+            Mood::Tropical => ("tropical", "tropicale", "tropicale"),
+            Mood::Electric => ("electric", "elettrico", "elettrica"),
+            Mood::Crisp => ("crisp", "frizzante", "frizzante"),
+            Mood::Mild => ("mild", "mite", "mite"),
+            Mood::Dramatic => ("dramatic", "suggestivo", "suggestiva"),
+            Mood::Early => ("early", "precoce", "precoce"),
+            Mood::Late => ("late", "tardivo", "tardiva"),
+            Mood::Drizzly => ("drizzly", "piovigginoso", "piovigginosa"),
+        };
+        self.say(english, if female { her } else { him })
     }
 
     pub const fn season_like_most(self, season: Season) -> &'static str {
@@ -727,6 +746,19 @@ mod tests {
         assert_eq!(How::From.with(&t("21:01", None)), "dalle 21:01");
         assert_eq!(Italian.around(&t("01:10", None)), "Verso l'01:10");
         assert_eq!(Italian.take_cover(&t("1:00", Some("AM"))), "Al riparo entro l'1:00 AM");
+    }
+
+    #[test]
+    fn a_season_is_told_with_what_it_is_known_for() {
+        for (season, moods, english, italian) in [
+            (Season::Winter, &[Mood::Calm][..], "A calm winter", "Inverno tranquillo"),
+            (Season::Summer, &[Mood::Electric], "An electric summer", "Un'estate elettrica"),
+            (Season::Autumn, &[Mood::Grey, Mood::Foggy], "A grey and foggy autumn", "Autunno grigio e nebbioso"),
+            (Season::Spring, &[Mood::Early, Mood::Showery], "An early and showery spring", "Primavera precoce e di rovesci"),
+            (Season::Summer, &[Mood::Tropical, Mood::Electric], "A tropical and electric summer", "Un'estate tropicale ed elettrica"),
+        ] {
+            assert_eq!((English.season_like(season, moods).as_str(), Italian.season_like(season, moods).as_str()), (english, italian));
+        }
     }
 
     #[test]
