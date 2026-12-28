@@ -109,6 +109,9 @@ pub struct Config {
     pub schedule: bool,
     /// One weather all the time instead of spells, or a mix of two.
     pub force: Option<(Weather, Option<Partner>)>,
+    /// That is hail: a heavy shower, with the game's effect for hail over it if `hail` is on.
+    pub force_hail: bool,
+    pub hail: bool,
     /// Development: fast clock, hotkeys, a detailed log.
     pub dev: bool,
     /// With `dev`: the mod's timing runs twice as fast.
@@ -175,6 +178,8 @@ impl Default for Config {
             sleep: true,
             schedule: true,
             force: None,
+            force_hail: false,
+            hail: false,
             dev: false,
             dev_fast: true,
             dev_tour: None,
@@ -343,6 +348,10 @@ schedule = 1
 ; Story missions still get their own weather. none = the spells as usual, from where they were.
 force = none
 
+; 1 = force = Hail brings hail, by an effect of the game's that it doesn't use itself. To try it: the spells
+; have no hail. 0 = no hail: force = Hail is a heavy shower then.
+hail = 0
+
 [alerts]
 ; Alerts of the weather to come, on the phone: a small notification at the bottom right, in the game's
 ; language, and a red dot on Weather+ until you open it. They need phone_app = 1. Missions have none.
@@ -488,6 +497,9 @@ fn weather_or_mix(v: &str) -> Option<(Weather, Option<Partner>)> {
     (weather != other).then_some((weather, Some(Partner { weather: other, percent: percent as u8, swing: 0, seed: 0 })))
 }
 
+/// The weather that `force = Hail` holds, with the hail over it.
+const HAIL_FALLS_FROM: &str = "Mixed-sky shower (heavy)";
+
 /// How long spells were, least and most, in the settings file up to 1.0.0.
 const OLD_SPELL_MINUTES: (u64, u64) = (10, 90);
 
@@ -554,12 +566,16 @@ pub fn set(c: &mut Config, key: &str, v: &str) -> Option<bool> {
         "schedule" => flag(v).map(|b| c.schedule = b).is_some(),
         "force" => {
             if v.eq_ignore_ascii_case("none") || v.is_empty() || v == "0" {
-                c.force = None;
+                (c.force, c.force_hail) = (None, false);
+                true
+            } else if v.eq_ignore_ascii_case("hail") {
+                (c.force, c.force_hail) = (Weather::parse(HAIL_FALLS_FROM).map(|w| (w, None)), true);
                 true
             } else {
-                weather_or_mix(v).map(|w| c.force = Some(w)).is_some()
+                weather_or_mix(v).map(|w| (c.force, c.force_hail) = (Some(w), false)).is_some()
             }
         }
+        "hail" => flag(v).map(|b| c.hail = b).is_some(),
         "dev" => flag(v).map(|b| c.dev = b).is_some(),
         "fast" => flag(v).map(|b| c.dev_fast = b).is_some(),
         "tour" => Tour::parse(v).map(|t| c.dev_tour = t).is_some(),
@@ -653,6 +669,24 @@ mod tests {
         for v in ["Clouds + Clouds", "Clouds +", "Clouds 120 + Rain", "Clouds + Banana", "Clouds + Rain + Fog", "Clouds 0 + Rain 0", "Clouds 60"] {
             assert_eq!(forced(v), None, "{v}");
         }
+    }
+
+    #[test]
+    fn hail_can_be_forced_and_has_a_switch() {
+        let mut p = Vec::new();
+        let of = |text: &str, p: &mut Vec<String>| {
+            let c = parse(text, p);
+            (c.force.map(|(w, with)| (w.name(), with.is_some())), c.force_hail, c.hail)
+        };
+        let shower = Some(("Mixed-sky shower (heavy)".to_string(), false));
+        assert_eq!(of("", &mut p), (None, false, false));
+        assert_eq!(of("force = Hail\n", &mut p), (shower.clone(), true, false));
+        assert_eq!(of("force = hail ; to try it\nhail = 1\n", &mut p), (shower.clone(), true, true));
+        assert_eq!(of("hail = 1\n", &mut p), (None, false, true));
+        assert_eq!(of("force = Hail\nforce = none\n", &mut p), (None, false, false));
+        assert_eq!(of("force = Hail\nforce = Mixed-sky shower (heavy)\n", &mut p), (shower, false, false));
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!((of("force = Hail 50% + Sunny\nforce = Hail (summer)\nhail = some\n", &mut p), p.len()), ((None, false, false), 3));
     }
 
     #[test]

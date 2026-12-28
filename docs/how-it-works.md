@@ -294,6 +294,12 @@ for certain missions (`AM_MISSION_...`), one to measure colours by, and 15 from 
 among them `HAIL` and `SandStorm`. "hail" is another name too, for a type `AM_Hail` that the game hasn't got, so the tour
 holds that one by its place in the table.
 
+`HAIL` has no hail in it: its preset file has `gpu_fx_hail` at 0. But the game's files have a layer that no type uses,
+`W_MOD_misc_Hail`, with hail and dense, heavy rain. For `force = Hail` with `hail = 1` the mod (`src/hail.rs`) lays it over
+a heavy shower with `SET_TIMECYCLE_MODIFIER`, as [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) found and
+PengVIn's Cheat Menu does too. The game has room for one such layer. The mod takes it only while it is free, clears only
+its own, and lets go of it in missions. The log has lines that begin with "hail:".
+
 ## Missions
 
 Missions are recognised by the game's mission flag (`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets),

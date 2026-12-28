@@ -394,7 +394,15 @@ pub mod id {
     /// `(i32 sound)`.
     pub const SOUND_CLEANUP: u64 = 0x0640_0395_7193_92FD;
 
-    pub const ALL: [(u64, &str); 41] = [
+    /// `(u32 hash)`: lays a preset layer of the game's over the sky ([`crate::hail`]); there is room for one.
+    pub const SET_TIMECYCLE_MODIFIER: u64 = 0xDF6B_189F_EBC2_F881;
+    /// `(f32)`: how much of it.
+    pub const SET_TIMECYCLE_MODIFIER_STRENGTH: u64 = 0x3AB3_C0C8_0248_B363;
+    /// `() -> i32`: which one there is, negative for none.
+    pub const GET_TIMECYCLE_MODIFIER_INDEX: u64 = 0x6C1D_4C2C_58FA_C6BD;
+    pub const CLEAR_TIMECYCLE_MODIFIER: u64 = 0x29CB_6E04_F1C0_B50D;
+
+    pub const ALL: [(u64, &str); 45] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -436,6 +444,10 @@ pub mod id {
         (SOUND_PLAY, "SOUND_PLAY"),
         (SOUND_STOP, "SOUND_STOP"),
         (SOUND_CLEANUP, "SOUND_CLEANUP"),
+        (SET_TIMECYCLE_MODIFIER, "SET_TIMECYCLE_MODIFIER"),
+        (SET_TIMECYCLE_MODIFIER_STRENGTH, "SET_TIMECYCLE_MODIFIER_STRENGTH"),
+        (GET_TIMECYCLE_MODIFIER_INDEX, "GET_TIMECYCLE_MODIFIER_INDEX"),
+        (CLEAR_TIMECYCLE_MODIFIER, "CLEAR_TIMECYCLE_MODIFIER"),
     ];
 }
 

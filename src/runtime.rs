@@ -17,6 +17,7 @@ use crate::config::{Config, Tour as WhichTour};
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::heat::{self, Heat};
+use crate::hail::{self, Hail};
 use crate::left_sky::{self, Do, LeftSky, Phase};
 use crate::moon;
 use crate::names::Names;
@@ -120,6 +121,7 @@ pub struct Runtime {
     pub moon: moon::Watch,
     /// Sunrise and sunset, moved to those of the season.
     pub sun: Sun,
+    hail: Hail,
     last_clouds: u64,
     seed: u64,
     possible: bool,
@@ -316,6 +318,25 @@ fn remember(list: &mut VecDeque<Left>, one: Left, speed: u64) {
     }
 }
 
+/// The place for a layer over the sky, by the game's commands. (The mod can do without all four.)
+struct Layers<'a>(&'a mut game::Natives);
+
+impl hail::Place for Layers<'_> {
+    fn layer(&mut self) -> Option<i32> {
+        // SAFETY: on the tick (a game script thread); no arguments. So too below, with the arguments each takes.
+        unsafe { self.0.ask(id::GET_TIMECYCLE_MODIFIER_INDEX, &[]) }.map(|r| r[0] as i32)
+    }
+    fn put(&mut self, layer: u32) {
+        unsafe { self.0.ask(id::SET_TIMECYCLE_MODIFIER, &[game::u32_arg(layer)]) };
+    }
+    fn strength(&mut self, strength: f32) {
+        unsafe { self.0.ask(id::SET_TIMECYCLE_MODIFIER_STRENGTH, &[game::f32_arg(strength)]) };
+    }
+    fn clear(&mut self) {
+        unsafe { self.0.ask(id::CLEAR_TIMECYCLE_MODIFIER, &[]) };
+    }
+}
+
 /// Game memory for the rain fix: guarded reads and an atomic swap.
 struct GameMem;
 
@@ -361,6 +382,7 @@ impl Runtime {
             clouds: None,
             moon: moon::Watch::default(),
             sun: Sun::default(),
+            hail: Hail::default(),
             last_clouds: 0,
             possible: false,
             weather: None,
@@ -823,6 +845,11 @@ impl Runtime {
                 if self.index.contains_key(&k) && partner.is_none_or(|p| self.index.contains_key(&p.weather)) {
                     (engine.forced, engine.forced_partner) = (Some(k), partner);
                     log!("force = {name}: holding it all the time instead of the spells");
+                    match (self.cfg.force_hail, self.cfg.hail) {
+                        (true, true) => log!("(that is force = Hail, and hail = 1: the hail falls from it)"),
+                        (true, false) => log!("(that is force = Hail, but without hail: the setting hail is 0)"),
+                        _ => {}
+                    }
                 } else {
                     log!("force = {name}: not in this game, the spells run instead");
                 }
@@ -1187,6 +1214,20 @@ impl Runtime {
         let lines = self.sun.tick(sun::Now { ms: now, game_min, unseen }, want, || eng.season_days(), || season_of(n));
         for line in lines {
             log!("{line}");
+        }
+    }
+
+    /// The hail over the shower that `force = Hail` holds.
+    fn keep_hail(&mut self, now: u64, quiet: bool) {
+        let mission = self.mission_busy || self.mission == Mission::Yes;
+        let up = self.weather.as_ref().is_some_and(|w| w.on && w.forced.is_some() && w.holding());
+        let want = self.cfg.hail && self.cfg.force_hail && self.data_ready && up && !mission && self.tour.is_none();
+        if want && quiet {
+            return;
+        }
+        if let Some(line) = self.hail.tick(want, now, &mut Layers(&mut self.n)) {
+            let rain = self.eng.rain_now().map_or(String::new(), |r| format!(" (rain at the camera: {r:.2})"));
+            log!("hail: {line}{rain}");
         }
     }
 
@@ -2228,6 +2269,7 @@ impl Runtime {
         self.keep_schedule(moved.is_some() || self.jumped.is_some(), skipped);
         self.settle_chapter(now, quiet, clock_min);
         self.keep_sun(now, game_min, quiet);
+        self.keep_hail(now, quiet);
         if moved.is_some() {
             return; // what was read before may no longer hold
         }

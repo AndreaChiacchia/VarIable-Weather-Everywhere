@@ -121,6 +121,7 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `sleep` | `1` | The weather moves on while you sleep or skip time. `0`: it waits for you. |
 | `schedule` | `1` | Keep a readable [schedule](#files) of the weather. `0`: no such file. |
 | `force` | `none` | One weather all the time, such as `Thunderstorm` or `Shower (thin, summer)` ([all names](docs/weather.md#names-of-the-weathers)), or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |
+| `hail` | `0` | `1`: `force = Hail` brings hail, to try it. The spells have none. |
 | `dev` | `0` | [Development mode](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md): keys to change the weather, and a detailed log. |
 
 ## Files
