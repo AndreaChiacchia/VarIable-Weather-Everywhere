@@ -4,7 +4,8 @@ How Weather Evolved works, what its weather is like, and what to keep in mind wh
 are in [weather.md](weather.md) (how it plays), [how-it-works.md](how-it-works.md) (what it does inside the game) and
 [development.md](development.md) (building, tests, tools).
 
-State: 1.2.0, not released yet. The seasons haven't been tried in the game so far.
+State: 1.2.0, not released yet. The seasons have had their first runs in the game, but much is still to be
+checked there.
 
 1. [What it does](#what-it-does)
 2. [How a weather is drawn](#how-a-weather-is-drawn)
@@ -102,9 +103,12 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 * **Hurricanes** and tropical storms are likeliest from late summer to the middle of autumn (`tropics`), and rare but
   possible in the rest of the year. Over a year there is a hurricane about every 85 hours of play and a tropical storm
   about every 45, with other settings for the spells as well (`Climate::with_tropics`).
-* **Sunrise and sunset** move by some minutes a day, from 7:10 and 17:45 in the middle of winter to 6:26 and 20:29 in the
-  middle of summer (`src/sun.rs`). Whether the game leaves these times alone hasn't been seen in play yet. The log
-  tells, in lines that begin with "the sun:".
+* **Sunrise and sunset** move by some minutes a day, from 7:10 and 17:45 in the middle of winter to 6:40 and 20:10 in the
+  middle of summer, the longest day that the game's sky can have. The game works its sun out in each frame, from the day
+  of the year and from when it is noon on it. So the mod writes those two (`Day::of` in `src/sun.rs`), once a night with
+  the sun deep under the ground, or on a dark screen. (Times written straight into the sky were gone within a tenth of a
+  second.) This has run only on a model of the game so far. The log tells how it goes, in lines that begin with "the
+  sun:". The game's moon never sets and is the same every night (`src/moon.rs`).
 * **In Weather+:** a page for the season there is, and "Summer summary" for the one that is over, with a short alert. The
   days for that are kept in a file of their own, `WeatherEvolved.days` (`src/app/recap.rs`). Nothing in the plan goes
   by it.
