@@ -500,13 +500,22 @@ impl Report {
         self.seasons.map(|seasons| seasons.cycle.at(min, DAY))
     }
 
-    /// The next cold front as far as is known, or the one that goes through now: when it comes, the number of its
-    /// winter, and the weathers of it that are still to come.
-    pub fn cold_front(&self) -> Option<(i64, i64, impl Iterator<Item = &Sky>)> {
-        let behind = self.spans.windows(2).position(|s| {
+    /// The cold fronts as far as is known, one that goes through now among them: the last weather of each.
+    fn cold_fronts(&self) -> impl Iterator<Item = usize> {
+        self.spans.windows(2).enumerate().filter(|(_, s)| {
             let season = self.season(s[1].from).map(Spot::season);
             season.is_some_and(|season| s[0].spell.zip(s[1].spell).is_some_and(|(a, b)| is_cold_front(season, a, b)))
-        })?;
+        }).map(|(i, _)| i)
+    }
+
+    /// When the skies clear behind each of them.
+    pub fn fronts_end(&self) -> impl Iterator<Item = i64> {
+        self.cold_fronts().map(|i| self.spans[i + 1].from)
+    }
+
+    /// The next of them: when it comes, the number of its winter, and the weathers of it that are still to come.
+    pub fn cold_front(&self) -> Option<(i64, i64, impl Iterator<Item = &Sky>)> {
+        let behind = self.cold_fronts().next()?;
         let first = self.spans[..=behind].iter().rposition(|s| s.spell != self.spans[behind].spell).map_or(0, |i| i + 1);
         let skies = self.spans[first..=behind].iter().filter_map(|s| s.sky.as_ref());
         Some((self.spans[first].from, self.season(self.spans[behind + 1].from)?.number, skies))

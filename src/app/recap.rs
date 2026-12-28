@@ -4,7 +4,7 @@
 use super::draw::Icon;
 use super::report::{DAY, Report, Sky, Sort, UP, Whose};
 use super::words::Language;
-use crate::brain::Kind;
+use crate::brain::{Kind, SpellKind};
 use crate::heat::Heat;
 use crate::season::{Cycle, Mood, Season, Unlike};
 
@@ -41,6 +41,9 @@ const fn usual_share(mood: Mood) -> [f64; 4] {
     }
 }
 
+/// So many cold fronts a winter has as a rule, in 14 days. From the same years.
+const FRONTS: f64 = 1.5;
+
 /// A weather there was, by the minutes of its season.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Piece {
@@ -62,6 +65,8 @@ struct Kept {
     days: u32,
     /// One after the other. There are gaps where missions had their own weather, or the player wasn't there.
     pieces: Vec<Piece>,
+    /// The minutes at which the skies cleared behind a winter's cold fronts.
+    fronts: Vec<i64>,
 }
 
 /// The weathers there were in this season and in the one before it. It goes by the day of the season, not by the game's
@@ -90,10 +95,11 @@ fn heat_of(sky: &Sky, from: i64, to: i64, metric: bool) -> Option<(f32, f32)> {
 }
 
 impl Kept {
-    /// Nothing after this minute has been yet: an older save.
-    fn cut(&mut self, now: i64) {
+    /// Nothing after this minute has been yet: an older save. (A cold front may have, until `clear`.)
+    fn cut(&mut self, now: i64, clear: i64) {
         self.pieces.retain(|p| p.from < now);
         self.pieces.iter_mut().for_each(|p| p.to = p.to.min(now));
+        self.fronts.retain(|&end| end <= clear);
     }
 
     /// Adds what is new of it. (Each day has its own pieces, because each has its own warmth.)
@@ -131,8 +137,15 @@ impl Kept {
     /// the days tell.)
     fn was(&self, mood: Mood) -> bool {
         let long = |is: &dyn Fn(Kind) -> bool| self.pieces.iter().filter(|p| is(p.kind)).map(|p| p.to - p.from).sum::<i64>() as f64;
+        // More fronts than usual, or fewer?
+        let fronts = || {
+            let known = (0..self.days as i64).filter(|&day| self.day(day).is_some()).count() as f64;
+            (self.fronts.len() as f64 * 14.0).total_cmp(&(FRONTS * known))
+        };
         match mood {
             Mood::Stormy | Mood::Calm | Mood::Sunny | Mood::Grey => false,
+            Mood::Crisp => fronts().is_gt(),
+            Mood::Mild => fronts().is_lt(),
             _ if mood.weathers().is_empty() => true,
             _ => long(&|k| mood.weathers().contains(&k)) * 100.0 > usual_share(mood)[self.number.rem_euclid(4) as usize] * long(&|_| true),
         }
@@ -163,7 +176,10 @@ impl Diary {
         let now = cycle.at(r.now, DAY).number;
         // (With another length its days are other ones.)
         self.seasons.retain(|s| s.number == now && s.days == cycle.days || s.number == now - 1);
-        self.seasons.iter_mut().filter(|s| s.number == now).for_each(|s| s.cut(gone(r.now)));
+        // (While the skies clear behind a front, the spell told is the one behind it already, and the front none of those to
+        // come. It is still the one told before that.)
+        let clears = r.spans.get(1).filter(|_| r.spans[0].spell != Some(SpellKind::StormSystem)).map_or(0, |next| next.from + HOUR - r.now);
+        self.seasons.iter_mut().filter(|s| s.number == now).for_each(|s| s.cut(gone(r.now), gone(r.now) + clears));
         for (from, to, sky) in &r.before {
             // (Each part in its own day, and so in its own season.)
             let mut at = *from;
@@ -173,15 +189,24 @@ impl Diary {
                 at = next;
             }
         }
+        // (Also those to come, for as long as they are told: they may go through while the player sleeps.)
+        for end in r.fronts_end().filter(|&end| end > r.now && end <= r.end && cycle.at(end, DAY).number == now) {
+            self.season(now, cycle.days).fronts.push(gone(end));
+        }
         self.seasons.retain(|s| s.number == now || s.number == now - 1);
     }
 
-    fn add(&mut self, cycle: &Cycle, number: i64, gone: i64, min: std::ops::Range<i64>, sky: &Sky, metric: bool) {
+    /// What is kept of this season, from now on if there is nothing yet.
+    fn season(&mut self, number: i64, days: u32) -> &mut Kept {
         let i = self.seasons.iter().position(|s| s.number == number).unwrap_or_else(|| {
-            self.seasons.push(Kept { number, days: cycle.days, pieces: Vec::new() });
+            self.seasons.push(Kept { number, days, pieces: Vec::new(), fronts: Vec::new() });
             self.seasons.len() - 1
         });
-        let kept = &mut self.seasons[i];
+        &mut self.seasons[i]
+    }
+
+    fn add(&mut self, cycle: &Cycle, number: i64, gone: i64, min: std::ops::Range<i64>, sky: &Sky, metric: bool) {
+        let kept = self.season(number, cycle.days);
         let (from, to) = (gone.max(kept.known_to()), gone + min.end - min.start);
         if from < to && kept.days == cycle.days {
             let heat = heat_of(sky, min.start + from - gone, min.end, metric);
@@ -209,7 +234,8 @@ impl Diary {
     pub fn to_text(&self) -> String {
         let mut text = String::from(
             "; Weather Evolved: what the weather was like in this season and the one before it, for the recap in Weather+.\n\
-             ; Written by the mod. A season is its number and how many days it has, a weather goes from one minute of it to another.\n",
+             ; Written by the mod. A season is its number and how many days it has, a weather goes from one minute of it to another.\n\
+             ; The skies clear behind a cold front at the minute it has.\n",
         );
         for s in &self.seasons {
             text += &format!("season = {} {}\n", s.number, s.days);
@@ -218,6 +244,7 @@ impl Diary {
                 let heat = p.heat.map_or(String::new(), |(low, high)| format!(" {low:.1} {high:.1}"));
                 text += &format!("was = {} {} {:?} {wet}{heat}\n", p.from, p.to, p.kind);
             }
+            s.fronts.iter().for_each(|end| text += &format!("front = {end}\n"));
         }
         text
     }
@@ -231,7 +258,7 @@ impl Diary {
             match key.trim() {
                 "season" => {
                     let days = number(1).and_then(|n| u32::try_from(n).ok()).filter(|n| crate::season::DAYS.contains(n));
-                    diary.seasons.extend(number(0).zip(days).map(|(number, days)| Kept { number, days, pieces: Vec::new() }));
+                    diary.seasons.extend(number(0).zip(days).map(|(number, days)| Kept { number, days, pieces: Vec::new(), fronts: Vec::new() }));
                 }
                 "was" => {
                     let (Some(from), Some(to), Some(kept)) = (number(0), number(1), diary.seasons.last_mut()) else { continue };
@@ -240,6 +267,12 @@ impl Diary {
                     let degrees = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok()).filter(|t| (-50.0..80.0).contains(t));
                     if (kept.known_to()..kept.days as i64 * DAY).contains(&from) && from < to && to <= kept.days as i64 * DAY {
                         kept.pieces.push(Piece { from, to, kind, rains: wet != "dry", storms: wet == "storm", heat: degrees(4).zip(degrees(5)) });
+                    }
+                }
+                "front" => {
+                    let Some((end, kept)) = number(0).zip(diary.seasons.last_mut()) else { continue };
+                    if (0..kept.days as i64 * DAY).contains(&end) && kept.fronts.last().is_none_or(|&last| last < end) {
+                        kept.fronts.push(end);
                     }
                 }
                 _ => {}
@@ -674,13 +707,18 @@ pub mod tests {
 
     /// Played on from this in-game minute to that one, a look every so many, under a weather by the hour.
     fn play(diary: &mut Diary, cycle: Cycle, minutes: std::ops::Range<i64>, every: usize, weather: impl Fn(i64) -> Kind) -> Report {
+        play_with(diary, cycle, minutes, every, weather, |_, _| None)
+    }
+
+    /// The same with the spells: the one of an hour, as it is told at a minute.
+    fn play_with(diary: &mut Diary, cycle: Cycle, minutes: std::ops::Range<i64>, every: usize, weather: impl Fn(i64) -> Kind, spell: impl Fn(i64, i64) -> Option<SpellKind>) -> Report {
         let mut last: Option<Report> = None;
         for now in minutes.step_by(every) {
             let mut r = stormy();
             r.now = now;
             r.seasons = Some(Seasons { cycle, sun: true, own: true, hurricanes: true });
             r.spans = (0..60).map(|i| (now.div_euclid(HOUR) + i) * HOUR).map(|from| (from, Sky { heat: ByHour::new(crate::brain::joaat("am_sunny_su"), None, 0, false).map(Heat::ByHour), ..sky(weather(from), None, 0) }))
-                .map(|(from, sky)| crate::app::report::Span { from: from.max(now), play: 0, sky: Some(sky), spell: None }).collect();
+                .map(|(from, sky)| crate::app::report::Span { from: from.max(now), play: 0, sky: Some(sky), spell: spell(now, from) }).collect();
             r.end = now + 2 * DAY;
             last.iter().for_each(|last| r.remember(last, 0));
             diary.look(&r);
@@ -729,6 +767,39 @@ pub mod tests {
     }
 
     #[test]
+    fn a_winter_is_told_as_crisp_or_mild_by_its_cold_fronts() {
+        let start = NOW.div_euclid(DAY) * DAY;
+        let of = |mood: Mood| (1..).map(|year| Cycle { start, number: 4 * year, days: 14, first: First::Chapter }).find(|c| c.known_for(start, DAY) == [mood]).unwrap();
+        // Storm systems of twelve hours from noon of these days on, with clear skies behind them.
+        let fronts = |diary: &mut Diary, cycle: Cycle, days: &[i64], minutes: std::ops::Range<i64>, every: usize| {
+            let storms = |min: i64| days.iter().any(|day| (12..24).contains(&((min - start).div_euclid(HOUR) - day * 24)));
+            // (In its last hour the change to those has begun, so it is told as theirs once it is there.)
+            let spell = |now: i64, from: i64| if storms(from) && (from > now || storms(from + HOUR)) { SpellKind::StormSystem } else { SpellKind::Fair };
+            play_with(diary, cycle, minutes, every, |min| if storms(min) { Rain } else { Sunny }, |now, from| Some(spell(now, from)))
+        };
+        let told = |mood: Mood, days: &[i64]| {
+            let mut diary = Diary::default();
+            let r = fronts(&mut diary, of(mood), days, start..start + 14 * DAY + 60, 30);
+            assert_eq!(Diary::parse(&diary.to_text()), diary);
+            assert_eq!(diary.seasons[0].fronts, days.iter().map(|day| (day + 1) * DAY).collect::<Vec<_>>());
+            diary.recap(&r).unwrap().known
+        };
+        assert_eq!((told(Mood::Crisp, &[]), told(Mood::Crisp, &[4])), (vec![], vec![]));
+        assert_eq!((told(Mood::Crisp, &[4, 9]), told(Mood::Mild, &[4, 9])), (vec![Mood::Crisp], vec![]));
+        assert_eq!((told(Mood::Mild, &[4]), told(Mood::Mild, &[])), (vec![Mood::Mild], vec![Mood::Mild]));
+        // One that went through while the player slept counts, and one of an older save that is still to come once.
+        let mut diary = Diary::default();
+        fronts(&mut diary, of(Mood::Crisp), &[1, 4], start..start + DAY + 600, 30);
+        fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + DAY + 600..start + 3 * DAY + 600, 1_000);
+        fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + 4 * DAY..start + 5 * DAY + 600, 30);
+        assert_eq!(diary.seasons[0].fronts, [2 * DAY, 5 * DAY]);
+        fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + 2 * DAY + 60..start + 2 * DAY + 120, 30);
+        assert_eq!(diary.seasons[0].fronts, [2 * DAY]);
+        fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + 2 * DAY + 60..start + 6 * DAY, 30);
+        assert_eq!(diary.seasons[0].fronts, [2 * DAY, 5 * DAY]);
+    }
+
+    #[test]
     fn the_seasons_that_are_over_for_longer_are_left_out() {
         let start = NOW.div_euclid(DAY) * DAY;
         let cycle = |days: u32| Cycle { start, number: 402, days, first: First::Chapter };
@@ -752,7 +823,8 @@ pub mod tests {
     #[test]
     fn its_file_may_have_anything_in_it() {
         assert_eq!(Diary::parse("; nothing\nseason = x 14\nwas = 1 2 Sunny dry\nseason = 5 3\nseason = 5"), Diary::default());
-        let some = Diary::parse("season = 5 14\nwas = 10 5 Sunny dry\nwas = 0 20 Sunny dry 20 30\nwas = 10 40 Rain rain\nwas = 20 99999 Rain rain\nwas = 30 40 Snow dry\nwas = 50 60 Rain rain 20\n");
+        let some = Diary::parse("season = 5 14\nwas = 10 5 Sunny dry\nwas = 0 20 Sunny dry 20 30\nwas = 10 40 Rain rain\nwas = 20 99999 Rain rain\nwas = 30 40 Snow dry\nwas = 50 60 Rain rain 20\nfront = 70\nfront = 60\nfront = x\nfront = 99999\n");
+        assert_eq!(some.seasons[0].fronts, [70]);
         let pieces: Vec<_> = some.seasons[0].pieces.iter().map(|p| (p.from, p.to, p.kind, p.heat)).collect();
         assert_eq!(pieces, [(0, 20, Sunny, Some((20.0, 30.0))), (50, 60, Rain, None)]);
         assert_eq!(Diary::parse(&some.to_text()), some);

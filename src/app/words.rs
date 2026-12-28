@@ -371,7 +371,7 @@ impl Language {
             Mood::Sunny => ("sunny", "soleggiato", "soleggiata"),
             Mood::Grey => ("grey", "grigio", "grigia"),
             Mood::Foggy => ("foggy", "nebbioso", "nebbiosa"),
-            Mood::Showery => ("showery", "di rovesci", "di rovesci"),
+            Mood::Showery => ("showery", "capriccioso", "capricciosa"),
             Mood::Hazy => ("hazy", "afoso", "afosa"),
             Mood::Tropical => ("tropical", "tropicale", "tropicale"),
             Mood::Electric => ("electric", "elettrico", "elettrica"),
@@ -754,7 +754,7 @@ mod tests {
             (Season::Winter, &[Mood::Calm][..], "A calm winter", "Inverno tranquillo"),
             (Season::Summer, &[Mood::Electric], "An electric summer", "Un'estate elettrica"),
             (Season::Autumn, &[Mood::Grey, Mood::Foggy], "A grey and foggy autumn", "Autunno grigio e nebbioso"),
-            (Season::Spring, &[Mood::Early, Mood::Showery], "An early and showery spring", "Primavera precoce e di rovesci"),
+            (Season::Spring, &[Mood::Early, Mood::Showery], "An early and showery spring", "Primavera precoce e capricciosa"),
             (Season::Summer, &[Mood::Tropical, Mood::Electric], "A tropical and electric summer", "Un'estate tropicale ed elettrica"),
         ] {
             assert_eq!((English.season_like(season, moods).as_str(), Italian.season_like(season, moods).as_str()), (english, italian));

@@ -7580,19 +7580,30 @@ mod tests {
 
     #[test]
     fn hurricanes_and_tropical_storms_come_about_as_often_whatever_the_settings() {
-        use season::Season;
+        use season::{Hurricanes, Season};
         let calmer = Tuning { variance: Variance::Medium, fair_share: 30, ..seasoned(14, Season::Winter) }.with_sun(25, SunnyBreaks::Normal);
         assert_eq!(shipped().storms_against_the_usual(), 1.0);
         assert!((0.5..0.6).contains(&calmer.storms_against_the_usual()));
         for t in [seasoned(14, Season::Winter), calmer] {
             // By the season they come in. (One that is back within six in-game hours is the same.)
             let mut came = [[0; 4]; 2];
+            // The years that the phone calls usual and busy: how many there were, and how many hurricanes.
+            let mut years = [(0, 0); 2];
             for seed in 1..=150 {
                 let mut last = [-DAY_MIN; 2];
-                for p in skies(t, seed, 224) {
+                let (plan, cycle) = skies_and_seasons(t, seed, 224);
+                let year_of = |min: i64| match cycle.unwrap().hurricanes((min.div_euclid(56 * DAY_MIN) * 56 + 42) * DAY_MIN, DAY_MIN) {
+                    Hurricanes::Likelier => Some(0),
+                    Hurricanes::Many => Some(1),
+                    _ => None,
+                };
+                (0..4).filter_map(|year| year_of(year * 56 * DAY_MIN)).for_each(|i| years[i].0 += 1);
+                for p in plan {
                     let is = |k: Kind| p.weather.kind == k || p.partner.is_some_and(|x| x.weather.kind == k && x.percent >= 35);
                     for (i, _) in [Kind::TropicalStorm, Kind::Hurricane].into_iter().enumerate().filter(|&(_, k)| is(k)) {
-                        came[i][(p.start_min / DAY_MIN / 14 % 4) as usize] += (p.start_min > last[i] + DAY_MIN / 4) as usize;
+                        let new = (p.start_min > last[i] + DAY_MIN / 4) as usize;
+                        came[i][(p.start_min / DAY_MIN / 14 % 4) as usize] += new;
+                        year_of(p.start_min).filter(|_| i == 1).into_iter().for_each(|year| years[year].1 += new);
                         last[i] = p.end_min;
                     }
                 }
@@ -7600,6 +7611,9 @@ mod tests {
             // An in-game day is two hours of play.
             let [storms, hurricanes] = came.map(|n| 150 * 224 * 2 / n.iter().sum::<usize>());
             assert!((36..56).contains(&storms) && (70..108).contains(&hurricanes), "{storms} {hurricanes} {came:?}");
+            // A busy year has a good many more than a usual one.
+            let [usual, busy] = years.map(|(years, came)| came as f64 / years as f64);
+            assert!(years[1].0 > 30 && busy > usual * 1.25, "{years:?}");
             // Most in summer and autumn, and in the others too.
             assert!(came.iter().all(|n| n[..2].iter().all(|&few| few > 0 && n[2..].iter().all(|&many| few * 2 < many + 5))), "{came:?}");
         }
