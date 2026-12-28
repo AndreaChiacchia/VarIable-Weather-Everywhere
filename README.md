@@ -95,10 +95,10 @@ The weather comes in **spells** of 20 minutes to 3 hours of play. A spell sets w
 3. **It moves the sky.** Frame by frame, the mod moves the game's own weather along the plan. When a mission sets its
    weather, it lets go, and fades back to the plan afterwards.
 
-One spring day of a simulation, with the hours at which the sky begins to turn:
+One summer day of a simulation, 34 °C hot, with the hours at which the sky begins to turn:
 
-> Misty → 02:00 Overcast and mist → 04:10 Clear → 05:50 Clouds → 07:40 Overcast → 10:50 Dark overcast → 14:00 Thunder →
-> 16:00 Thunder with the sun beside it → 17:40 Sunny → 21:40 High pressure
+> Thunder and rain → 02:10 Thunder → 05:20 Dark overcast → 07:30 Clouds → 10:50 High pressure and clouds → 15:40 Clouds →
+> 17:00 Sunny → 18:30 Sunny, and a thunderstorm that grows out of it → 22:20 Thunderstorm
 
 [The mod in short][overview] has more such days, and the figures of each season. [The weather][weather] tells all of
 how it plays, and [how it works][how] what the mod does inside the game.
