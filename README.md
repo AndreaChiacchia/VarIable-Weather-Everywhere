@@ -36,8 +36,8 @@ there they go on by themselves.
 
 | Season | What it is like | Time with open sky | Stormy days of 14 | Warmest hours |
 |---|---|---|---|---|
-| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 43% | 3 | 25 to 28 °C |
-| **Spring** | Mild and changeable: showers, and sun in between | 34% | 5 | 28 to 29 °C |
+| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 43% | 2 | 25 to 28 °C |
+| **Spring** | Mild and changeable: showers, and sun in between | 34% | 4 | 28 to 29 °C |
 | **Summer** | Hot, with sudden storms straight out of the sun, and a heat wave in some years | 36% | 7 | 32 to 34 °C |
 | **Autumn** | The wettest, often grey and hard to foretell, with late, warm days in some years | 26% | 6 | 29 to 32 °C |
 
