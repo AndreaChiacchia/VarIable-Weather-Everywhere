@@ -1,4 +1,4 @@
-//! `VarIableWeather.state`, beside the DLL: where the weather is (the weather clock, the spell and
+//! `WeatherEvolved.state`, beside the DLL: where the weather is (the weather clock, the spell and
 //! the weather in it) and the plan for what comes, so it carries on after the game is restarted.
 //! Deleting it starts afresh.
 
@@ -94,7 +94,7 @@ pub fn to_text(s: &State) -> String {
         format!("next = {} {} {}{mix}\n", spell_words(p.spell), weather_words(p.weather, p.end_min), p.fade_ms)
     });
     format!(
-        "; VarIable Weather Everywhere: where the weather is, so it carries on after a restart.\n\
+        "; Weather Evolved: where the weather is, so it carries on after a restart.\n\
          ; Written by the mod; delete this file to start the weather afresh.\n\
          ; The weather's own clock, and the game's then (in-game minutes).\n\
          clock = {}\n{time}spell = {spell}\nweather = {weather}\n{mix}stormy_since = {stormy}\nrng = {}\n\
@@ -363,7 +363,7 @@ mod tests {
 
     /// As version 1.0.0 wrote it: an update carries on with its plan, also with other settings.
     const FROM_1_0_0: &str = "\
-; VarIable Weather Everywhere: where the weather is, so it carries on after a restart.
+; Weather Evolved: where the weather is, so it carries on after a restart.
 ; Written by the mod; delete this file to start the weather afresh.
 clock = 71850000
 spell = unsettled 504 1606

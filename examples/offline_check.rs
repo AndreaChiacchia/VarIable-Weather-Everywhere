@@ -5,9 +5,9 @@
 
 use std::collections::HashMap;
 
-use VarIableWeather::brain::{self, Kind};
-use VarIableWeather::clouds;
-use VarIableWeather::game::{self, Image};
+use WeatherEvolved::brain::{self, Kind};
+use WeatherEvolved::clouds;
+use WeatherEvolved::game::{self, Image};
 
 fn u16_at(d: &[u8], o: usize) -> u16 {
     u16::from_le_bytes([d[o], d[o + 1]])

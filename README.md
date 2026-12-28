@@ -121,7 +121,8 @@ default. The weather planned stays as it was ([when it doesn't](#settings)).
 
 **From VarIable Weather Everywhere**, or a version of this mod up to 1.1.0, which had that name: to keep your
 settings, copy your `VarIableWeather.ini` into the `WeatherEvolved` folder as `WeatherEvolved.ini`. Then delete the
-`VarIableWeather` folder, or both mods would run. The weather planned starts afresh.
+`VarIableWeather` folder, or the new mod stays off, and turn the new one on as in step 2. The weather planned starts
+afresh, this once.
 
 **To uninstall**, delete the `WeatherEvolved` folder, and `.pengvin/data/WeatherEvolved/` in the
 mods folder.

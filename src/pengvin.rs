@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::config::Config;
 use crate::phone::Question;
-use crate::{NAME, VERSION, app, game, hook, log, runtime, skip, stand_in};
+use crate::{NAME, OLD_LIBRARY, VERSION, app, game, hook, log, runtime, skip, stand_in};
 
 const ABI_VERSION: u32 = 1;
 
@@ -364,7 +364,7 @@ fn load(h: &HostApi) -> bool {
         log!("the host gave no mod folder: the mod stays off");
         return false;
     };
-    log!("VarIable Weather Everywhere {VERSION} ({NAME}.so) loaded from {}", dir.display());
+    log!("Weather Evolved {VERSION} ({NAME}.so) loaded from {}", dir.display());
     if let Some(mut cfg) = crate::settings(&dir) {
         FORECASTS.store(cfg.phone_forecast, Ordering::Relaxed);
         if !watch_forecast(h) && cfg.phone_forecast {
@@ -423,6 +423,20 @@ unsafe extern "C" fn tick(_user: usize, _frame: u32, _dt: f64, _player_ready: bo
     app::host::feed();
 }
 
+/// Whether the mod under its old name is on too, by what the process has loaded. (The host loads the mods by the
+/// names of their folders, and that one comes first.)
+fn old_one_is_on(maps: &str) -> bool {
+    maps.lines().filter_map(|l| l.rsplit('/').next()).any(|file| file.contains(OLD_LIBRARY))
+}
+
+/// All that the mod does while the old one has the weather: it says so, once the player can read it.
+unsafe extern "C" fn tell_of_old_one(_user: usize, _frame: u32, _dt: f64, player_ready: bool) {
+    static TOLD: AtomicBool = AtomicBool::new(false);
+    if player_ready && !TOLD.swap(true, Ordering::Relaxed) {
+        toast_for("Weather Evolved is off: turn off or delete the old VarIableWeather mod, then start the game again", 20_000);
+    }
+}
+
 unsafe extern "C" fn on_key(_user: usize, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool {
     host().is_some_and(|h| app::host::key(h, vk, down, repeats, modifiers))
 }
@@ -448,6 +462,12 @@ pub unsafe extern "C" fn pengvin_mod_entry(api: *const HostApi, callbacks: *mut 
         return false;
     }
     let Some(h) = host() else { return false };
+    if std::fs::read_to_string("/proc/self/maps").is_ok_and(|maps| old_one_is_on(&maps)) {
+        log!("the old VarIableWeather mod is on too, and two would fight over the weather: this one stays off. Turn that one off or delete its folder, then start the game again");
+        // SAFETY: checked above, and ours to fill in during this call.
+        unsafe { (&raw mut (*callbacks).tick).write(Some(tell_of_old_one)) };
+        return true;
+    }
     if !catch_unwind(|| load(h)).unwrap_or(false) {
         return false;
     }
@@ -461,4 +481,21 @@ pub unsafe extern "C" fn pengvin_mod_entry(api: *const HostApi, callbacks: *mut 
         (&raw mut (*callbacks).shutdown).write(Some(shutdown));
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_knows_that_the_mod_is_on_under_its_old_name_too() {
+        let maps = |folder: &str, file: &str| {
+            format!("7f10a000-7f10b000 r-xp 00000000 08:01 42 /usr/lib/libc.so.6\n7f20a000-7f20b000 r-xp 00000000 08:01 43 /games/mods/{folder}/{file}\n7ffd0000-7ffe0000 rw-p 00000000 00:00 0 [stack]\n")
+        };
+        assert!(old_one_is_on(&maps("VarIableWeather", "libVarIableWeather.so")));
+        // The host loads a copy that it deletes at once.
+        assert!(old_one_is_on(&maps("VarIableWeather", ".pengvin-mod-libVarIableWeather-a1B2c3 (deleted)")));
+        assert!(!old_one_is_on(&maps("WeatherEvolved", ".pengvin-mod-libWeatherEvolved-a1B2c3 (deleted)")));
+        assert!(!old_one_is_on(&maps("VarIableWeather", "libAnother.so")));
+    }
 }

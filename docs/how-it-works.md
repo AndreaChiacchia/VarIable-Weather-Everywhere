@@ -145,7 +145,7 @@ goes on by itself (somebody holds the clock for good), and when the clock runs a
 hours. Another mod's clock, in real time say, has the weathers planned at the hours they had, for as long as
 those last there. What is drawn later goes by the speed it has been timed at.
 
-The plan, the mod's clock, the game's at that moment and the figures timed are saved to `VarIableWeather.state`, which
+The plan, the mod's clock, the game's at that moment and the figures timed are saved to `WeatherEvolved.state`, which
 every later version has to read. (Up to 1.0.0 the plan was in minutes of play, by the figures timed until then. Such a
 file has no `time`, and its plan is taken over at the hours it had. Two builds in between could time a mission's clock
 as the game's own: their files have no `timed`, and where that shows, their figures are left out. If it was over four
@@ -207,7 +207,7 @@ rained or stormed, and the least and the most degrees, by the minutes of the sea
 older save takes back what comes after it, a mission's weather and time are left out, and a night slept through counts
 with the weather that was planned for it. After a load the game's clock is the save's at once and the plan follows some
 seconds later, so there is no look in between (`Report::astray`): the season would seem to be on another day, or over.
-It is in `VarIableWeather.days`, beside the state file, written once a minute if there is anything new, and when the
+It is in `WeatherEvolved.days`, beside the state file, written once a minute if there is anything new, and when the
 game closes. Without the file, or without a state file, it starts afresh. Nothing in the plan goes by it.
 The page (`Recap`) is worked out from it each time. A heat wave is told as the player saw it: three sunny days in a row
 in summer or more, each with 32 °C (90 °F), whether or not the season was to have one (`Stretch`). Where it was, two are
@@ -381,7 +381,7 @@ out again, it looks for a storm that has become likely, and then for a day that 
 days that the player's own settings have changed are taken in without a word.
 
 What it has told of whole days (the morning, the evening, the heat, storms ahead, and what the days ahead were
-like) is in `VarIableWeather.alerts`, beside the state file, so that a restart doesn't tell it again. A save from less than a
+like) is in `WeatherEvolved.alerts`, beside the state file, so that a restart doesn't tell it again. A save from less than a
 day before, as with a mission tried again, keeps it too. With one from longer ago, or from over two days later,
 whose days have other weathers, all of it is forgotten, except what goes by the season: that it began, how the last one
 was, and a winter's first cold front. The season goes on over any save, so each of these is told once in it.

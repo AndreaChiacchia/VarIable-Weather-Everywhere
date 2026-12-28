@@ -10,15 +10,15 @@ On Linux it needs only Rust:
 scripts/package.sh
 ```
 
-This runs the tests, builds `target/release/libVarIableWeather.so`, and puts the mod's folder in
-`dist/VarIableWeather/` and, if `zip` is installed, `VarIableWeather-<version>-pengvin.zip` beside it.
+This runs the tests, builds `target/release/libWeatherEvolved.so`, and puts the mod's folder in
+`dist/WeatherEvolved/` and, if `zip` is installed, `WeatherEvolved-<version>-pengvin.zip` beside it.
 
 On Windows it needs Rust (MSVC toolchain) and the Visual Studio C++ build tools (for MinHook and
 `guard.c`). See [windows.md](windows.md) first:
 
 ```powershell
 cargo test --release
-cargo build --release          # target\release\VarIableWeather.dll
+cargo build --release          # target\release\WeatherEvolved.dll
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the files to copy
 ```
 
@@ -114,7 +114,7 @@ cargo run --release --example clock_speeds -- medium 40 1 60
 
 ## Development mode
 
-Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
+Set `dev = 1` in `WeatherEvolved.ini` to see the mod working straight away:
 
 * With `fast = 1`, the mod's timing runs twice as fast, and fades take about half as long (20–30
   seconds with `fades = even`).

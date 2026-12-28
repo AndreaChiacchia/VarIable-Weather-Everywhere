@@ -4,9 +4,9 @@
 //!
 //! `cargo run --release --example clock_speeds -- [variance] [in-game days] [seed] [how much an hour differs from day to day, in percent]`
 
-use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Rng, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
-use VarIableWeather::clock::{Hours, MINUTE_MS, WeatherClock};
-use VarIableWeather::phone::{Pace, hour_of};
+use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Rng, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
+use WeatherEvolved::clock::{Hours, MINUTE_MS, WeatherClock};
+use WeatherEvolved::phone::{Pace, hour_of};
 
 /// Real ms from one tick to the next.
 const TICK_MS: u64 = 100;
