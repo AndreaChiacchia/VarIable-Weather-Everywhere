@@ -29,12 +29,12 @@ It is built on [VarIable Weather Everywhere][original] by **Adstar123**, and has
 
 ## Seasons
 
-![A winter, a summer and an autumn in Weather+, and how the last summer was](docs/readme-seasons.jpg)
+![A winter, a summer and an autumn in Weather+, and the summary of a summer](docs/readme-seasons.jpg)
 
 A season lasts two in-game weeks, which is about 28 hours of play. The first is that of your story chapter, and from
 there they go on by themselves.
 
-| Season | What it is like | Time with open sky | Stormy days of 14 | Warmest hours |
+| Season | What it is like | Time with open sky | Stormy days of 14 | Daytime highs |
 |---|---|---|---|---|
 | **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 43% | 2 | 25 to 28 °C |
 | **Spring** | Mild and changeable: showers, and sun in between | 34% | 4 | 28 to 29 °C |
@@ -46,8 +46,8 @@ The figures are from 4,000 simulated years. A stormy day has a storm or heavy ra
 * **Odds, not rules.** Rain, storms and sun can come at any time of the year. A season only makes them likelier or
   rarer, and one goes over into the next within a few days.
 * **No two years are alike.** Each season has [a mood of its own][moods]: stormy or calm, sunny or grey, foggy, showery,
-  hazy, early or late, and more, also two at once. The app tells which: "A grey and foggy autumn". Some years are busier
-  with hurricanes than others.
+  hazy, early or late, and more, also two at once. The app tells what stands out, such as "High cloud cover" and
+  "Frequent fog". Some years are busier with hurricanes than others.
 * **A time of hurricanes**, from late summer to the middle of autumn. Over a year there is one about every 85 hours
   of play.
 * **The days get longer and shorter.** The sun rises at 7:10 and sets at 17:45 in the middle of winter, and at 6:26
@@ -60,7 +60,7 @@ You can change how long they are and which one is first, or turn them off.
 ![A hurricane warning, the temperature of the next 24 hours, the alerts and the settings](docs/readme-tabs.jpg)
 
 The app is on the phone in place of the game's own Weather app, or beside it if your PengVIn can't swap them. LB and
-RB turn its tabs.
+RB turn its tabs (L1 and R1 on a PlayStation pad, Q and E on a keyboard).
 
 | Tab | What it has |
 |---|---|
@@ -72,7 +72,7 @@ RB turn its tabs.
 | **Settings** | How the weather plays, and a switch for each kind of alert |
 
 In the seven days, a line by each day tells how sure it is: straight for one that is sure, and the wavier it is, the
-more it may still change. When a season is over, a page tells how it was, day by day.
+more it may still change. When a season is over, a summary tells how it was, day by day.
 
 The pictures here are drawn by the app's own code, with example weather.
 
@@ -188,7 +188,7 @@ All of these are in the mods folder:
 | `.pengvin/data/WeatherEvolved/WeatherEvolved.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it][schedule]). |
 | `.pengvin/data/WeatherEvolved/WeatherEvolved.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
 | `.pengvin/data/WeatherEvolved/WeatherEvolved.alerts` | Which alerts were told for whole days, so that a restart doesn't tell them again. |
-| `.pengvin/data/WeatherEvolved/WeatherEvolved.days` | What the weather was like in this season and the last one, for Weather+'s page on how it was. |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.days` | What the weather was like in this season and the last one, for the summary of a season in Weather+. |
 
 </details>
 
