@@ -1018,7 +1018,7 @@ fn title(topic: Topic, r: &Report) -> &'static str {
         Topic::Fog => l.say("Fog", "Nebbia"),
         Topic::Morning => l.say("Today", "Oggi"),
         Topic::Moment => l.say("Best moment", "Momento migliore"),
-        Topic::FullMoon => l.moon(Phase::Full, true),
+        Topic::FullMoon => l.moon(Phase::Full, None),
         Topic::Temperature => much_warmer(false, r),
         Topic::RainEnding => l.say("Rain ending", "Fine della pioggia"),
         Topic::Clearing => l.say("Clearing skies", "Schiarite"),

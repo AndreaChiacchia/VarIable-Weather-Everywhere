@@ -226,26 +226,33 @@ else, and its weathers were more common than usual (`usual_share`). For a crisp 
 the skies cleared behind each cold front, and there have to be more or fewer than usual (`FRONTS`). An early or a late
 season is taken as it was. What is usual (`USUAL` and `usual_share`) are the figures of `examples/seasons.rs`.
 
-**Sunrise and sunset** (`src/sun.rs`). The game's sky has a clock of its own, from 0 at midnight over a quarter at
-sunrise, a half at noon and three quarters at sunset back to midnight. Three numbers in its memory say when those
-are, and the light, the shadows and what counts as night go by the sky's clock. They lie next to how much of the
-moon is lit, a place the mod checks by the code's bytes. At the start it compares them with what the game's commands
-say of sunrise and sunset, and leaves all of it alone if they don't agree. From then on it writes the times of the day's
-season there, the noon in between as the game has it.
+**Sunrise and sunset** (`src/sun.rs`). The game works its sun out anew in each frame from two things: the day of the year,
+which says how high the sun goes and how long it is up, and when it is noon, which it has in a list by that day.
+From the two it finds sunrise and sunset by the quarter of an hour, and the light, the shadows and what counts as night
+go by those. What comes out can't be changed for longer than a frame, so the mod changes what goes in. The day of the
+year belongs to the part of the story's season that the game is in, so the mod writes its own into all of them and into
+the sky's own number. Noon it writes into the list, for that one day. All of it is only in the game's memory, and what
+was there is kept and given back.
 
-It writes only where nobody sees the sun jump: at midnight, when the sky's clock is at 0 either way, on a dark screen,
-or while the change moves that clock by less than three minutes. In a mission, with the mod off or with
-`sun_times = 0`, the game's own times go back in the same way. Every tick it looks at what is there. If the game has
-written its own again, the mod puts its back at once and says so in the log. If that happens six times in a minute or
-twelve in half an hour, it leaves them to the game until the next start.
+`Day` works the same sun out as the game does, also that it is slower near sunrise and sunset. So the mod can look for the
+day and the noon with which the sun is seen to rise and set at the times of the season, to two or three minutes
+(`Day::of`). It takes one whose quarters of an hour are the same all over the map, for the game goes by how far north the
+player is. Before anything is written, the game's own sun has to stand where it is worked out (5° off at most), with
+sunrise, noon and sunset as worked out too. If it never does, all of it is left alone.
 
-That the sky goes by these numbers comes from reading the game's code. Whether it leaves the mod's there hasn't been
-seen in play yet, so the log tells each step, in lines that begin with "the sun:": the game's own times at the start,
-each change with the sky's clock before and after it, whether the times are still there a second, a minute and then
-each in-game hour later (after two days or so once a day, at 15:00), and what the game's commands and the sky's clock
-say then. All is well if those agree: the sky's clock with what is worked out, and the commands with the times that
-were set. What the app and the alerts tell of sunrise and sunset goes by the seasons only as long as the mod holds
-them.
+A new day comes once each in-game day, in the night: when the sun is more than 23° under the ground by the old day and
+by the new one, and the sky's clock (0 at midnight, a half at noon) hardly moves. Or it comes at once on a dark screen.
+In a mission, with the mod off or with `sun_times = 0`, the game's own day goes back in the same way. If the game has put
+its own there again, as while a save loads, the mod puts its back at once. If that happens in sight six times in a minute
+or twelve in half an hour, or if the sun turns out not to go by the mod's day, the game keeps its own until the next
+start.
+
+The log tells each step, in lines that begin with "the sun:": the game's own day at the start and each change. A
+second, a minute and then each in-game hour later (after two days or so once a day, at 15:00) it has how high the sun
+stands in the game's sky and how high it is worked out, and how far it went at most from one tick to the next. All is well
+if the two agree, and if the furthest it went is well under a degree but for the nights with a new day.
+What the app and the alerts tell of sunrise and sunset is what the sky has, and for the days to come what the seasons
+have, as long as the mod's days hold.
 
 ## The game's seasons, versions and names
 
@@ -348,12 +355,15 @@ the set `PHONE_APP_SOUNDSET`, and every app `BACK` of its own set, for the Weath
 **The moon** (`src/moon.rs`). No script command tells its phase, and the game doesn't take it from the calendar.
 Its sky code counts the days since 1970 on the game's date, sends the moon round by them on a path that its
 settings files give, and lights it from where the sun is. The mod reads those settings where the game keeps
-them, after a check of the code's bytes, and works out the same for any night. The game also keeps how
-much of the moon is lit now. The mod compares its own result with that once an in-game hour, and the app has a
-moon only while they agree. The log has a line for each comparison ("the moon: …"). Nothing is written.
-The same path gives where the moon is in the sky at any minute, which is how the app's graph has it. The
-sun's way there is half a circle from sunrise to sunset, which at Leonida's latitude is close to what the
-sky has.
+them, after a check of the code's bytes, and works out the same for any night. In 1.0.2.1 the moon goes round once in
+exactly a day, so it is the same every night, and its path never goes under the ground. The game also keeps how
+much of the moon is lit now. The mod compares its own result with that once an in-game hour, from five seconds after the
+game came in sight (while a save loads there is nothing yet), and ten in-game minutes after one that was wrong. The app
+has a moon while more than two thirds of the last five were right. The log has a line for each comparison
+("the moon: …"). Nothing is written.
+The same path gives where the moon is in the sky at any minute, and from which side it is lit, which is how the app's
+graph has it. The sun's way there is half a circle from sunrise to sunset, which at Leonida's latitude is close to
+what the sky has.
 
 **The best moments** (`src/app/moments.rs`) are the longest stretches of the plan with weather that suits
 them, at the hours that suit them, if they are long enough: two hours for the beach or the stars, four for a

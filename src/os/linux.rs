@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::game::NativeCtx;
-use crate::pengvin::host;
+use crate::pengvin::{host, memory_ext};
 
 /// Any failure the host gives no code for.
 const FAILED: i32 = -1;
@@ -71,6 +71,26 @@ pub unsafe fn vwe_write(dst: *mut c_void, src: *const c_void, n: usize) -> i32 {
         None => false,
     };
     if ok { 0 } else { FAILED }
+}
+
+/// Copies `n` bytes to game memory that the game only reads, if the `expected` ones are there. Whether it did.
+///
+/// # Safety
+/// Both lists have `n` bytes, and the game can take the new ones at `dst`.
+pub unsafe fn vwe_patch(dst: *mut c_void, expected: *const u8, new: *const u8, n: usize) -> bool {
+    // SAFETY: as the caller vouches; the host checks the destination.
+    match (host(), host().and_then(memory_ext)) {
+        (_, Some(m)) => unsafe { (m.patch_live)(m.ctx, dst as usize, expected, new, n) },
+        // The tests' own memory.
+        (None, _) if cfg!(test) => unsafe {
+            let same = std::slice::from_raw_parts(dst as *const u8, n) == std::slice::from_raw_parts(expected, n);
+            if same {
+                std::ptr::copy_nonoverlapping(new, dst as *mut u8, n);
+            }
+            same
+        },
+        _ => false,
+    }
 }
 
 /// A guarded call of a game function: its `rax`, or the signal it raised.
