@@ -1,7 +1,7 @@
 # The mod in short
 
-How the mod works, what its weather is like, and what to keep in mind when changing it. Start here. The details are
-in [weather.md](weather.md) (how it plays), [how-it-works.md](how-it-works.md) (what it does inside the game) and
+How Weather Evolved works, what its weather is like, and what to keep in mind when changing it. Start here. The details
+are in [weather.md](weather.md) (how it plays), [how-it-works.md](how-it-works.md) (what it does inside the game) and
 [development.md](development.md) (building, tests, tools).
 
 State: 1.2.0, not released yet. The seasons haven't been tried in the game so far.
@@ -88,7 +88,12 @@ first is that of the story's chapter. From there they go on by themselves (`src/
   time. Only the versions that the game made for one season keep to it. For the winter it made no showers out of a clear
   or a mixed sky, so spring's come then, as a rare thing.
 * **Soft borders.** Around each change, for a tenth to a quarter of a season to either side, both seasons count.
-* **No two years are alike.** Each season has a mood: calmer or stormier, sunnier or greyer than others of its name.
+* **No two years are alike.** Each season has a mood of eleven traits (`Traits`, `Cycle::mood`): how stormy, sunny, foggy,
+  showery, hazy, tropical, electric, crisp, dramatic and drizzly it is, and how early or late. The season's number draws
+  each of them, mostly mild, now and then strong. None goes by another, and they add up. Weather+ names the strongest, two
+  at most (`Cycle::known_for`): "A grey and foggy autumn". Over the years they even out (`evened`), so no weather gets
+  more common by them. An early season moves only the odds and the versions (`Cycle::beside`), not the calendar or the
+  sun. [What each one changes](#what-the-weather-is-like-a-simulation).
 * **Cold fronts.** In winter about every other band of rain or thunder ends in a settled sunny spell with cooler air. An
   alert tells of the first one.
 * **Heat waves** in some summers, **late summer days** in the middle of some autumns (`Stretch`): about three days in a
@@ -125,38 +130,54 @@ A mix counts for both of its weathers, by their shares.
 
 | Share of the time | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Sunny, clear, high pressure | 44% | 34% | 36% | 25% | 35% |
+| Sunny, clear, high pressure | 43% | 34% | 36% | 26% | 35% |
 | Clouds and haze | 21% | 24% | 21% | 17% | 21% |
 | Overcast | 17% | 16% | 13% | 20% | 17% |
-| Mist and fog | 5% | 4% | 1% | 5% | 4% |
-| Drizzle and showers | 5% | 12% | 9% | 14% | 10% |
-| Rain and heavy rain | 5% | 6% | 8% | 12% | 8% |
-| Thunder and storms | 2% | 4.5% | 11% | 8.5% | 6.5% |
+| Mist and fog | 5% | 3.5% | 1.5% | 4.5% | 3.5% |
+| Drizzle and showers | 6% | 11% | 10% | 13% | 10% |
+| Rain and heavy rain | 5% | 6% | 8% | 11% | 7.5% |
+| Thunder and storms | 2.5% | 5% | 10.5% | 8.5% | 6.5% |
 
 | Of a season's 14 days | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| With a storm or heavy rain at some time | 2 (0 to 5) | 4 (2 to 7) | 8 (4 to 11) | 7 (4 to 10) | 5 (2 to 9) |
-| Without any rain | 8 (4 to 10) | 4 (2 to 7) | 3 (1 to 6) | 3 (1 to 5) | 4 (1 to 8) |
-| Sunny for half of the daytime or more | 6 (4 to 9) | 4 (2 to 7) | 5 (3 to 7) | 3 (1 to 5) | 5 (2 to 8) |
-| Without sun in the daytime | 2 (1 to 4) | 3 (2 to 6) | 4 (2 to 6) | 6 (4 to 9) | 4 (1 to 7) |
+| With a storm or heavy rain at some time | 3 (0 to 5) | 5 (2 to 8) | 7 (4 to 10) | 6 (3 to 10) | 5 (2 to 9) |
+| Without any rain | 7 (4 to 10) | 4 (2 to 7) | 3 (1 to 6) | 3 (1 to 6) | 4 (1 to 8) |
+| Sunny for half of the daytime or more | 6 (4 to 9) | 4 (2 to 7) | 5 (2 to 7) | 3 (1 to 6) | 5 (2 to 7) |
+| Without sun in the daytime | 3 (1 to 5) | 3 (1 to 6) | 4 (2 to 6) | 6 (3 to 9) | 4 (2 to 7) |
 
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Hours of rain a day | 3 | 5½ | 7½ | 8½ | 6 |
-| Storms and heavy rain straight out of the sun, in a season | 1.2 | 2 | 3.5 | 1.7 | 2 |
-| Days with fog | 6% | 5% | 2% | 9% | 6% |
-| Days of 32 °C or more | 1% | 2% | 58% | 12% | 18% |
-| Hours of play from one tropical storm to the next | 130 | 85 | 30 | 27 | 45 |
-| Hours of play from one hurricane to the next | 420 | 340 | 52 | 46 | 85 |
-| Seasons with a hurricane | 6% | 8% | 41% | 46% | 25% |
+| Hours of rain a day | 3½ | 5½ | 7½ | 8½ | 6 |
+| Storms and heavy rain straight out of the sun, in a season | 1.2 | 2 | 3.3 | 1.8 | 2 |
+| Days with fog | 6% | 5% | 2% | 9% | 5% |
+| Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
+| Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 | 45 |
+| Hours of play from one hurricane to the next | 440 | 350 | 50 | 45 | 85 |
+| Seasons with a hurricane | 6% | 8% | 42% | 45% | 25% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |
 |---|---|---|
-| A cold front | In 8 winters of 10 | A band of rain or thunder, then a settled sunny spell in cooler air |
-| A heat wave | In more than half of the summers | About three days. Open sky for 59% of the time, 32 °C or more on 85% of its days and 34 °C on 45%, a storm or heavy rain on one in five. On the day behind it there is one in 7 of 10 cases |
+| A cold front | In 3 winters of 4 | A band of rain or thunder, then a settled sunny spell in cooler air |
+| A heat wave | In more than half of the summers | About three days. Open sky for 57% of the time, 32 °C or more on 85% of its days and 34 °C on 45%, a storm or heavy rain on one in five. On the day behind it there is one in 7 of 10 cases |
 | Late summer days | In 4 autumns of 10 | About three days. Open sky for 57% of the time, 32 °C or more on 40% of its days |
-| A shower out of an open sky in winter | In 4 winters of 10 | A short, light one. The other seasons have about two each |
+| A shower out of an open sky in winter | In about half of the winters | A short, light one. The other seasons have about two each |
+
+| A season known for being | When | Against the others of its name |
+|---|---|---|
+| Stormy, calm | Any | In summer 9 stormy days, or 6, instead of 7 |
+| Sunny, grey | Any | In summer 41% open sky, or 31%, instead of 36% |
+| Foggy | Autumn, winter | Twice the mist and fog: 9% of an autumn, 8% of a winter |
+| Showery | Spring, hardly ever summer | 13% short showers instead of 7% |
+| Hazy | Summer | 7.5% heat haze instead of 3% |
+| Tropical | Summer and autumn of one year | A hurricane in each, on average, instead of one in every other |
+| Electric | Summer, now and then spring, autumn | 8.5% thunder and lightning instead of 5%, and less rain |
+| Crisp, mild | Winter | Two cold fronts or more, or hardly one |
+| Dramatic | Any | Half as much again of big broken clouds and mixed skies |
+| Drizzly | Autumn, now and then winter | 10% drizzle instead of 5% |
+| Early, late | Any | Its weather comes 2 to 4 days before the calendar's day, or after it |
+
+About four seasons in ten are known for one of these, three for two, and the rest are like most.
 
 The number of days is the usual one, and in brackets is what eight in ten seasons have. Rain and storms count from 35% of
 the sky, sun from half of it, daytime is 8:00 to 20:00. The warmest hours are read from the game's own curves, not
@@ -166,7 +187,8 @@ seasons is about 112 hours of play.
 ## Examples
 
 All of these but one came up in one simulated run of two years, picked out of 400 because it has cold fronts, a heat
-wave, late summer days and hurricanes. More than half of all pairs of years lack one of these.
+wave, late summer days, hurricanes and seasons with different moods. About half of all pairs of years lack one of the
+first four.
 
 ### Two years at a glance
 
@@ -176,14 +198,14 @@ for half of the daytime, 🌦️ an hour of rain or more. Without those, what th
 
 | Year | Season | Days 1 to 14 |
 |---|---|---|
-| 1 | A winter like most, with cold fronts (6 and 8) | ⛅ 🌦️ ⛅ 🌦️ 🌦️ 🌧️ ⛅ ⛈️ ☁️ ☀️ 🌦️ ⛈️ ☀️ ☀️ |
-| 1 | A spring like most | ⛅ ⛅ 🌦️ ⛈️ ⛈️ ⛈️ 🌦️ ⛅ 🌦️ ☀️ ☀️ 🌧️ ⛈️ ⛈️ |
-| 1 | A summer like most, with a hurricane (11) | 🌦️ 🌦️ ⛈️ 🌧️ 🌦️ 🌦️ 🌦️ ⛅ ⛈️ ⛈️ 🌀 🌦️ ⛈️ ☀️ |
-| 1 | A stormy autumn, with late summer days (5 to 7) | ⛈️ ⛈️ ⛈️ ☀️ ☀️ ☀️ ⛅ ☀️ ⛈️ ⛈️ 🌫️ ⛈️ ☀️ 🌧️ |
-| 2 | A sunny winter, with cold fronts (1 and 13) | 🌦️ 🌦️ ⛅ ☀️ ☁️ ☁️ ☀️ ☁️ ☀️ ⛈️ 🌦️ 🌦️ ☀️ ☀️ |
-| 2 | A sunny spring | ☀️ 🌦️ ⛈️ ⛈️ ⛈️ 🌦️ 🌦️ 🌦️ 🌦️ ☁️ 🌫️ ⛅ 🌦️ ⛅ |
-| 2 | A summer like most, with a heat wave (7 to 9) and a hurricane (11) | ⛈️ ⛈️ ⛈️ 🌦️ ⛈️ ⛈️ ☀️ ☀️ ☀️ ⛈️ 🌀 ☀️ ⛈️ 🌦️ |
-| 2 | A sunny autumn, with late summer days (7 and 8) | ⛈️ ⛈️ ⛈️ ⛈️ ⛅ ⛈️ ⛈️ ☀️ ☀️ 🌦️ 🌦️ ☀️ ⛈️ 🌦️ |
+| 1 | A winter like most, with cold fronts (2, 4 and 7) | ☁️ ⛈️ ☀️ 🌦️ ☁️ ⛈️ ⛈️ ⛅ 🌧️ ☀️ ☀️ 🌦️ 🌦️ ⛅ |
+| 1 | A showery spring | 🌦️ ☁️ 🌦️ ☀️ 🌦️ ⛅ 🌧️ 🌧️ 🌦️ ⛈️ ⛈️ 🌧️ 🌦️ 🌧️ |
+| 1 | An electric, late summer, with a hurricane (13) | ☀️ 🌦️ 🌧️ ⛈️ ⛈️ ⛈️ 🌦️ 🌦️ ⛈️ ⛈️ ⛈️ ⛈️ 🌀 ⛈️ |
+| 1 | A drizzly autumn, with a hurricane (7 and 8) | ⛈️ 🌦️ 🌦️ ⛈️ ⛈️ 🌦️ 🌀 🌀 🌦️ 🌦️ 🌦️ 🌦️ 🌧️ 🌧️ |
+| 2 | A foggy and grey winter, with cold fronts (6 and 12) | 🌧️ ☀️ ☁️ ☀️ ⛈️ 🌧️ ☀️ ⛈️ ⛈️ ☁️ ⛈️ ⛈️ ☀️ 🌦️ |
+| 2 | A spring like most | 🌦️ 🌦️ 🌧️ 🌦️ 🌧️ 🌦️ ⛅ ⛅ ☁️ ☀️ ⛅ ⛈️ 🌦️ 🌧️ |
+| 2 | A summer like most, with a heat wave (2 to 5) | 🌫️ ☀️ ☀️ ☀️ ☀️ ⛈️ ⛈️ ⛈️ ⛈️ 🌦️ ☀️ ⛈️ ☁️ ⛈️ |
+| 2 | A sunny autumn, with late summer days (5 to 7) | ⛈️ ⛈️ 🌦️ ⛈️ ☀️ ☀️ ☀️ ⛅ 🌦️ 🌦️ 🌧️ ⛅ ⛈️ 🌦️ |
 
 ### Day by day
 
@@ -196,40 +218,40 @@ the highest temperature of each day, in °C.
 
 | Year, day | | Warmest | |
 |---|---|---|---|
-| 2, 4 | Settled and sunny | 25° | Clear → 01:30 Scattered clouds → 04:00 High pressure → 14:50 Scattered clouds + Dark overcast (22%) → 17:40 High pressure |
-| 1, 2 | Fog in the morning, a short shower, then sun | 25° | Light overcast + Mixed sky (41%) → 01:00 Light overcast → 05:00 Fog → 10:40 Shower → 12:20 Clouds → 15:30 High pressure |
-| 2, 6 | Grey and dry | 28° | Overcast + Light overcast (32%) → 03:50 Overcast → 05:50 Misty → 09:20 Dark overcast → 11:40 Overcast → 14:40 Misty → 17:00 Clouds → 19:00 Light overcast → 21:00 High pressure + Clouds (5%) |
-| 1, 8 | A cold front, with the versions named: heavy rain, then clear air | 25° | Scattered clouds (winter) → 00:10 High pressure (cool) → 05:40 Scattered clouds (winter) → 08:40 Heavy rain → 12:30 Heavy rain + Clear (winter) (48%) → 16:50 Clear (winter) → 19:20 High pressure (cool) → 21:10 Mixed sky (winter) |
-|  | A shower out of a clear sky, rare in winter (from another run) | 28° | Scattered clouds → 01:20 Misty → 04:50 Clouds → 06:50 Clear-sky shower → 08:00 Overcast → 10:50 Misty → 13:50 Sunny + Misty (29%) → 19:00 Sunny → 21:20 Clear |
+| 1, 11 | Settled and sunny | 27° | Scattered clouds + Clear (22%) → 01:20 Scattered clouds → 03:50 Clear → 13:00 Sunny + Clear (39%) → 15:50 Clear → 19:30 High pressure |
+| 1, 5 | Grey and dry by day | 25° | Clouds → 01:20 Clear + Clouds (16%) → 03:20 Scattered clouds → 05:30 Scattered clouds + Sunny (28%) → 07:30 Overcast + Scattered clouds (47 to 33%) → 10:50 Dark overcast → 15:50 Overcast → 20:20 Scattered clouds → 23:00 Clear |
+| 2, 5 | In the foggy winter: mist, then sun, then thunder out of it | 28° | Sunny + Clouds (5%) → 03:20 Clear → 07:30 Misty → 10:40 Sunny → 17:00 Sunny + Thunder (42 to 63%) → 19:10 Thunder → 22:20 Drizzle |
+| 1, 4 | A cold front, with the versions named: rain, then clear air | 25° | Overcast → 01:20 Drizzle (winter) → 05:20 Rain → 08:00 Clouds → 11:00 High pressure (cool) → 19:10 High pressure (cool) + Sunny (winter) (30%) → 22:20 Clouds |
+|  | A shower out of a clear sky, rare in winter (from another run) | 25° | High pressure + Clouds (14 to 64%) → 03:20 Clouds → 06:00 Clear-sky shower → 11:50 Scattered clouds → 15:00 High pressure → 21:10 Clouds → 23:40 Clear + Scattered clouds (31%) |
 
 **Spring**
 
 | Year, day | | Warmest | |
 |---|---|---|---|
-| 1, 11 | Sunny, clouds in the evening | 28° | High pressure → 04:50 Clear → 15:20 Scattered clouds → 20:40 Dark overcast + Scattered clouds (37%) → 22:20 Scattered clouds |
-| 2, 12 | Sun and clouds by turns | 28° | Clear → 04:00 Clouds + Clear (57 to 24%) → 08:50 Clouds → 11:40 Sunny + Clouds (27 to 10%) → 15:20 Sunny → 17:10 Scattered clouds + Sunny (4%) → 19:20 Scattered clouds → 21:30 Sunny |
-| 1, 12 | Showers until the evening | 25° | Drizzle → 03:10 Shower → 06:10 Clear-sky shower → 09:50 Shower → 16:30 Rain + Shower (40%) → 19:40 Light overcast → 22:10 Clear |
-| 1, 13 | Clouds that build up to thunder, then sun | 28° | Misty → 02:00 Overcast + Misty (47%) → 04:10 Clear → 05:50 Clouds → 07:40 Overcast → 10:50 Dark overcast → 14:00 Thunder + Dark overcast (17%) → 16:00 Thunder + Sunny (19%) → 17:40 Sunny → 21:40 High pressure |
+| 2, 10 | Sunny | 25° | Overcast → 05:50 Clouds → 08:20 Clear → 15:20 High pressure → 18:50 Clouds → 21:50 High pressure |
+| 2, 11 | Sun and clouds by turns | 25° | High pressure → 03:50 Scattered clouds + High pressure (17%) → 05:30 Scattered clouds → 07:30 Clouds → 10:50 High pressure → 14:30 Scattered clouds + High pressure (40 to 20%) → 16:30 Scattered clouds + Clear (28 to 38%) → 18:10 Clouds + Clear (51%) → 19:40 Clouds → 22:10 Heavy mixed sky |
+| 1, 10 | In the showery spring: a shower, with sun before and after it | 27° | High pressure + Scattered clouds (37%) → 03:20 High pressure → 06:00 Clear → 08:20 Light overcast → 12:10 Clear-sky shower → 15:00 Clear + Clear-sky shower (49 to 2%) → 19:10 Sunny + Clouds (21 to 31%) → 22:20 Overcast |
+| 1, 8 | The same spring: one shower after the other | 25° | Mixed-sky shower → 01:30 Light overcast → 04:40 Clear-sky shower → 08:40 Shower → 11:40 Clouds → 17:20 Shower → 23:10 Clear-sky shower |
+| 2, 12 | Clouds that build up to heavy rain | 25° | Heavy mixed sky → 08:30 Shower → 12:30 Heavy mixed sky → 15:00 Shower → 17:00 Rain → 19:40 Heavy rain → 23:30 Shower + Heavy rain (34%) |
 
 **Summer**
 
 | Year, day | | Warmest | |
 |---|---|---|---|
-| 1, 6 | Showers in the morning and in the evening, sun between them | 32° | Clouds → 00:10 Scattered clouds → 03:40 Overcast → 05:30 Clear-sky shower → 07:30 Mixed sky → 09:20 High pressure → 15:50 Clouds → 19:00 Clear-sky shower → 22:10 Rain + Clear-sky shower (54%) |
-| 1, 3 | A storm out of a clear sky, gone in three hours | 31° | Clear + High pressure (21%) → 04:10 High pressure → 07:30 Scattered clouds → 10:40 Clear → 13:40 Clear + Thunder (34 to 60%) → 16:40 Heat haze + Clear (15%) → 19:00 Heat haze → 22:30 Mixed sky |
-| 1, 9 | Hot and sunny, heavy rain in the evening | 34° | Sunny → 02:50 Scattered clouds + Sunny (32%) → 04:30 Scattered clouds → 06:30 Sunny + Scattered clouds (38%) → 10:50 Sunny + Mixed-sky shower (17 to 30%) → 13:50 Sunny → 16:30 Heavy rain → 23:20 Shower |
-| 2, 7 to 10 | A heat wave, and the storm that ends it | 32°, 33°, 33°, 32° | Sunny → 01:10 Clear → 02:30 Heat haze → 05:10 Sunny → 10:30 Heat haze → 13:10 Clear → 21:50 Clear + Heavy mixed sky (68 to 36%) → *next day* 07:50 Sunny → 10:30 Heat haze → 12:30 Sunny + Heat haze (19%) → 20:00 Sunny → *next day* 01:20 Clear → 07:10 Sunny → 13:20 Heat haze → 19:50 Sunny + Heat haze (36%) → 23:10 Scattered clouds + Sunny (38%) → *next day* 00:50 Scattered clouds + Clouds (22%) → 02:30 Scattered clouds → 05:00 Clear → 10:00 Clear + Thunderstorm (32 to 74%) → 13:50 Thunderstorm + Sunny (17%) → 17:00 Thunderstorm + Clear (20%) → 21:20 Clear → 23:30 Sunny |
-| 2, 11 | A hurricane, on the day after that | 29° | Sunny → 03:10 Sunny + Thunderstorm (61 to 86%) → 05:50 Thunderstorm → 07:30 Thunderstorm + Tropical storm (49%) → 11:10 Hurricane → 20:50 Clouds → 23:20 Clear |
+| 1, 6 | Hot, and a thunderstorm out of the sun in the evening | 34° | Thunder + Rain (12%) → 02:10 Thunder → 05:20 Dark overcast → 07:30 Clouds → 10:50 High pressure + Clouds (40 to 20%) → 15:40 Clouds → 17:00 Sunny → 18:30 Sunny + Thunderstorm (46 to 88%) → 22:20 Thunderstorm |
+| 1, 4 | In the electric summer: showers, and lightning in them | 28° | Dark overcast → 02:30 Shower → 05:10 Dark overcast → 08:30 Shower → 10:00 Shower + Thunder and lightning (40%) → 11:30 Shower → 14:20 Thunder and lightning + Shower (51%) → 17:40 Shower → 19:20 Dark overcast → 22:20 Shower |
+| 1, 13 | A hurricane at noon | 31° | Dark overcast → 02:40 Shower → 11:30 Hurricane → 15:40 Thunder + Hurricane (26%) → 18:00 Shower → 20:30 Thunder and lightning + Shower (11%) → 22:10 Thunder and lightning |
+| 2, 3 to 6 | The last days of a heat wave, and the thunder that ends it | 33°, 34°, 34°, 29° | Scattered clouds → 01:40 Scattered clouds + Sunny (9%) → 03:20 Scattered clouds → 05:00 Scattered clouds + Sunny (34%) → 06:30 Scattered clouds → 08:30 High pressure → 14:50 High pressure + Clouds (41%) → 16:10 Clouds → 18:30 Sunny → 23:40 Scattered clouds + Sunny (31%) → *next day* 02:40 Scattered clouds → 04:30 Clear → 14:00 Sunny → 16:50 High pressure → *next day* 01:10 Sunny → 04:50 Scattered clouds → 07:10 Sunny + Shower (20%) → 10:00 Sunny → 12:30 Clouds + Sunny (29%) → 16:30 Sunny → 20:00 Scattered clouds + Sunny (41%) → 23:30 High pressure + Heat haze (25%) → *next day* 03:40 Overcast → 06:40 Rain → 09:20 Thunder + Rain (44%) → 14:40 Rain → 20:20 Thunder → 23:10 Thunder + Sunny (19 to 29%) |
 
 **Autumn**
 
 | Year, day | | Warmest | |
 |---|---|---|---|
-| 1, 11 | Misty until the afternoon | 28° | Misty → 01:30 Misty + Light overcast (44%) → 03:40 Misty + Overcast (30%) → 06:20 Misty → 15:30 Overcast → 18:10 Scattered clouds → 23:20 Dark overcast |
-| 2, 13 | Rain all day | 25° | Overcast → 00:20 Drizzle → 05:10 Rain → 20:20 Heavy rain + Rain (45 to 35%) → 22:50 Clouds |
-| 1, 12 | Sun at noon, thunder in the evening | 31° | Dark overcast → 06:40 Clouds → 09:50 Sunny → 13:20 Heavy mixed sky + Sunny (21%) → 15:00 Heavy mixed sky → 17:10 Dark overcast → 20:50 Thunder and lightning + Thunderstorm (27%) |
-| 1, 3 | A tropical storm in the afternoon | 32° | Dark overcast → 05:50 Clouds → 14:40 Tropical storm → 19:00 Thunder and lightning + Tropical storm (35%) → 21:50 Clear + High pressure (41%) |
-| 1, 5 to 7 | Late summer days | 29°, 32°, 28° | Scattered clouds → 12:50 High pressure → 23:00 Clear → *next day* 09:40 Sunny → 19:10 Scattered clouds → 23:50 Clear → *next day* 06:40 Sunny → 11:20 Clouds → 14:30 Clear + Clouds (54 to 41%) → 20:20 Scattered clouds + Clear (5%) → 22:20 Scattered clouds |
+| 1, 3 | In the drizzly autumn: drizzle and mist by turns | 28° | Drizzle → 02:10 Light overcast → 04:40 Drizzle + Light overcast (5%) → 06:20 Drizzle → 08:10 Overcast → 10:00 Misty → 13:00 Misty + Shower (10%) → 15:00 Misty → 17:50 Drizzle |
+| 1, 13 | Rain for most of the day | 27° | Overcast → 01:50 Misty + Overcast (53%) → 05:30 Misty → 09:20 Rain → 11:40 Rain + Clear-sky shower (31%) → 16:50 Rain → 18:50 Light overcast → 21:00 Mixed sky → 23:40 Dark overcast |
+| 2, 3 | Fog in the morning, sun in the late afternoon | 31° | Drizzle + Shower (13 to 3%) → 00:10 Drizzle → 02:20 Dark overcast → 04:40 Overcast → 07:30 Fog → 11:10 Light overcast → 13:10 Clouds + Light overcast (22%) → 14:50 Clouds → 16:40 Sunny → 22:30 Overcast |
+| 1, 7 to 8 | A hurricane in the night, with tropical storms around it | 27°, 29° | Sunny + Drizzle (26%) → 00:40 Mixed-sky shower + Drizzle (41%) → 03:50 Mixed-sky shower + Overcast (45%) → 08:50 Mixed-sky shower → 10:20 Rain → 14:50 Rain + Thunder and lightning (31%) → 16:50 Rain → 18:40 Tropical storm + Rain (16%) → 20:30 Tropical storm → 23:20 Hurricane + Tropical storm (10%) → *next day* 02:10 Tropical storm → 04:30 Tropical storm + Hurricane (25%) → 07:20 Tropical storm → 10:10 Overcast → 18:00 Drizzle → 21:30 Dark overcast |
+| 2, 5 to 7 | Late summer days | 32°, 32°, 32° | Clouds + Sunny (23%) → 00:30 Clouds → 03:10 Clear → 08:50 Sunny → 17:00 Sunny + Clouds (18 to 31%) → 23:00 Sunny → *next day* 02:00 Scattered clouds → 03:50 Scattered clouds + Sunny (18%) → 05:50 Sunny → 10:00 Clear → 13:50 Sunny → 23:50 Sunny + Scattered clouds (22%) → *next day* 03:10 Sunny → 06:00 High pressure → 10:00 Clouds + High pressure (48%) → 11:40 Clouds → 13:30 Sunny → 16:10 Light overcast → 18:50 Sunny → 22:00 Scattered clouds |
 
 ## Rules that must hold
 
@@ -260,7 +282,7 @@ the highest temperature of each day, in °C.
 | How likely a weather is in a spell, or by the hour | `base_weight`, `hour_percent` in `src/brain.rs` | The new shares go into the test `each_weather_is_as_common_as_without_all_that`, and `FITTED` in `src/flow.rs` is fitted by simulating until it passes. Raise `ODDS` there, which redraws the draft |
 | Which spell comes, and how often | `draw_spell_kind`, `draw_long` in `src/brain.rs` | Raise `ODDS`, simulate |
 | What follows what, mixes, storms out of the sun | `src/flow.rs`, `draw_on` and `draw_storm` in `src/brain.rs` | The same as in the first line |
-| What a season is like | `Climate::made_of`, `percent`, `tropics`, `Stretch` in `src/season.rs` | `examples/seasons.rs`: what it says goes into `Cycle::against_the_year`, `USUAL` in `src/app/recap.rs` and the table in `weather.md`. Raise `ODDS`. `FITTED` stays |
+| What a season is like | `Climate::made_of`, `percent`, `tropics`, `Stretch` and, for the moods, `Traits` in `src/season.rs` | `examples/seasons.rs`: what it says goes into `Cycle::against_the_year`, `USUAL` and `usual_share` in `src/app/recap.rs` and the tables in `weather.md`. Raise `ODDS`. `FITTED` stays |
 | Sunrise and sunset | `sun_at` in `src/season.rs`, `src/sun.rs` | Look at the log's lines "the sun:" in the game |
 | How long weathers and fades last | `weather_minutes`, `fade_ms` in `src/brain.rs` | `examples/clock_speeds.rs` |
 | The versions of a weather | `GAME_TYPE_NAMES` in `src/brain.rs` | A curve in `src/heat.rs`, the names in `weather.md`, raise `ODDS` |
