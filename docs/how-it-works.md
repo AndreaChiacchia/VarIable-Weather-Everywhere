@@ -220,8 +220,8 @@ It is in `WeatherEvolved.days`, beside the state file, written once a minute if 
 game closes. Without the file, or without a state file, it starts afresh. Nothing in the plan goes by it.
 The page (`Recap`) is worked out from it each time. A heat wave is told as the player saw it: three sunny days in a row
 in summer or more, each with 32 °C (90 °F), whether or not the season was to have one (`Stretch`). Where it was, two are
-enough. Late summer days are told if the autumn was to have them and at least two in a row came out sunny. The line at
-the top names a mood if the season was known for it, the days that there were more of than usual don't say something
+enough. A late warm spell is told if the autumn was to have them and at least two in a row came out sunny. The line at
+the top tells of a mood if the season was known for it, the days that there were more of than usual don't say something
 else, and its weathers were more common than usual (`usual_share`). For a crisp or a mild winter the diary keeps when
 the skies cleared behind each cold front, and there have to be more or fewer than usual (`FRONTS`). An early or a late
 season is taken as it was. What is usual (`USUAL` and `usual_share`) are the figures of `examples/seasons.rs`.

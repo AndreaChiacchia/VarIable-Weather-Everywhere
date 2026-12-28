@@ -25,8 +25,8 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
 - The mood of a season is out of eleven things that combine as they come: it can be stormy or calm, sunny or grey, foggy,
   showery, hazy, tropical (a busy year for hurricanes, or a quiet one), electric (thunder and lightning rather than
   rain), crisp or mild (many cold fronts or few), dramatic (big, broken clouds), drizzly, and come some days early or
-  late. They are odds, mostly mild, and even out over the years. The season's page in Weather+ names the one or two that
-  stand out ("A grey and foggy autumn"), and so does the page on how the last season was (#24).
+  late. They are odds, mostly mild, and even out over the years. The season's page in Weather+ tells the one or two that
+  stand out ("High cloud cover", "Frequent fog"), and so does the summary of the last season (#24).
 - The changes from one weather to the next take longer: a typical one about 6 minutes of play, as in the game's own
   cycle (it was about four and a half). Each still takes its own time, from 2.5 minutes to 24. How long the weathers
   last and how often each comes stay the same (#24).
@@ -37,10 +37,10 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   much rain and storms to expect, how the days get longer or shorter), and "Autumn begins" between the days ahead. An
   alert tells of a new season on its first morning, and one of the first cold front of a winter (`alert_season`). With
   seasons, the sun and moon page has the day of the week without the game's date (#24).
-- Weather+ has a page on how the last season was: each of its days, how many were sunny, cloudy, rainy and stormy
-  against what is usual, and what stood out, such as a heat wave, the hottest days, the longest rain or a hurricane. A
-  card at the end of the season's page opens it, and on a season's first day an alert has it in short ("Summer is
-  over"). The first one comes when the season you are in is over (#24).
+- Weather+ has a summary of the last season: each of its days, how many were sunny, cloudy, rainy and stormy against
+  the average, and notable events, such as a heat wave, the season's high, the longest rainfall or a hurricane. A card
+  at the end of the season's page opens it, and on a season's first day an alert has it in short ("Summer has ended").
+  The first one comes when the season you are in is over (#24).
 - Alerts of the weather to come, as notifications of the phone at the bottom right: hurricanes, thunderstorms,
   heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning and tomorrow's in the evening,
   the best moments, a full moon, sudden changes of temperature, rain that stops, clearing skies and long spells.
@@ -61,8 +61,8 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
 - The next seven days in Weather+: the card at the end of its first page has them, and opens tomorrow as before,
   and six days that may still change, each less sure than the one before it. They have what the day is mostly
   like, its degrees, how likely rain, storms or a hurricane are, and a line for how sure the day is: calm for a sure
-  one, wavy for one that may change. A phrase says it for the whole week, from "Very reliable forecast" to "Anything
-  can happen". The chances hold: they are counted by playing the days ahead over and over (#22).
+  one, wavy for one that may change. A phrase says it for the whole week, from "Very high confidence" to "Very
+  low confidence". The chances hold: they are counted by playing the days ahead over and over (#22).
 - The weather is planned further ahead: today and tomorrow for sure (it was about a day), and six more in-game days
   as a draft, some of which may change at midnight. How often each weather and each spell comes stays the same.
   How much changes goes up and down over the days: in steady periods even a storm six days ahead is all but

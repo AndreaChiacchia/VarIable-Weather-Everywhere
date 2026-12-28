@@ -5,8 +5,9 @@ use super::*;
 use crate::app::recap::{Past, Recap};
 use crate::app::report::Sort;
 
-/// The top of the page, how high the days' counts are, and one thing that stood out.
-const TOP: f32 = 98.0;
+/// The top of the page and a line of what it was like in it, how high the days' counts are, and one thing that stood out.
+const TOP: f32 = 58.0;
+const LINE: f32 = 40.0;
 const COUNTS: f32 = 128.0;
 const EACH: f32 = 58.0;
 /// The room around the days and between two of them.
@@ -20,7 +21,7 @@ pub(super) fn slim(c: &mut Canvas, y: f32, l: Language, recap: &Recap) {
     c.card(LEFT + 16.0, y + 15.0, 62.0, 62.0, 31.0, glass(0.13));
     c.season(recap.season, LEFT + 28.0, y + 27.0, 38.0, season_ink(recap.season));
     let room = RIGHT - 48.0 - LEFT - 96.0;
-    c.text_in(&[l.how_season_was(recap.season)], room, LEFT + 96.0, y + 13.0, 34.0, 27.0, Weight::Bold);
+    c.text_in(&[l.season_summary(recap.season)], room, LEFT + 96.0, y + 13.0, 34.0, 27.0, Weight::Bold);
     c.text_in(&[&recap.line(l), &recap.short_line(l)], room, LEFT + 96.0, y + 48.0, 28.0, 22.5, Weight::Medium);
     let (x, middle) = (RIGHT - 26.0, y + SLIM / 2.0);
     c.line(&[(x - 4.0, middle - 9.0), (x + 5.0, middle), (x - 4.0, middle + 9.0)], glass(0.7), 3.0);
@@ -123,7 +124,7 @@ fn counts(c: &mut Canvas, y: f32, l: Language, recap: &Recap) {
             c.card(x, y + 66.0, 13.0, 13.0, 3.0, colours()[i]);
         }
         c.text(name, middle + dot / 2.0, y + 58.0, 28.0, size, Weight::Bold, Align::Middle);
-        let usual = format!("{} {}", l.say("usually", "di solito"), recap.usual()[i]);
+        let usual = format!("{} {}", l.say("average", "media"), recap.usual()[i]);
         c.text_ink(&usual, middle, y + 88.0, 26.0, SMALLEST, Weight::Medium, Align::Middle, glass(0.75));
     }
 }
@@ -134,12 +135,16 @@ pub(super) fn recap_page(r: &Report) -> Layout<'_> {
         // (They were turned off while the page was open, or begun anew.)
         return Layout::new(Some(Sign::Calendar), l.say("Season", "Stagione"));
     };
-    let mut page = Layout::new(Some(Sign::Season(recap.season)), l.how_season_was(recap.season));
-    page.add(0.0, TOP, None, move |c, y| {
-        c.rect(0.0, y, WIDTH as f32, TOP, BODY);
+    let mut page = Layout::new(Some(Sign::Season(recap.season)), l.season_summary(recap.season));
+    let headline = recap.headline(l);
+    let lines = LINE * headline.len() as f32;
+    page.add(0.0, TOP + lines, None, move |c, y| {
+        c.rect(0.0, y, WIDTH as f32, TOP + lines, BODY);
         let room = WIDTH as f32 - 56.0;
-        c.text_in(&[&recap.headline(l)], room, 28.0, y + 12.0, 42.0, 32.0, Weight::Bold);
-        c.text_in(&[&recap.length(l, now.day())], room, 28.0, y + 54.0, 32.0, 23.0, Weight::Medium);
+        for (i, line) in headline.iter().enumerate() {
+            c.text_in(&[line], room, 28.0, y + 12.0 + LINE * i as f32, 42.0, 32.0, Weight::Bold);
+        }
+        c.text_in(&[&recap.length(l, now.day())], room, 28.0, y + 14.0 + lines, 32.0, 23.0, Weight::Medium);
     });
     let high = Tiles::of(recap.days.len()).height(recap.days.len());
     page.add(16.0, high + COUNTS, None, move |c, y| {
@@ -152,7 +157,7 @@ pub(super) fn recap_page(r: &Report) -> Layout<'_> {
     if !records.is_empty() {
         let tall = TITLE + EACH * records.len() as f32;
         page.add(16.0, tall, None, move |c, y| {
-            panel(c, y, tall, Some((l.say("What stood out", "Da ricordare"), HEAD)));
+            panel(c, y, tall, Some((l.say("Notable events", "Eventi rilevanti"), HEAD)));
             for (i, record) in records.iter().enumerate() {
                 let y = y + TITLE + EACH * i as f32;
                 if i > 0 {

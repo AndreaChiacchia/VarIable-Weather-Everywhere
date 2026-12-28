@@ -19,6 +19,8 @@ const GAP: i64 = 10;
 const HOT: (i32, i32) = (32, 90);
 /// So many days are named one by one.
 const NAMED: usize = 4;
+/// The skies behind a cold front clear in so many in-game minutes at the most, from the start of that to halfway.
+const CLEARS: i64 = 6 * HOUR;
 /// So many letters an alert has room for.
 const SHORT: usize = 24;
 
@@ -177,8 +179,12 @@ impl Diary {
         // (With another length its days are other ones.)
         self.seasons.retain(|s| s.number == now && s.days == cycle.days || s.number == now - 1);
         // (While the skies clear behind a front, the spell told is the one behind it already, and the front none of those to
-        // come. It is still the one told before that.)
-        let clears = r.spans.get(1).filter(|_| r.spans[0].spell != Some(SpellKind::StormSystem)).map_or(0, |next| next.from + HOUR - r.now);
+        // come. It is still the one told before that, if it is in this spell. Just after a mission none is told for a moment.)
+        let mut told = r.spans.iter().filter_map(|s| Some((s.from, s.spell?)));
+        let clears = match told.next() {
+            Some((_, clear @ (SpellKind::Fair | SpellKind::LongSunny))) => told.find(|s| s.1 != clear).map_or(CLEARS, |(end, _)| (end - r.now).min(CLEARS)),
+            _ => 0,
+        };
         self.seasons.iter_mut().filter(|s| s.number == now).for_each(|s| s.cut(gone(r.now), gone(r.now) + clears));
         for (from, to, sky) in &r.before {
             // (Each part in its own day, and so in its own season.)
@@ -396,8 +402,8 @@ impl Recap {
         (1..=self.days.len()).filter(|&day| is(day) && !is(day - 1)).collect()
     }
 
-    /// What it was like, in a line.
-    pub fn headline(&self, l: Language) -> String {
+    /// What it was like, in a line or two.
+    pub fn headline(&self, l: Language) -> Vec<String> {
         let (counts, usually) = (self.counts(), self.usually());
         let many = (self.known().count() as f64 * 0.12).max(2.0);
         let more: [f64; 4] = std::array::from_fn(|i| counts[i] as f64 - usually[i]);
@@ -407,23 +413,28 @@ impl Recap {
         // What it was known for says more than the counts, if it goes with them.
         let goes = |mood: &Mood, i: usize| mood.weathers().first().is_some_and(|&k| counted_as(Sort::of(k)) == i);
         let known: Vec<Mood> = self.known.iter().copied().filter(|mood| most.is_none_or(|i| goes(mood, i))).collect();
+        let calm = hurricanes == 0 && !self.storms;
         // (Of two things only the first where there is more to tell.)
-        let named = if hurricanes > 0 || !self.storms { &known[..known.len().min(1)] } else { &known };
-        let first = match most {
-            _ if !named.is_empty() => &l.season_like(self.season, named),
-            Some(0) => l.say("Lots of sun", "Tanto sole"),
-            Some(1) => l.say("Lots of clouds", "Tante nuvole"),
-            Some(2) => l.say("Lots of rain", "Tanta pioggia"),
-            Some(_) => l.say("Lots of storms", "Tanti temporali"),
-            None if !self.storms => &l.season_like(self.season, &[Mood::Calm]),
-            None => l.season_like_most(self.season),
-        };
-        match hurricanes {
-            0 if !self.storms => format!("{first}{}", l.say(", no storms", ", senza temporali")),
-            0 => first.into(),
-            1 => format!("{first}{}", l.say(", and a hurricane", ", e un uragano")),
-            n => format!("{first}{} {n} {}", l.say(", and", ", e"), l.say("hurricanes", "uragani")),
+        let named = if hurricanes > 0 || calm { &known[..known.len().min(1)] } else { &known };
+        let mut lines: Vec<String> = named.iter().map(|&mood| l.mood(mood).into()).collect();
+        if lines.is_empty() {
+            let first = match most {
+                Some(0) => l.mood(Mood::Sunny),
+                Some(1) => l.mood(Mood::Grey),
+                Some(2) => l.say("High rainfall", "Piovosità alta"),
+                Some(_) => l.mood(Mood::Stormy),
+                None if calm => return vec![l.say("No storms recorded", "Nessun temporale registrato").into()],
+                None => l.say("Near the seasonal average", "Nella media stagionale"),
+            };
+            lines.push(first.into());
         }
+        match hurricanes {
+            0 if calm => lines.push(l.say("No storms", "Nessun temporale").into()),
+            0 => {}
+            1 => lines.push(l.say("1 hurricane", "1 uragano").into()),
+            n => lines.push(format!("{n} {}", l.say("hurricanes", "uragani"))),
+        }
+        lines
     }
 
     /// How long it was, and since when it is over, on this day of the next one.
@@ -434,8 +445,8 @@ impl Recap {
             false => format!("{known} {} {all} {}", l.say("of", "di"), l.say("days", "giorni")),
         };
         match day {
-            1 => format!("{days}, {}", l.say("over since yesterday", "finiti ieri")),
-            _ => format!("{days}, {} {day} {}", l.say("ended", "finiti"), l.say("days ago", "giorni fa")),
+            1 => format!("{days}, {}", l.say("ended yesterday", "terminati ieri")),
+            _ => format!("{days}, {} {day} {}", l.say("ended", "terminati"), l.say("days ago", "giorni fa")),
         }
     }
 
@@ -449,7 +460,7 @@ impl Recap {
         order
     }
 
-    /// "7 sunny days, 4 stormy ones".
+    /// "7 sunny days, 4 stormy".
     pub fn line(&self, l: Language) -> String {
         let parts: Vec<String> = self.most().iter().enumerate().map(|(at, &(i, n))| l.days_of(i, n, at == 0)).collect();
         parts.join(", ")
@@ -516,34 +527,28 @@ impl Recap {
             all.push(Record { icon, what, when, much: top.map_or(String::new(), of) });
         };
         if let Some(days) = self.heat_wave(metric) {
-            row(Icon::Haze, l.say("Heat wave", "Ondata di caldo"), days);
+            row(Icon::Haze, l.say("Heat wave", "Ondata di calore"), days);
         }
         if let Some(days) = self.late_summer() {
-            row(Icon::Sun, l.say("Late summer days", "Fine estate"), days);
+            row(Icon::Sun, l.say("Late warm spell", "Caldo tardivo"), days);
         }
         if let Some(coolest) = self.known().filter_map(|(_, d)| d.coolest(metric)).min().filter(|_| winter) {
-            all.push(Record { icon: Icon::Moon, what: l.say("Coolest nights", "Notti più fresche"), when: String::new(), much: of(coolest) });
+            all.push(Record { icon: Icon::Moon, what: l.say("Season low", "Minima stagionale"), when: String::new(), much: of(coolest) });
         }
         if let Some((days, top)) = self.warmest(metric) {
-            let what = match (winter, days.len()) {
-                (true, 1) => l.say("Warmest day", "Giorno più caldo"),
-                (true, _) => l.say("Warmest days", "Giorni più caldi"),
-                (false, 1) => l.say("Hottest day", "Giorno più caldo"),
-                (false, _) => l.say("Hottest days", "Giorni più caldi"),
-            };
-            all.push(Record { icon: Icon::Sun, what, when: named(&days), much: of(top) });
+            all.push(Record { icon: Icon::Sun, what: l.say("Season high", "Massima stagionale"), when: named(&days), much: of(top) });
         }
         let hot_days = self.known().filter(|(_, d)| d.warmest(metric).is_some_and(|t| t >= hot)).count();
         if hot_days > 0 && !winter {
             let what = match metric {
-                true => l.say("Days of 32° or more", "Giorni da 32° in su"),
-                false => l.say("Days of 90° or more", "Giorni da 90° in su"),
+                true => l.say("Days at 32° or above", "Giorni con almeno 32°"),
+                false => l.say("Days at 90° or above", "Giorni con almeno 90°"),
             };
             all.push(Record { icon: Icon::Haze, what, when: String::new(), much: hot_days.to_string() });
         }
         if let Some((day, long)) = self.rain {
             let much = format!("{} h", (long + HOUR / 2) / HOUR);
-            all.push(Record { icon: Icon::Rain, what: l.say("Longest rain", "Pioggia più lunga"), when: named(&[day]), much });
+            all.push(Record { icon: Icon::Rain, what: l.say("Longest rainfall", "Pioggia più lunga"), when: named(&[day]), much });
         }
         let hurricanes = self.hurricanes();
         if !hurricanes.is_empty() {
@@ -552,7 +557,7 @@ impl Recap {
         all.truncate(MOST);
         let dry = longest_row(self.days.iter().map(|d| d.is_some_and(|d| d.counts_as() < 2))).filter(|row| row.1 > 2);
         if let Some((_, many)) = dry.filter(|_| all.len() < USUALLY) {
-            all.push(Record { icon: Icon::SunCloud, what: l.say("Dry days in a row", "Giorni asciutti di fila"), when: String::new(), much: many.to_string() });
+            all.push(Record { icon: Icon::SunCloud, what: l.say("Consecutive dry days", "Giorni asciutti consecutivi"), when: String::new(), much: many.to_string() });
         }
         all
     }
@@ -601,14 +606,14 @@ pub mod tests {
         let r = recap(Season::Summer, year, &SUMMER, 1);
         let (was, l) = (r.recap.as_ref().unwrap(), Language::English);
         assert_eq!((was.season, was.counts(), was.usual()), (Season::Summer, [7, 1, 2, 4], [6, 2, 3, 3]));
-        assert_eq!(was.line(l), "7 sunny days, 4 stormy ones");
+        assert_eq!(was.line(l), "7 sunny days, 4 stormy");
         assert_eq!(was.line(Language::Italian), "7 giorni di sole, 4 di temporali");
         assert_eq!((was.short_line(l).as_str(), was.short_line(Language::Italian).as_str()), ("7 sunny days, 4 stormy", "Sole 7, temporali 4"));
-        assert_eq!(was.headline(l), "A summer like most, and a hurricane");
-        assert_eq!([1, 2, 9].map(|day| was.length(l, day)), ["14 days, over since yesterday", "14 days, ended 2 days ago", "14 days, ended 9 days ago"]);
+        assert_eq!(was.headline(l), ["Near the seasonal average", "1 hurricane"]);
+        assert_eq!([1, 2, 9].map(|day| was.length(l, day)), ["14 days, ended yesterday", "14 days, ended 2 days ago", "14 days, ended 9 days ago"]);
         assert_eq!(was.marked(true), [2, 4, 11, 14]);
-        assert_eq!(told(&r, l, true), ["Hottest days | 2, 4, 11, 14 | 34°", "Days of 32° or more | 9", "Longest rain | day 3 | 72 h", "Hurricanes | day 12 | 1"]);
-        assert_eq!(told(&r, l, false)[..2], ["Hottest days | 2, 4, 11, 14 | 93°", "Days of 90° or more | 9"]);
+        assert_eq!(told(&r, l, true), ["Season high | 2, 4, 11, 14 | 34°", "Days at 32° or above | 9", "Longest rainfall | day 3 | 72 h", "Hurricanes | day 12 | 1"]);
+        assert_eq!(told(&r, l, false)[..2], ["Season high | 2, 4, 11, 14 | 93°", "Days at 90° or above | 9"]);
         // Only until the season after it is over, and only with enough days.
         assert!(recap(Season::Summer, year, &SUMMER, 14).recap.is_some() && recap(Season::Summer, year, &SUMMER, 15).recap.is_none());
         assert!(recap(Season::Summer, year, &SUMMER[..4], 1).recap.is_some());
@@ -616,15 +621,15 @@ pub mod tests {
         let mut few = r.clone();
         few.recap.as_mut().unwrap().days[..5].fill(None);
         let few = few.recap.unwrap();
-        assert_eq!((few.counts(), few.length(l, 1), few.usual().iter().sum::<usize>()), ([6, 0, 1, 2], "9 of 14 days, over since yesterday".into(), 9));
+        assert_eq!((few.counts(), few.length(l, 1), few.usual().iter().sum::<usize>()), ([6, 0, 1, 2], "9 of 14 days, ended yesterday".into(), 9));
     }
 
-    /// The headline after so many days of each weather, in a season that was known for this.
+    /// The headline after so many days of each weather, in a season that was known for this, its lines beside each other.
     fn headline(season: Season, moods: &[Mood], kinds: &[(Kind, usize)], l: Language) -> String {
         let days: Vec<(Kind, f32)> = kinds.iter().flat_map(|&(k, n)| std::iter::repeat_n((k, 28.0), n)).collect();
         let cycle = |year: i64| Cycle { start: 0, number: 4 * year + season as i64, days: days.len() as u32, first: First::Chapter };
         let year = (1..).find(|&year| cycle(year).known_for(0, DAY) == moods).unwrap();
-        recap(season, year, &days, 1).recap.unwrap().headline(l)
+        recap(season, year, &days, 1).recap.unwrap().headline(l).join(" | ")
     }
 
     #[test]
@@ -633,28 +638,28 @@ pub mod tests {
         let usual = [(Sunny, 4), (Overcast, 2), (Rain, 3), (Drizzle, 1), (Thunder, 2)];
         let and = |more: &[(Kind, usize)]| [&usual[..], more].concat();
         let foggy = and(&[(Fog, 2)]);
-        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &foggy), ["A foggy autumn", "Autunno nebbioso"]);
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &foggy), ["Frequent fog", "Nebbie frequenti"]);
         // Two things, but only the first beside a hurricane.
         let both = [Mood::Foggy, Mood::Drizzly];
-        assert_eq!(of(Season::Autumn, &both, &foggy), ["A foggy and drizzly autumn", "Autunno nebbioso e piovigginoso"]);
-        assert_eq!(of(Season::Autumn, &both, &and(&[(Fog, 1), (Hurricane, 1)])), ["A foggy autumn, and a hurricane", "Autunno nebbioso, e un uragano"]);
+        assert_eq!(of(Season::Autumn, &both, &foggy), ["Frequent fog | Frequent drizzle", "Nebbie frequenti | Pioviggini frequenti"]);
+        assert_eq!(of(Season::Autumn, &both, &and(&[(Fog, 1), (Hurricane, 1)])), ["Frequent fog | 1 hurricane", "Nebbie frequenti | 1 uragano"]);
         // Not if there was none of it, nor if the days were about something else. What the days tell isn't told twice.
-        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &and(&[(Clouds, 2)])), ["An autumn like most", "Un autunno come tanti"]);
-        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &[(Fog, 1), (Rain, 13)])[0], "Lots of rain, no storms");
-        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &[(Fog, 7), (Rain, 4), (Sunny, 3)])[0], "A foggy autumn, no storms");
-        assert_eq!(of(Season::Autumn, &[Mood::Sunny], &and(&[(Clouds, 2)]))[0], "An autumn like most");
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &and(&[(Clouds, 2)])), ["Near the seasonal average", "Nella media stagionale"]);
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &[(Fog, 1), (Rain, 13)])[0], "High rainfall | No storms");
+        assert_eq!(of(Season::Autumn, &[Mood::Foggy], &[(Fog, 7), (Rain, 4), (Sunny, 3)])[0], "Frequent fog | No storms");
+        assert_eq!(of(Season::Autumn, &[Mood::Sunny], &and(&[(Clouds, 2)]))[0], "Near the seasonal average");
         // The days don't tell of these.
-        assert_eq!(of(Season::Winter, &[Mood::Early], &[(Sunny, 7), (Overcast, 4), (Rain, 2), (Thunder, 1)]), ["An early winter", "Inverno precoce"]);
+        assert_eq!(of(Season::Winter, &[Mood::Early], &[(Sunny, 7), (Overcast, 4), (Rain, 2), (Thunder, 1)]), ["Early onset", "Inizio anticipato"]);
     }
 
     #[test]
     fn the_headline_has_what_was_more_than_usual() {
         let of = |season, kinds: &[(Kind, usize)]| headline(season, &[], kinds, Language::English);
-        assert_eq!(of(Season::Winter, &[(Sunny, 8), (Overcast, 4), (Rain, 2)]), "A calm winter, no storms");
-        assert_eq!(of(Season::Winter, &[(Sunny, 12), (Overcast, 2)]), "Lots of sun, no storms");
-        assert_eq!(of(Season::Spring, &[(Sunny, 5), (Clouds, 4), (Shower, 4), (Thunder, 1)]), "A spring like most");
-        assert_eq!(of(Season::Autumn, &[(Sunny, 1), (Overcast, 3), (Rain, 9), (Thunder, 1)]), "Lots of rain");
-        assert_eq!(of(Season::Autumn, &[(Fog, 6), (Thunder, 5), (Hurricane, 2), (Clouds, 2), (Hurricane, 1)]), "Lots of storms, and 2 hurricanes");
+        assert_eq!(of(Season::Winter, &[(Sunny, 8), (Overcast, 4), (Rain, 2)]), "No storms recorded");
+        assert_eq!(of(Season::Winter, &[(Sunny, 12), (Overcast, 2)]), "Abundant sunshine | No storms");
+        assert_eq!(of(Season::Spring, &[(Sunny, 5), (Clouds, 4), (Shower, 4), (Thunder, 1)]), "Near the seasonal average");
+        assert_eq!(of(Season::Autumn, &[(Sunny, 1), (Overcast, 3), (Rain, 9), (Thunder, 1)]), "High rainfall");
+        assert_eq!(of(Season::Autumn, &[(Fog, 6), (Thunder, 5), (Hurricane, 2), (Clouds, 2), (Hurricane, 1)]), "High storm activity | 2 hurricanes");
     }
 
     #[test]
@@ -671,9 +676,9 @@ pub mod tests {
         two[first].0 = Clouds;
         assert_eq!(told_of(&two), format!("Heat wave | days {}–{} | 34°", first + 2, first + 3));
         two[first..first + 3].copy_from_slice(&[(Sunny, 34.0), (Clouds, 34.0), (Sunny, 34.0)]);
-        assert!(told_of(&two).starts_with("Hottest days"));
+        assert!(told_of(&two).starts_with("Season high"));
         two[first..first + 3].fill((Sunny, 30.0));
-        assert!(told_of(&two).starts_with("Hottest days"));
+        assert!(told_of(&two).starts_with("Season high"));
         // In a summer that wasn't to have one it takes three, and in a spring there is none.
         let year = (0..).find(|&y| wave(y).is_none()).unwrap();
         let of = |season, many: usize| {
@@ -682,7 +687,7 @@ pub mod tests {
             told(&recap(season, year, &days, 1), Language::English, true)[0].clone()
         };
         assert_eq!(of(Season::Summer, 4), "Heat wave | days 7–10 | 33°");
-        assert!(of(Season::Summer, 2).starts_with("Hottest days") && of(Season::Spring, 4).starts_with("Hottest days"));
+        assert!(of(Season::Summer, 2).starts_with("Season high") && of(Season::Spring, 4).starts_with("Season high"));
     }
 
     #[test]
@@ -797,6 +802,15 @@ pub mod tests {
         assert_eq!(diary.seasons[0].fronts, [2 * DAY]);
         fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + 2 * DAY + 60..start + 6 * DAY, 30);
         assert_eq!(diary.seasons[0].fronts, [2 * DAY, 5 * DAY]);
+        // One whose skies began to clear in a mission: just after it nothing is told for a moment, and then the clear skies.
+        let mut diary = Diary::default();
+        let before = fronts(&mut diary, of(Mood::Crisp), &[1, 4], start + DAY..start + DAY + 18 * HOUR, 30);
+        let mut after = Report { now: start + 2 * DAY - 4 * HOUR, ..before };
+        after.spans.retain(|s| s.from >= start + 2 * DAY);
+        after.spans.insert(0, crate::app::report::Span { from: after.now + 5, ..after.spans[0].clone() });
+        after.spans.insert(0, crate::app::report::Span { from: after.now, play: 0, sky: None, spell: None });
+        diary.look(&after);
+        assert_eq!(diary.seasons[0].fronts, [2 * DAY]);
     }
 
     #[test]
