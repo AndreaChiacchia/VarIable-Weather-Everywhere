@@ -102,6 +102,22 @@ pub enum Phase {
     Full,
 }
 
+/// A moon that never sets is a full one in the nights in which it gets as full as this: around the middle of winter.
+const FULLEST: f32 = 0.97;
+
+impl Phase {
+    /// By how much of it is lit alone.
+    pub fn of(lit: f32) -> Phase {
+        match lit {
+            ..0.02 => Phase::New,
+            ..0.4 => Phase::Crescent,
+            ..0.6 => Phase::Quarter,
+            ..0.95 => Phase::Gibbous,
+            _ => Phase::Full,
+        }
+    }
+}
+
 impl Moon {
     /// Where it is at an in-game minute.
     fn way(&self, min: i64) -> Way {
@@ -180,6 +196,23 @@ impl Moon {
         self.face(highest.unwrap_or(midnight))
     }
 
+    /// When it is lit the most between these minutes, by the quarter of an hour, and how much of it.
+    pub fn most(&self, (from, to): (i64, i64)) -> (i64, f32) {
+        const STEP: i64 = 15;
+        let times = (from.div_euclid(STEP) + 1..=to.div_euclid(STEP)).map(|i| i * STEP);
+        times.map(|at| (at, self.face(at).lit)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((from, self.face(from).lit))
+    }
+
+    /// The same for one that never sets, and so looks the same every night: from when to when it is as good as full
+    /// between these minutes, around when it is the fullest. `None` if it isn't really full then.
+    pub fn full_between(&self, hours: (i64, i64)) -> Option<(i64, i64)> {
+        const STEP: i64 = 5;
+        let (at, most) = self.most(hours);
+        let is = |min: &i64| (hours.0..=hours.1).contains(min) && Phase::of(self.face(*min).lit) == Phase::Full;
+        let last = |by: i64| (0..DAY / STEP).map(|i| at + by * i * STEP).take_while(is).last();
+        (most >= FULLEST).then(|| Some((last(-1)?, last(1)?))).flatten()
+    }
+
     /// What the moon of the night around this midnight is called, and whether there is more of it each night (`None`:
     /// it stays as it is).
     pub fn phase(&self, midnight: i64) -> (Phase, Option<bool>) {
@@ -188,9 +221,10 @@ impl Moon {
         // (One that stays as it is has no lowest night.)
         let still = (after - now).abs() < 1e-3 && (before - now).abs() < 1e-3;
         let phase = match now {
-            _ if if still { now < 0.02 } else { now < 0.2 && now <= before && now < after } => Phase::New,
-            _ if if still { now > 0.98 } else { now > 0.8 && now >= before && now > after } => Phase::Full,
-            _ if half(now) < 0.1 && (still || half(now) <= half(before) && half(now) < half(after)) => Phase::Quarter,
+            _ if still => Phase::of(now),
+            _ if now < 0.2 && now <= before && now < after => Phase::New,
+            _ if now > 0.8 && now >= before && now > after => Phase::Full,
+            _ if half(now) < 0.1 && half(now) <= half(before) && half(now) < half(after) => Phase::Quarter,
             ..0.5 => Phase::Crescent,
             _ => Phase::Gibbous,
         };
@@ -348,7 +382,7 @@ pub mod tests {
     /// In the game's fourth chapter.
     pub const SUN: Day = Day { of_year: 119, noon: 797, quarters: (405, 1_185) };
     /// The game's own.
-    const GAMES: Moon = Moon { speed: 1.0, lean: 362.0, beside: 0.8, sway: 0.1, ..REAL };
+    pub const GAMES: Moon = Moon { speed: 1.0, lean: 362.0, beside: 0.8, sway: 0.1, ..REAL };
 
     #[test]
     fn the_sites_point_at_the_values() {
@@ -378,6 +412,13 @@ pub mod tests {
         let [evening, middle, morning] = [-4, 0, 6].map(|hour| GAMES.way(night + hour * 60));
         assert!(evening[0] > 0.6 && middle[1] > 0.7 && morning[0] < -0.7, "{evening:?} {middle:?} {morning:?}");
         assert_eq!(GAMES.phase(night), (Phase::Quarter, None));
+        // It is the same every night, but not all through the night, nor all through the year.
+        let winter = Moon { sun: Day::of((430, 1_065)).unwrap(), ..GAMES };
+        let lit = |moon: &Moon, hour: i64| (moon.face(night + hour * 60).lit * 100.0).round();
+        assert_eq!([0, 6, 24, 30].map(|hour| lit(&GAMES, hour)), [50.0, 91.0, 50.0, 91.0]);
+        assert_eq!([0, 4].map(|hour| lit(&winter, hour)), [77.0, 97.0]);
+        let most = |moon: &Moon, rise| moon.most((night - 4 * 60, night + rise)).0 - night;
+        assert!((5 * 60..=7 * 60).contains(&most(&GAMES, 405)) && (4 * 60..=5 * 60).contains(&most(&winter, 430)));
         // The sun is behind the ground in the north then, so it is lit from below; in the evening from the left, in the
         // morning from the right.
         let side = |hour: i64| GAMES.face(night + hour * 60).side;
