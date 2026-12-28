@@ -1,12 +1,12 @@
-# VarIable Weather Everywhere
+# Weather Evolved
 
 Seasons, storms that build up and pass, and a weather app on the phone whose forecast comes true.
 
 ![Weather+ on the phone: a thunderstorm now, the next seven days, the best moments of today, and the moon](docs/readme-weather-plus.jpg)
 
 Left alone, the game barely changes its weather: it goes by the story chapter you are in, and most
-playthroughs see sun, sun and more sun. This mod makes all the weather in free roam, from the first chapter
-on, for the game on Linux under **PengVIn**. Missions keep their own.
+playthroughs see sun, sun and more sun. **Weather Evolved** makes all the weather in free roam, from the first
+chapter on, for the game on Linux under **PengVIn**. Missions keep their own.
 
 It is built on [VarIable Weather Everywhere][original] by **Adstar123**, and has been changed since
 24 December 2026: [what is from there, and what is new](#the-original-mod).
@@ -34,9 +34,9 @@ It is built on [VarIable Weather Everywhere][original] by **Adstar123**, and has
 A season lasts two in-game weeks, which is about 28 hours of play. The first is that of your story chapter, and from
 there they go on by themselves.
 
-| Season | What it is like | Open sky | Stormy days of 14 | Warmest hours |
+| Season | What it is like | Time with open sky | Stormy days of 14 | Warmest hours |
 |---|---|---|---|---|
-| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 44% of the time | 2 | 25 to 28 °C |
+| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 44% | 2 | 25 to 28 °C |
 | **Spring** | Mild and changeable: showers, and sun in between | 34% | 4 | 28 to 29 °C |
 | **Summer** | Hot, with sudden storms straight out of the sun, and a heat wave in some years | 36% | 8 | 32 to 34 °C |
 | **Autumn** | The wettest, often grey and hard to foretell, with late, warm days in some years | 25% | 7 | 29 to 32 °C |
@@ -109,7 +109,8 @@ notifications with PengVIn-fixes 0.3.3-f2 or newer, and are cards on the right w
 
 1. Unpack `VarIableWeather-<version>-pengvin.zip` and copy the `VarIableWeather` folder into your mods
    folder.
-2. Turn the mod on in **PengVIn Launcher → Mods** (new mods start off).
+2. Turn the mod on in **PengVIn Launcher → Mods** (new mods start off). It is still listed there as VarIable Weather
+   Everywhere, the name it had before, and its folder and files have that name too.
 3. If your PengVIn has a stuck weather watchdog, turn it off (`weather_watchdog = false` under
    `[title]` in PengVIn's config). It lets go of any weather held for two minutes, which is what this
    mod does.
@@ -196,7 +197,7 @@ All of these are in the mods folder:
 
 ## The original mod
 
-This mod wouldn't be there without [VarIable Weather Everywhere][original] by **Adstar123**. From it come weather in
+Weather Evolved wouldn't be there without [VarIable Weather Everywhere][original] by **Adstar123**. From it come weather in
 spells, storm systems, stepping aside for missions, carrying on after a restart, and the groundwork inside the game.
 This version starts from its 0.2.3, and has version numbers of its own from 1.0.0 on. New in it are:
 
@@ -250,15 +251,15 @@ GPL-3.0-or-later, as the original (see [LICENSE][licence]).
 Offline story mode only. This contains no game files or game code.
 
 [original]: https://github.com/Adstar123/VarIable-Weather-Everywhere
-[overview]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/overview.md
-[weather]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md
-[seasons]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-seasons
-[alerts]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#alerts
-[names]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#names-of-the-weathers
-[schedule]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-schedule
-[phone-settings]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#settings-on-the-phone
-[how]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/how-it-works.md
-[development]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md
-[windows]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/windows.md
-[changelog]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/CHANGELOG.md
-[licence]: https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/LICENSE
+[overview]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/overview.md
+[weather]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md
+[seasons]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-seasons
+[alerts]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#alerts
+[names]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#names-of-the-weathers
+[schedule]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-schedule
+[phone-settings]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#settings-on-the-phone
+[how]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/how-it-works.md
+[development]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/development.md
+[windows]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/windows.md
+[changelog]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/CHANGELOG.md
+[licence]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/LICENSE
