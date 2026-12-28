@@ -60,11 +60,11 @@ three times in the other seasons.) Over 4,000 simulated years, with the default 
 | Drizzle and showers | 6% | 11% | 10% | 13% |
 | Rain and heavy rain | 5% | 6% | 8% | 11% |
 | Thunder and storms | 2.5% | 5% | 10.5% | 8.5% |
-| Days of the 14 with a storm or heavy rain | 3 (0 to 5) | 5 (2 to 8) | 7 (4 to 10) | 6 (3 to 10) |
-| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.3 | 1.8 |
+| Days of the 14 with a storm or heavy rain | 2 (0 to 5) | 4 (2 to 8) | 7 (4 to 11) | 6 (3 to 10) |
+| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.4 | 1.8 |
 | Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 |
-| Hours of play from one hurricane to the next | 440 | 350 | 50 | 45 |
-| Seasons with a hurricane | 6% | 8% | 42% | 45% |
+| Hours of play from one hurricane to the next | 440 | 360 | 49 | 45 |
+| Seasons with a hurricane | 6% | 7% | 42% | 45% |
 | Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
 | How well the days ahead can be told | best | as usual | as usual | worst |
 
@@ -119,7 +119,7 @@ for one thing and three for two. The rest is like most, and its page has no such
 | Hazy | Heavy, hazy heat, more than twice as much as usual | Summer |
 | Tropical | About two hurricanes that year, and tropical storms more often. A quiet year has mostly one or none; the page has no word for it, but the line on hurricanes tells | Summer and autumn, both of the same year |
 | Electric | Thunder and lightning for 8.5% of the time instead of 5%, and less rain | Summer, now and then spring or autumn |
-| Crisp, mild | Two cold fronts or more, with clear, cool days behind them; or hardly one, and still | Winter |
+| Crisp, mild | Many cold fronts, mostly two or more, with clear, cool days behind them; or few, often none, and still | Winter |
 | Dramatic | Big, broken clouds and mixed skies, half as much again as usual | Any season |
 | Early, late | It comes 2 to 4 days before its first day on the calendar, or after it. The calendar, sunrise and sunset stay as they are | Any season |
 | Drizzly | Soft, light rain, twice as much as usual, rather than downpours | Autumn, now and then winter |
@@ -263,8 +263,8 @@ at a time and six moments ahead; this one shows the plan itself.
   is, how much longer or shorter tomorrow will be, and its way through the year. A card at the end has how the last
   season was, and opens its page. In the first three days of a season the card on the first page says so.
 * **How summer was**: a season that is over, in a line ("Lots of sun, and a hurricane", or "A foggy autumn" if it was
-  known for that and there was more fog than usual) and day by day, each with the
-  weather it had most of from 6:00 to 22:00 and its warmest hour. A hurricane, by night too, makes it a hurricane's
+  known for that and there was more fog than usual; a crisp winter goes by its cold fronts) and day by day, each with
+  the weather it had most of from 6:00 to 22:00 and its warmest hour. A hurricane, by night too, makes it a hurricane's
   day, in red, and the hottest days are marked. From 22 days on there is only the weather, and from 36 on only a colour
   for it. Under them is how many days were sunny, cloudy, rainy and stormy, and how many are as a rule, by the
   simulation with the default settings. Then come the things that stood out: a heat wave (three sunny days of 32 °C

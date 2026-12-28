@@ -222,8 +222,9 @@ The page (`Recap`) is worked out from it each time. A heat wave is told as the p
 in summer or more, each with 32 °C (90 °F), whether or not the season was to have one (`Stretch`). Where it was, two are
 enough. Late summer days are told if the autumn was to have them and at least two in a row came out sunny. The line at
 the top names a mood if the season was known for it, the days that there were more of than usual don't say something
-else, and its weathers were more common than usual (`usual_share`); a mood that has no weathers of its own, such as an
-early winter, is taken as it was. What is usual (`USUAL` and `usual_share`) are the figures of `examples/seasons.rs`.
+else, and its weathers were more common than usual (`usual_share`). For a crisp or a mild winter the diary keeps when
+the skies cleared behind each cold front, and there have to be more or fewer than usual (`FRONTS`). An early or a late
+season is taken as it was. What is usual (`USUAL` and `usual_share`) are the figures of `examples/seasons.rs`.
 
 **Sunrise and sunset** (`src/sun.rs`). The game's sky has a clock of its own, from 0 at midnight over a quarter at
 sunrise, a half at noon and three quarters at sunset back to midnight. Three numbers in its memory say when those

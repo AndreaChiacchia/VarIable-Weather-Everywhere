@@ -724,16 +724,15 @@ impl Climate {
     /// The same with tropical storms and hurricanes about as often as with the default settings. `storms`: how many
     /// weathers of storm systems the player's settings have, against those.
     pub fn with_tropics(mut self, storms: f64) -> Climate {
-        // (Hurricanes come one at a time: with fewer storm systems, a busy year has room for fewer of them.)
-        for (k, by) in [(Kind::TropicalStorm, 1.0), (Kind::Hurricane, 1.2)] {
-            self.kinds[k as usize] -= by * storms.clamp(0.3, 2.0).ln();
+        for k in [Kind::TropicalStorm, Kind::Hurricane] {
+            self.kinds[k as usize] -= storms.clamp(0.3, 2.0).ln();
         }
         self
     }
 
     /// How common each weather is in the spells.
     pub fn lean(&self) -> Lean {
-        Lean(self.kinds.map(|by| (by.exp() * 100.0).round().clamp(1.0, 2_000.0) as u16))
+        Lean(self.kinds.map(|by| (by.exp() * 100.0).round().clamp(1.0, Lean::MOST) as u16))
     }
 }
 
@@ -787,7 +786,7 @@ fn hurricane_time(of_year: f64) -> f64 {
 /// hurricane about every 85 (`examples/seasons.rs` tells how many there are).
 fn tropics(of_year: f64, busy: Trait) -> [(Kind, f64); 2] {
     let much = |by: f64| hurricane_time(of_year) * busy.by(by).exp();
-    [(Kind::TropicalStorm, 0.68 + 1.4 * much(1.0)), (Kind::Hurricane, 0.9 + 14.0 * much(1.8))].map(|(k, times)| (k, times.ln()))
+    [(Kind::TropicalStorm, 0.68 + 1.4 * much(1.0)), (Kind::Hurricane, 0.9 + 12.5 * much(1.8))].map(|(k, times)| (k, times.ln()))
 }
 
 /// How common each weather is, in percent of what the spells have, in the order of [`Kind::ALL`].
@@ -796,6 +795,8 @@ pub struct Lean([u16; KINDS]);
 
 impl Lean {
     pub const EVEN: Lean = Lean([100; KINDS]);
+    /// Well above what hurricanes, which are rare in the spells, get in the middle of their time in a busy year.
+    const MOST: f64 = 60_000.0;
 
     pub const fn of(&self, k: Kind) -> u64 {
         self.0[k as usize] as u64
@@ -1053,7 +1054,7 @@ mod tests {
             // (The way an axis goes: the middle is the likeliest.)
             let mean = |i: usize| (-100..=100).map(|x| x as f64 / 100.0).map(|x| odds(x, i) * (1.0 - x.abs())).sum::<f64>() / 100.0;
             let of = |by: [f64; 2]| by[0] + by[1] * hurricane_time(of_year);
-            assert!((mean(0) / of([0.68, 1.4]) - 1.0).abs() < 0.01 && (mean(1) / of([0.9, 14.0]) - 1.0).abs() < 0.01);
+            assert!((mean(0) / of([0.68, 1.4]) - 1.0).abs() < 0.01 && (mean(1) / of([0.9, 12.5]) - 1.0).abs() < 0.01);
             assert!(odds(0.7, 1) > odds(-0.7, 1) * 4.0);
         }
     }
@@ -1077,6 +1078,18 @@ mod tests {
         assert!([early, late].iter().all(|n| (YEARS / 13..YEARS / 6).contains(n)), "{early} {late}");
         // In long seasons it isn't weeks.
         assert!((0..YEARS as i64).all(|number| Traits::of(number).late(120).abs() <= 9.0));
+    }
+
+    #[test]
+    fn the_busiest_year_has_its_hurricanes_in_full() {
+        for year in 0..20 * YEARS {
+            let c = cycle(Season::Summer, year);
+            for day in 0..28 {
+                // (0.3: the fewest storms that the settings can have.)
+                let odds = c.climate(day * DAY, DAY).with_tropics(0.3);
+                assert!(odds.kinds[Kind::Hurricane as usize].exp() * 100.0 < Lean::MOST, "{year} {day}");
+            }
+        }
     }
 
     #[test]
