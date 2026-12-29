@@ -1,5 +1,5 @@
 /* Guarded calls into the game: a fault (access violation, illegal instruction, ...) in game code
- * or in a read of game memory comes back as its exception code instead of ending the process.
+ * or in a read or write of game memory comes back as its exception code instead of ending the process.
  * Rust cannot catch Windows structured exceptions itself, so these few lines are C (MSVC __try).
  * Each guard wraps only the game call or the copy: no Rust frames sit between __try and the fault. */
 #include <windows.h>
@@ -33,6 +33,36 @@ int vwe_read(void *dst, const void *src, size_t n) {
         memset(dst, 0, n);
         return (int)GetExceptionCode();
     }
+}
+
+/* Copies n bytes to game memory. 0, or the exception code. */
+int vwe_write(void *dst, const void *src, size_t n) {
+    __try {
+        memcpy(dst, src, n);
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return (int)GetExceptionCode();
+    }
+}
+
+/* Copies n bytes to game memory that the game only reads, if the expected ones are there. 0, or what failed (-1: others
+ * are there, or the pages can't be made writable). */
+int vwe_patch_read_only(void *dst, const void *expected, const void *src, size_t n) {
+    DWORD was;
+    int failed = -1;
+    if (!VirtualProtect(dst, n, PAGE_READWRITE, &was)) {
+        return failed;
+    }
+    __try {
+        if (memcmp(dst, expected, n) == 0) {
+            memcpy(dst, src, n);
+            failed = 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        failed = (int)GetExceptionCode();
+    }
+    VirtualProtect(dst, n, was, &was);
+    return failed;
 }
 
 /* Swaps the pointer at dst from expected to desired in one atomic step (a game write that won the
