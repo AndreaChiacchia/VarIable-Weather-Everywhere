@@ -8,6 +8,8 @@ mod alerts;
 mod bar;
 mod days;
 mod moments;
+mod recap;
+mod season;
 mod settings;
 mod sky;
 mod temperature;
@@ -19,11 +21,12 @@ use tiny_skia::{IntSize, Pixmap};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 
-use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WHITE, WIDTH, Weight, glass};
+use super::draw::{Align, Canvas, Font, HEIGHT, Icon, Ink, RAIN, SMALLEST, Sign, WHITE, WIDTH, Weight, glass, season_ink};
 use super::report::{DAY, Report, Sky, Time, Warning, Wet};
 use super::words::{Day, Language, capital};
-use super::{Card, Hands, Page, Tab, Ui};
+use super::{Card, Page, Tab, Ui};
 use crate::brain::Kind;
+use crate::season::Season;
 
 /// Where the cards are, and how round.
 const LEFT: f32 = 27.0;
@@ -56,6 +59,7 @@ enum Backdrop {
     Drizzle,
     Storm,
     Hurricane,
+    Sandstorm,
 }
 
 impl Backdrop {
@@ -65,6 +69,7 @@ impl Backdrop {
         let darker = |b| (b, night);
         let Some(sky) = sky else { return by(Backdrop::Clouds, Backdrop::CloudNight) };
         match sky.kind {
+            _ if sky.is_sandstorm() => darker(Backdrop::Sandstorm),
             Kind::Sunny | Kind::Clear | Kind::HighPressure | Kind::Haze => by(Backdrop::Clear, Backdrop::Night),
             Kind::ScatteredClouds | Kind::Clouds | Kind::MixedSky => by(Backdrop::Clouds, Backdrop::CloudNight),
             Kind::LightOvercast | Kind::Overcast | Kind::MixedHeavy | Kind::Misty | Kind::Fog => by(Backdrop::Overcast, Backdrop::CloudNight),
@@ -80,7 +85,8 @@ impl Backdrop {
             Backdrop::Night => include_bytes!("../../assets/app/night.jpg"),
             Backdrop::Clouds => include_bytes!("../../assets/app/clouds.jpg"),
             Backdrop::CloudNight => include_bytes!("../../assets/app/cloudnight.jpg"),
-            Backdrop::Overcast => include_bytes!("../../assets/app/overcast.jpg"),
+            // (With its light through the sand: see `read`.)
+            Backdrop::Overcast | Backdrop::Sandstorm => include_bytes!("../../assets/app/overcast.jpg"),
             Backdrop::Drizzle => include_bytes!("../../assets/app/grey.jpg"),
             Backdrop::Storm => include_bytes!("../../assets/app/storm.jpg"),
             Backdrop::Hurricane => include_bytes!("../../assets/app/hurricane.jpg"),
@@ -90,7 +96,12 @@ impl Backdrop {
     fn read(self, dark: bool) -> Option<Pixmap> {
         let rgb = JpegDecoder::new(ZCursor::new(self.file())).decode().ok()?;
         // The night is a little blue.
-        let [r, g, b] = if dark { [56, 58, 66] } else { [100; 3] };
+        let [r, g, b] = match self {
+            Backdrop::Sandstorm if dark => [58, 46, 34],
+            Backdrop::Sandstorm => [100, 79, 53],
+            _ if dark => [56, 58, 66],
+            _ => [100; 3],
+        };
         let part = |v: u8, percent: u32| (v as u32 * percent / 100) as u8;
         let rgba = rgb.as_chunks::<3>().0.iter().flat_map(|p| [part(p[0], r), part(p[1], g), part(p[2], b), 255]).collect();
         Pixmap::from_vec(rgba, IntSize::from_wh(WIDTH, HEIGHT)?)
@@ -125,6 +136,8 @@ struct Block<'a> {
 struct Layout<'a> {
     sign: Option<Sign>,
     title: String,
+    /// A season and a line, under that.
+    under: Option<(Season, String)>,
     /// How much darker it is behind the page (0 to 1), before it is scrolled.
     shade: f32,
     blocks: Vec<Block<'a>>,
@@ -137,7 +150,7 @@ struct Layout<'a> {
 
 impl<'a> Layout<'a> {
     fn new(sign: Option<Sign>, title: &str) -> Layout<'a> {
-        Layout { sign, title: title.into(), shade: 0.0, blocks: Vec::new(), end: HEADER, chosen: None, foot: None }
+        Layout { sign, title: title.into(), under: None, shade: 0.0, blocks: Vec::new(), end: HEADER, chosen: None, foot: None }
     }
 
     /// Adds a part `gap` under the last one.
@@ -198,6 +211,8 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         (Some(r), Page::Rain) => rain_page(r),
         (Some(r), Page::Hours) => hours_page(r),
         (Some(r), Page::Days) => days::days_page(r),
+        (Some(r), Page::Season) => season::season_page(r),
+        (Some(r), Page::Recap) => recap::recap_page(r),
         (Some(r), Page::Temperature) => temperature::temperature_page(r),
         (Some(r), Page::Sky) => sky::sky_page(r),
         (Some(r), Page::Moments) => moments::moments_page(r),
@@ -227,7 +242,8 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         let y = b.top - ui.scroll;
         if y + b.height > HEADER && y < HEIGHT as f32 {
             (b.paint)(&mut c, y);
-            if first && b.card == Some(ui.card) {
+            // (The season's page has one card at most.)
+            if first && b.card == Some(ui.card) || !first && b.card.is_some() {
                 c.chosen(LEFT, y, WIDE, b.height, ROUND);
             }
         }
@@ -238,7 +254,7 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
     // What has gone up under the heading.
     c.cover_top(behind, HEADER as u32);
     c.rect(0.0, 0.0, WIDTH as f32, HEADER, ([8, 18, 26], 0.26));
-    heading(&mut c, layout.sign, &layout.title);
+    heading(&mut c, layout.sign, &layout.title, layout.under.as_ref());
     if ui.most > 0.0 {
         let floor = layout.floor();
         let (room, whole) = (floor - HEADER - 20.0, floor + ui.most);
@@ -249,20 +265,27 @@ pub fn draw<'a>(art: &'a mut Art, report: Option<&Report>, ui: &mut Ui) -> Optio
         settings::foot(&mut c, words);
     }
     if let Some(r) = report {
-        bar::paint(&mut c, r, Tab::of(ui.page), ui.hands);
+        bar::paint(&mut c, r, Tab::of(ui.page));
     }
     Some(c)
 }
 
-fn heading(c: &mut Canvas, sign: Option<Sign>, title: &str) {
+fn heading(c: &mut Canvas, sign: Option<Sign>, title: &str, under: Option<&(Season, String)>) {
     let (w, h) = sign.map_or((0.0, 0.0), Sign::size);
     let gap = if sign.is_some() { w + 11.0 } else { 0.0 };
-    let size = c.fitting(title, WIDTH as f32 - 40.0 - gap, 35.0, Weight::Bold).unwrap_or(24.0);
+    // (With a line under it, it goes up and is a little smaller.)
+    let (top, line, large) = if under.is_some() { (5.0, 44.0, 31.0) } else { (0.0, HEADER, 35.0) };
+    let size = c.fitting(title, WIDTH as f32 - 40.0 - gap, large, Weight::Bold).unwrap_or(24.0);
     let x = (WIDTH as f32 - gap - c.font.width(title, size, Weight::Bold)) / 2.0;
     if let Some(sign) = sign {
-        c.sign(sign, x, (HEADER - h) / 2.0);
+        c.sign(sign, x, top + (line - h) / 2.0);
     }
-    c.text(title, x + gap, 0.0, HEADER, size, Weight::Bold, Align::Left);
+    c.text(title, x + gap, top, line, size, Weight::Bold, Align::Left);
+    if let Some((season, words)) = under {
+        let x = (WIDTH as f32 - 30.0 - c.font.width(words, 21.0, Weight::Bold)) / 2.0;
+        c.season(*season, x, 50.0, 22.0, season_ink(*season));
+        c.text_ink(words, x + 30.0, 47.0, 28.0, 21.0, Weight::Bold, Align::Left, glass(0.92));
+    }
 }
 
 // --- Parts ----------------------------------------------------------------------------------------
@@ -378,7 +401,7 @@ fn coming(c: &mut Canvas, y: f32, r: &Report, list: &[(i64, &Sky)]) {
         let t = degrees(Some(sky), *from);
         c.text(&t, right, y, ROW, 25.0, Weight::Bold, Align::Right);
         let room = right - c.font.width(&t, 25.0, Weight::Bold) - 11.0 - at;
-        c.text_in(&[&sky.words(l), &sky.short_words(l), l.name(sky.kind), &capital(l.noun(sky.kind))], room, at, y, ROW, 25.0, Weight::Medium);
+        c.text_in(&[&sky.words(l), &sky.short_words(l), sky.name(l), &sky.short_name(l)], room, at, y, ROW, 25.0, Weight::Medium);
     }
 }
 
@@ -452,6 +475,7 @@ impl Bars<'_> {
 fn first_page(r: &Report) -> Layout<'_> {
     let (l, place) = (r.language, r.place.as_deref());
     let mut page = Layout::new(place.map(|_| Sign::Pin), place.unwrap_or(l.app()));
+    page.under = season::line(r);
     let warning = r.warning();
     if let Some(w) = warning {
         page.add(14.0, 158.0, Some(Card::Warning), move |c, y| warn(c, y, r, &w));
@@ -494,7 +518,7 @@ fn first_page(r: &Report) -> Layout<'_> {
         let from = r.now.div_euclid(10) * 10;
         Bars { report: r, from, minutes: 360, step: 10, every: 1, height: bars, named: false }.paint(c, LEFT + 18.0, y + TITLE + 18.0, WIDE - 36.0);
     });
-    let next: Vec<(i64, &Sky)> = r.until(r.now + DAY).skip(1).map(|(from, .., sky)| (from, sky)).take(MOST_ROWS).collect();
+    let next: Vec<(i64, &Sky)> = r.rows(r.now + DAY).into_iter().skip(1).map(|(from, .., sky)| (from, sky)).take(MOST_ROWS).collect();
     let tall = TITLE + ROW * next.len().max(1) as f32;
     page.add(16.0, tall, Some(Card::Hours), move |c, y| {
         panel(c, y, tall, Some((l.say("Next 24 hours", "Prossime 24 ore"), HEAD)));
@@ -504,6 +528,9 @@ fn first_page(r: &Report) -> Layout<'_> {
         }
     });
     page.add(16.0, days::card_height(r), Some(Card::Days), |c, y| days::card(c, y, r));
+    if let Some(now) = r.season(r.now) {
+        page.add(16.0, season::CARD, Some(Card::Season), move |c, y| season::card(c, y, r, now));
+    }
     with_wind(page, r)
 }
 
@@ -587,7 +614,7 @@ fn rain_page(r: &Report) -> Layout<'_> {
         let from = r.now.div_euclid(30) * 30;
         Bars { report: r, from, minutes: DAY, step: 30, every: 6, height: 130.0, named: true }.paint(c, LEFT + 18.0, y + TITLE + 34.0, WIDE - 36.0);
     });
-    let showers: Vec<(i64, i64, &Sky)> = r.until(r.now + DAY).filter(|(.., sky)| sky.wet() != Wet::Dry).map(|(a, b, _, sky)| (a, b, sky)).collect();
+    let showers: Vec<(i64, i64, &Sky)> = r.rows(r.now + DAY).into_iter().filter(|(.., sky)| sky.wet() != Wet::Dry).collect();
     if !showers.is_empty() {
         const EACH: f32 = 84.0;
         let tall = TITLE + EACH * showers.len() as f32;
@@ -610,8 +637,8 @@ fn shower(c: &mut Canvas, y: f32, r: &Report, (from, to): (i64, i64), sky: &Sky)
     let room = right - c.font.width(much, 24.0, Weight::Bold) - 12.0 - (LEFT + 88.0);
     // Only the other one of the mix has rain: that is what the list is about.
     let (words, less, least) = match (sky.kind.is_wet(), sky.mix, sky.other_words(l)) {
-        (false, Some((other, _)), Some(words)) => (words, capital(l.noun(other)), l.name(other)),
-        _ => (sky.words(l), sky.short_words(l), l.name(sky.kind)),
+        (false, Some((other, _)), Some(words)) => (words, capital(sky.other_noun(l, other)), sky.other_name(l, other)),
+        _ => (sky.words(l), sky.short_words(l), sky.name(l)),
     };
     c.text_in(&[&words, &less, least], room, LEFT + 88.0, y + 12.0, 31.0, 26.0, Weight::Bold);
     let (starts, ends) = (r.time(from), r.time(to));
@@ -645,8 +672,8 @@ fn hours_page(r: &Report) -> Layout<'_> {
     let l = r.language;
     let mut page = Layout::new(Some(Sign::Clock), l.say("Next 24 hours", "Prossime 24 ore"));
     page.shade = 0.42;
-    for (i, (from, _, _, sky)) in r.until(r.now + DAY).enumerate() {
-        let tall = if sky.mix.is_some() { 112.0 } else { 74.0 };
+    for (i, (from, _, sky)) in r.rows(r.now + DAY).into_iter().enumerate() {
+        let tall = if sky.other().is_some() { 112.0 } else { 74.0 };
         page.add(if i == 0 { 16.0 } else { 11.0 }, tall, None, move |c, y| {
             c.card(LEFT, y, WIDE, tall, ROUND, glass(0.12));
             if i == 0 {
@@ -661,18 +688,18 @@ fn hours_page(r: &Report) -> Layout<'_> {
             c.text(&t, RIGHT - 20.0, y, tall, 28.0, Weight::Bold, Align::Right);
             let (at, right) = (icon + 67.0, RIGHT - 33.0 - c.font.width(&t, 28.0, Weight::Bold));
             let room = right - at;
-            let Some((other, share)) = sky.mix else {
-                c.text_in(&[l.name(sky.kind), &capital(l.noun(sky.kind))], room, at, y, tall, 24.0, Weight::Bold);
+            let (Some((other, share)), Some([main, with])) = (sky.other(), sky.lines(l)) else {
+                c.text_in(&[sky.name(l), &sky.short_name(l)], room, at, y, tall, 24.0, Weight::Bold);
                 return;
             };
-            let texts = |k, share| [format!("{} {share}%", l.name(k)), format!("{} {share}%", capital(l.noun(k))), capital(l.noun(k))];
-            let [long, short, least] = texts(sky.kind, 100 - share);
-            c.text_in(&[&long, &short, &least], room, at, y + 19.0, 28.0, 23.0, Weight::Bold);
+            fn texts(all: &[String]) -> Vec<&str> {
+                all.iter().map(String::as_str).collect()
+            }
+            c.text_in(&texts(&main), room, at, y + 19.0, 28.0, 23.0, Weight::Bold);
             let first = (room - 4.0) * (100 - share) as f32 / 100.0;
             c.card(at, y + 53.0, first, 8.0, 4.0, tint(sky.kind));
             c.card(at + first + 4.0, y + 53.0, room - 4.0 - first, 8.0, 4.0, tint(other));
-            let [long, short, least] = texts(other, share);
-            c.text_in(&[&long, &short, &least], room, at, y + 67.0, 26.0, 22.0, Weight::Medium);
+            c.text_in(&texts(&with), room, at, y + 67.0, 26.0, 22.0, Weight::Medium);
         });
     }
     if page.blocks.is_empty() {
@@ -704,15 +731,19 @@ fn no_weather<'a>() -> Layout<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::outlook::Chances;
-    use super::super::report::tests::{NOW, stormy, with, with_days};
-    use super::super::report::{DAYS, Whose};
+    use super::super::recap::tests::{SUMMER, recap};
+    use super::super::report::tests::{NOW, in_season, stormy, with, with_days};
+    use super::super::report::{DAYS, Seasons, Whose};
     use super::*;
+    use crate::season::{Cycle, First};
 
-    const PAGES: [Page; 11] = [
+    const PAGES: [Page; 13] = [
         Page::Now,
         Page::Rain,
         Page::Hours,
         Page::Days,
+        Page::Season,
+        Page::Recap,
         Page::Temperature,
         Page::Sky,
         Page::Moments,
@@ -740,6 +771,7 @@ mod tests {
         let hurricane = with(&[(0, Clouds), (300, Hurricane), (420, Rain)]);
         assert_eq!(cards(&hurricane), [Card::Warning, Card::Rain, Card::Hours, Card::Days]);
         assert_eq!(cards(&Report { spans: Vec::new(), ..stormy() }), []);
+        assert_eq!(cards(&in_season(stormy(), Season::Summer, 10)), [Card::Rain, Card::Hours, Card::Days, Card::Season]);
     }
 
     #[test]
@@ -751,6 +783,8 @@ mod tests {
         let down = shown(&report, hours).1.scroll;
         let end = shown(&report, days).1;
         assert!(0.0 < down && down < end.scroll && end.scroll == end.most, "{down} {end:?}");
+        let season = shown(&in_season(report.clone(), Season::Autumn, 3), at(Page::Now, Card::Season)).1;
+        assert!(season.scroll == season.most && season.most > end.most + 60.0, "{season:?}");
         // A page can't go further than it is long.
         let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Hours, Card::Hours) });
         assert_eq!(ui.scroll, ui.most);
@@ -767,6 +801,11 @@ mod tests {
             (report.clock24, report.metric) = (i % 2 == 0, i % 2 == 0);
             report.now += i as i64 * 61;
             report.whose = [Whose::Mod, Whose::Mission, Whose::Game][i % 3];
+            if i % 4 > 0 {
+                report = in_season(report, Season::ALL[i % 4], 1 + i as i64 % 14);
+                let all = report.seasons.as_mut().unwrap();
+                *all = Seasons { sun: i % 3 > 0, own: i % 2 > 0, hurricanes: i % 5 > 0, ..*all };
+            }
             for page in PAGES {
                 let picture = draw(&mut art, Some(&report), &mut Ui { page, ..Ui::default() }).unwrap();
                 // All of it is painted.
@@ -781,6 +820,8 @@ mod tests {
             assert_eq!(report.later.len(), 6);
             report.later[2].chances = None;
             (report.later[1].heat, report.clock24) = (None, i % 3 == 0);
+            // (A season that begins on each of the days, and none.)
+            report = in_season(report, Season::ALL[i % 4], 14 - i as i64 % 8);
             let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Days, Card::Days) });
             assert_eq!(ui.scroll, ui.most);
             shown(&report, at(Page::Now, Card::Days));
@@ -791,6 +832,24 @@ mod tests {
             draw(&mut art, Some(&report), &mut Ui { page, ..Ui::default() }).unwrap();
         }
         draw(&mut art, None, &mut Ui::default()).unwrap();
+    }
+
+    #[test]
+    fn a_season_that_is_over_can_be_drawn_however_long_it_was() {
+        for (i, long) in [4, 7, 14, 21, 22, 35, 36, 60, 120].into_iter().enumerate() {
+            let days: Vec<(Kind, f32)> = SUMMER.into_iter().cycle().take(long).collect();
+            for language in [Language::English, Language::Italian] {
+                let mut report = Report { language, metric: i % 2 == 0, ..recap(Season::ALL[i % 4], i as i64, &days, 1 + i as i64 % 4) };
+                let (_, ui) = shown(&report, Ui { scroll: 9_999.0, ..at(Page::Recap, Card::Season) });
+                assert!(ui.scroll == ui.most && ui.most < 900.0, "{long} days: {ui:?}");
+                // The season's page has its card at the end, and only then.
+                let longer = shown(&report, at(Page::Season, Card::Season)).1.most;
+                shown(&report, at(Page::Now, Card::Season));
+                report.recap = None;
+                assert!(shown(&report, at(Page::Season, Card::Season)).1.most < longer);
+                shown(&report, at(Page::Recap, Card::Season));
+            }
+        }
     }
 
     #[test]
@@ -812,6 +871,23 @@ mod tests {
             for (storm, hurricane) in [(0.0, 0.0), (0.99, 0.0), (0.99, 0.99)] {
                 fits(&l.chances(&Chances { rain: 0.99, storm, hurricane, same: 1.0 })[1], 334.0, 22.0, Weight::Bold);
             }
+            // What a season is known for, beside the ring of the year.
+            (0..5_000).flat_map(|number| Cycle { number, ..Cycle::new(Season::Winter, 0, 0, 14, First::Chapter) }.known_for(0, DAY)).for_each(|mood| fits(l.mood(mood), 232.0, 26.0, Weight::Medium));
+            // How a season was: the head of its page, its cards, and what stood out beside when and how much.
+            for (i, season) in Season::ALL.into_iter().enumerate() {
+                fits(l.season_summary(season), RIGHT - 48.0 - LEFT - 96.0, 27.0, Weight::Bold);
+                fits(&l.season_summary_there(season), RIGHT - 48.0 - LEFT - 96.0, 22.5, Weight::Medium);
+                for days in [&SUMMER[..], &[(Kind::Hurricane, 34.0), (Kind::Fog, 20.0), (Kind::Hurricane, 34.0), (Kind::Rain, 20.0)].repeat(30)] {
+                    let recap = recap(season, i as i64, days, 1).recap.unwrap();
+                    recap.headline(l).iter().for_each(|line| fits(line, WIDTH as f32 - 56.0, 32.0, Weight::Bold));
+                    let line = if days.len() > 99 { recap.short_line(l) } else { recap.line(l) };
+                    fits(&line, RIGHT - 48.0 - LEFT - 96.0, 22.5, Weight::Medium);
+                    for r in recap.records(l, i % 2 == 0) {
+                        let beside = c.font.width(&r.much, 25.0, Weight::Bold).max(50.0) + c.font.width(&r.when, 22.0, Weight::Medium);
+                        fits(r.what, WIDE - 94.0 - 26.0 - beside, 25.0, Weight::Medium);
+                    }
+                }
+            }
             for day in 0..7 {
                 let wide = c.font.width(&capital(l.weekday(day)), 26.0, Weight::Medium) + c.font.width(">95%", 22.0, Weight::Bold);
                 assert!(LEFT + 20.0 + wide + 12.0 < RIGHT - 142.0, "{}", l.weekday(day));
@@ -822,11 +898,19 @@ mod tests {
                 // The rows of the coming weathers, and those of the page of hours.
                 let (row, hour) = (222.0 - half, 200.0 - half);
                 for k in Kind::ALL {
-                    fits(&capital(l.noun(k)), row, 25.0, Weight::Medium);
-                    fits(&capital(l.noun(k)), hour, 24.0, Weight::Bold);
+                    fits(&l.short_name(k), row, 25.0, Weight::Medium);
+                    fits(&l.short_name(k), hour, 24.0, Weight::Bold);
                     for other in Kind::ALL {
-                        let sky = Sky { kind: k, mix: Some((other, 49)), heat: None };
+                        let sky = Sky { kind: k, mix: Some((other, 49)), heat: None, sorts: [None; 2] };
                         fits(&sky.short_shares(l), 456.0, 26.0, Weight::Medium);
+                        let Some(lines) = sky.lines(l).filter(|_| k != other) else { continue };
+                        let read = lines.map(|all| {
+                            let text = all.iter().find(|t| c.fitting(t, hour, 22.0, Weight::Bold).is_some());
+                            text.unwrap_or_else(|| panic!("{all:?} in {hour}")).trim_end_matches(|c: char| !c.is_alphabetic()).to_lowercase()
+                        });
+                        // (By the first letters: "Temporale" and "temporali" are the same to a reader.)
+                        let stem = |t: &str| t.chars().take(t.chars().count().max(5) - 1).collect::<String>();
+                        assert!(stem(&read[0]) != stem(&read[1]), "{read:?}");
                     }
                 }
                 // The lines under the big numbers, for each hour the rain can change at.
@@ -854,7 +938,7 @@ mod tests {
     fn a_long_plan_and_a_long_place_fit() {
         // A new weather each quarter of an hour.
         let list: Vec<(i64, Kind)> = (0..(DAYS - 2) * 96).map(|i| (i * 15, Kind::ALL[i as usize % Kind::ALL.len()])).collect();
-        let report = Report { place: Some("A County With Quite A Long Name Of Its Own".into()), ..with(&list) };
+        let report = Report { place: Some("A County With Quite A Long Name Of Its Own".into()), ..in_season(with(&list), Season::Spring, 14) };
         assert_eq!(report.now, NOW);
         for page in PAGES {
             shown(&report, Ui { page, scroll: 500.0, ..Ui::default() });

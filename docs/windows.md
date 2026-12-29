@@ -11,16 +11,16 @@ the weather that moves on while you sleep.
 
 ## Installing under larp
 
-1. Copy `VarIableWeather.dll` and `VarIableWeather.ini` into larp's `mods` folder. That is the folder
+1. Copy `WeatherEvolved.dll` and `WeatherEvolved.ini` into larp's `mods` folder. That is the folder
    beside `bin`, `series-x.cmd` and `options.ini` (create it if it isn't there). larp loads every DLL
    in it at start.
 2. Start the game as usual.
 
-To uninstall, delete `VarIableWeather.dll`, `VarIableWeather.ini`, `VarIableWeather.state` and the
-`VarIableWeather.schedule` files. Your saves keep whatever season they were last on. To start the
-weather afresh, delete `VarIableWeather.state` alone.
+To uninstall, delete `WeatherEvolved.dll`, `WeatherEvolved.ini`, `WeatherEvolved.state` and the
+`WeatherEvolved.schedule` files. Your saves keep whatever season they were last on. To start the
+weather afresh, delete `WeatherEvolved.state` alone.
 
-`VarIableWeather.log`, written next to the DLL, says what the mod found and everything it changes.
+`WeatherEvolved.log`, written next to the DLL, says what the mod found and everything it changes.
 Look there first if something seems off.
 
 ## Under VODKA (untested, should work)
@@ -41,7 +41,7 @@ VODKA's source: it hasn't been tested under VODKA yet. What differs:
   falling before the clouds have arrived.
 
 Everything else is the same: the game image is named the same way, the script commands are found the
-same way, and the settings file and `VarIableWeather.log` sit next to the DLL.
+same way, and the settings file and `WeatherEvolved.log` sit next to the DLL.
 
 ## Under larp-more-better
 

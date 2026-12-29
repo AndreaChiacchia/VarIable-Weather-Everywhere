@@ -29,7 +29,7 @@ fn own_dir() -> Option<PathBuf> {
 fn start() {
     let Some(dir) = own_dir() else { return };
     log::open(dir.join(format!("{NAME}.log")));
-    log!("VarIable Weather Everywhere {VERSION} loaded from {}", dir.display());
+    log!("Weather Evolved {VERSION} loaded from {}", dir.display());
     let Some(cfg) = crate::settings(&dir) else { return };
 
     // Wait for the layer to map the game (it loads mods first, then the title).

@@ -2,8 +2,9 @@
 //! Every call from it comes on the game's script thread and returns at once. ([`key`] is not from it, but
 //! from the mod's own presses.)
 
+use std::mem::offset_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread::JoinHandle;
@@ -12,9 +13,10 @@ use super::alerts::{Alert, Alerts, Kept, Past};
 use super::draw::{Font, Icon, badge, tile};
 use super::notice::{Notice, Notices};
 use super::pages::Art;
+use super::recap::Diary;
 use super::sound::Sound;
 use super::words::Language;
-use super::{App, Hands, NAME, Page, press};
+use super::{App, NAME, Page, press};
 use crate::pengvin::{self, HostApi, Utf8};
 use crate::config::Config;
 use crate::{dlog, log, os, runtime, settings};
@@ -25,8 +27,12 @@ const KEY: &str = "weather";
 const GAMES: u32 = 0x5E18_DE2B;
 /// The side of its icon, and of an alert's picture.
 const ICON: u32 = 256;
+/// What its file is called, beside that of the alerts.
+const DIARY: &str = "days";
 /// How often the alerts look at the weather to come (real ms).
 const ALERTS_LOOK_MS: u64 = 10_000;
+/// How often what the weather was like is written down (real ms).
+const DIARY_MS: u64 = 60_000;
 
 /// An app, for the host to add.
 #[repr(C)]
@@ -48,10 +54,20 @@ struct PhoneApp {
     on_wheel: Option<unsafe extern "C" fn(user: usize, notches: i32)>,
     on_closed: Option<unsafe extern "C" fn(user: usize, why: u32)>,
     user: usize,
+    /// (The rest is only there for a PengVIn that takes [`TABS`]; see [`BEFORE_TABS`].)
+    on_rotated: usize,
+    /// What LB and RB do, for the game's help of buttons.
+    tab_before: Utf8,
+    tab_after: Utf8,
 }
 
 /// [`PhoneApp::flags`]: the mark of something new on its tile.
 const MARK: u32 = 2;
+/// The same: it has [`PhoneApp::tab_before`] and [`PhoneApp::tab_after`]. Only of PengVIn-fixes, from
+/// 0.3.3-f2; any other refuses the app with it.
+const TABS: u32 = 0x4000_0000;
+/// The size of the app for a PengVIn without them.
+const BEFORE_TABS: usize = offset_of!(PhoneApp, on_rotated);
 
 /// What the phone is doing.
 #[repr(C)]
@@ -104,7 +120,10 @@ const _: () = {
     assert!(offset_of!(PhoneApi, paint) == 40);
     assert!(offset_of!(PhoneApi, state) == 64);
     assert!(offset_of!(PhoneApi, tiles) == 72);
-    assert!(size_of::<PhoneApp>() == 120);
+    assert!(size_of::<PhoneApp>() == 160);
+    assert!(BEFORE_TABS == 120);
+    assert!(offset_of!(PhoneApp, tab_before) == 128);
+    assert!(offset_of!(PhoneApp, tab_after) == 144);
     assert!(offset_of!(PhoneApp, icon) == 40);
     assert!(offset_of!(PhoneApp, title_icon) == 56);
     assert!(offset_of!(PhoneApp, replaces) == 68);
@@ -120,6 +139,8 @@ static APP: LazyLock<App> = LazyLock::new(App::default);
 static ID: AtomicU32 = AtomicU32::new(0);
 /// Whether it is there instead of the game's.
 static INSTEAD: AtomicBool = AtomicBool::new(false);
+/// Whether the game's help of buttons is to have LB and RB while it is open.
+static HELPS: AtomicBool = AtomicBool::new(false);
 /// Whether its tile has the mark of something new: an alert came since it was last opened.
 static MARKED: AtomicBool = AtomicBool::new(false);
 /// The settings file, and what it has.
@@ -145,11 +166,15 @@ static PAINTER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 pub fn add(h: &HostApi, cfg: &Config, file: PathBuf, told: PathBuf) -> bool {
     let Some(api) = pengvin::table::<PhoneApi>(h, PHONE) else { return false };
     // (The game isn't up yet to tell its language.)
-    INSTEAD.store(true, Ordering::Relaxed);
-    let mut id = put(&api, Language::English);
-    if id == 0 {
-        INSTEAD.store(false, Ordering::Relaxed);
+    // (All of it, or less for a PengVIn that doesn't know that.)
+    let mut id = 0;
+    for (instead, helps) in [(true, true), (true, false), (false, false)] {
+        INSTEAD.store(instead, Ordering::Relaxed);
+        HELPS.store(helps, Ordering::Relaxed);
         id = put(&api, Language::English);
+        if id != 0 {
+            break;
+        }
     }
     ID.store(id, Ordering::Release);
     match (id, INSTEAD.load(Ordering::Relaxed)) {
@@ -174,9 +199,10 @@ pub fn is_there() -> bool {
 fn put(api: &PhoneApi, l: Language) -> u32 {
     static ICON_DRAWN: LazyLock<Option<Vec<u8>>> = LazyLock::new(|| Font::new().and_then(|f| tile(&f, ICON)));
     let icon = ICON_DRAWN.as_ref();
+    let helps = HELPS.load(Ordering::Relaxed);
     let app = PhoneApp {
-        size: size_of::<PhoneApp>() as u32,
-        flags: if MARKED.load(Ordering::Relaxed) { MARK } else { 0 },
+        size: if helps { size_of::<PhoneApp>() } else { BEFORE_TABS } as u32,
+        flags: if MARKED.load(Ordering::Relaxed) { MARK } else { 0 } | if helps { TABS } else { 0 },
         key: Utf8::new(KEY),
         name: Utf8::new(l.app()),
         // (Without an icon of its own it gets one of PengVIn's.)
@@ -192,6 +218,9 @@ fn put(api: &PhoneApi, l: Language) -> u32 {
         on_wheel: Some(wheel),
         on_closed: Some(closed),
         user: 0,
+        on_rotated: 0,
+        tab_before: Utf8::new(l.say("Previous tab", "Scheda precedente")),
+        tab_after: Utf8::new(l.say("Next tab", "Scheda successiva")),
     };
     // SAFETY: the host copies the app and what it points to; the functions live as long as the
     // library, which is never unloaded.
@@ -279,19 +308,16 @@ unsafe extern "C" fn press(_user: usize, press: u32, _again: bool) -> bool {
 /// A key or a pad's button went down or up, before the phone and the game get it: whether they are not
 /// to. That is so for what goes from tab to tab while the app is open, until it is let go. Comes on the
 /// thread that reads them for the game.
-pub fn key(h: &HostApi, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool {
+pub fn key(vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool {
     guarded("a key", || {
         // (One that was held before the app opened stays the game's.)
         if !down || repeats > 0 || !is_there() {
             return false;
         }
-        let hands = hands(vk, || (h.input.pad_vendor)(0));
-        APP.held(hands);
-        let press = turns(vk).filter(|_| hands != Hands::Keyboard || modifiers & CTRL_OR_ALT == 0);
         // (The phone knows it at once when a menu closes the app. The app is only told on the script's next tick,
         // and there is none while the game is paused.)
         let has_it = || APP.is_open() && phone().is_some_and(|phone| phone.open == ID.load(Ordering::Relaxed));
-        let Some(press) = press.filter(|_| has_it()) else { return false };
+        let Some(press) = turns(vk, modifiers).filter(|_| has_it()) else { return false };
         hear(APP.press(press).1);
         true
     })
@@ -301,24 +327,13 @@ pub fn key(h: &HostApi, vk: u8, down: bool, repeats: u16, modifiers: u8) -> bool
 const CTRL_OR_ALT: u8 = 1 | 4;
 
 /// What goes from tab to tab: a pad's shoulder buttons, or Q and E.
-const fn turns(vk: u8) -> Option<u32> {
+const fn turns(vk: u8, modifiers: u8) -> Option<u32> {
     match vk {
-        0xC8 | b'Q' => Some(press::BEFORE),
-        0xC7 | b'E' => Some(press::AFTER),
+        0xC8 => Some(press::BEFORE),
+        0xC7 => Some(press::AFTER),
+        b'Q' if modifiers & CTRL_OR_ALT == 0 => Some(press::BEFORE),
+        b'E' if modifiers & CTRL_OR_ALT == 0 => Some(press::AFTER),
         _ => None,
-    }
-}
-
-/// What the player holds who pressed this; `vendor` is whose the pad is, as the host numbers them.
-fn hands(vk: u8, vendor: impl FnOnce() -> u8) -> Hands {
-    match vk {
-        // A pad's buttons, triggers and sticks among the keys.
-        0xC3..=0xDA => match vendor() {
-            2 => Hands::PlayStation,
-            3 => Hands::Switch,
-            _ => Hands::Pad,
-        },
-        _ => Hands::Keyboard,
     }
 }
 
@@ -428,6 +443,7 @@ pub fn feed() {
             if let (Some(report), Some(watch)) = (&mut report, WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut()) {
                 watch.past.unseen &= !APP.is_on(Page::Alerts);
                 report.alerts = watch.alerts.on().then(|| watch.past.at(report.now));
+                report.recap = watch.diary.recap(report);
             }
             APP.tell(report, now);
         }
@@ -466,15 +482,64 @@ fn mark(on: bool) {
     }
 }
 
+/// The game's timer has stood for so long (real ms): the game is paused. (Its code, 0x22264D0, moves the timer in every
+/// frame but in a pause. Slowed down it can stand for some ticks.)
+const PAUSED_MS: u64 = 300;
+/// About how long it is from one tick to the next.
+const TICK_MS: u64 = 30;
+/// Before it has gone on for so long, no alert comes: the player may only go from one menu to the next.
+const GOES_ON_MS: u64 = 2_000;
+
+/// Whether the game goes on or is paused. In a pause the mod still ticks, but the phone shows nothing.
+#[derive(Debug, Default)]
+struct Going {
+    /// The game's timer, when it last moved, when the game was last paused, and the last look (real ms).
+    timer: Option<u64>,
+    moved: u64,
+    paused: Option<u64>,
+    looked: Option<u64>,
+    /// For how long the game has gone on, all in all (ms).
+    ms: u64,
+}
+
+impl Going {
+    /// Each tick. (`None`: the timer couldn't be read now.)
+    fn look(&mut self, timer: Option<u64>, now: u64) {
+        if timer.is_some() && timer != self.timer {
+            (self.timer, self.moved) = (timer, now);
+        }
+        let since = now.wrapping_sub(self.looked.replace(now).unwrap_or(now));
+        if self.timer.is_some() && now.wrapping_sub(self.moved) >= PAUSED_MS {
+            self.paused = Some(now);
+        } else {
+            self.ms += since.min(PAUSED_MS);
+        }
+    }
+
+    /// Whether an alert can come now. (Not if the timer has just stopped either: that may be a pause.)
+    fn is_on(&self) -> bool {
+        let Some(now) = self.looked else { return false };
+        let stands = self.timer.is_some() && now.wrapping_sub(self.moved) > 2 * TICK_MS;
+        !stands && self.paused.is_none_or(|paused| now.wrapping_sub(paused) >= GOES_ON_MS)
+    }
+}
+
 /// The alerts, how they are shown, and when they last looked at the weather (real ms).
 struct Watch {
     alerts: Alerts,
     notices: Notices,
+    /// The notices go by the time it goes on.
+    going: Going,
     looked: Option<u64>,
     past: Past,
     /// What it has told that is to last over a restart, as the file has it.
     kept: Kept,
     file: PathBuf,
+    /// What the days of the seasons were like, how it was last written down and when, and whether it could be.
+    diary: Diary,
+    written: Diary,
+    wrote: Option<u64>,
+    unwritten: bool,
     /// How many of the kinds the player has had a look at.
     samples: usize,
 }
@@ -483,12 +548,13 @@ impl Watch {
     fn new(cfg: &Config, file: PathBuf) -> Watch {
         let (mut alerts, notices) = (Alerts::new(cfg.alerts), Notices::new(cfg.alerts.cards));
         // (Without its state the weather starts afresh, and what was told doesn't count.)
-        let text = std::fs::read_to_string(&file).ok().filter(|_| file.with_extension("state").exists());
-        let kept = text.and_then(|text| Kept::parse(&text)).unwrap_or_default();
+        let read = |file: &Path| std::fs::read_to_string(file).ok().filter(|_| file.with_extension("state").exists());
+        let kept = read(&file).and_then(|text| Kept::parse(&text)).unwrap_or_default();
+        let diary = read(&file.with_extension(DIARY)).map_or(Diary::default(), |text| Diary::parse(&text));
         if kept != Kept::default() {
             alerts.recall(kept.clone());
         }
-        Watch { alerts, notices, looked: None, past: Past::default(), kept, file, samples: 0 }
+        Watch { alerts, notices, going: Going::default(), looked: None, past: Past::default(), kept, file, written: diary.clone(), diary, wrote: None, unwritten: false, samples: 0 }
     }
 
     /// Writes down what was told, if there is anything new.
@@ -501,22 +567,43 @@ impl Watch {
         }
     }
 
-    /// Each tick.
-    fn turn(&mut self, now: u64) {
-        if self.notices.turn(now) {
-            came_up();
-        }
-        if !self.alerts.on() {
+    /// Writes down what the weather was like, if there is anything new.
+    fn write_diary(&mut self) {
+        if self.diary == self.written {
             return;
         }
-        let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy();
+        let file = self.file.with_extension(DIARY);
+        if runtime::write_whole(&file, &self.diary.to_text()) {
+            self.written = self.diary.clone();
+        } else if !std::mem::replace(&mut self.unwritten, true) {
+            log!("{} can't be written: after a restart the recap of this season has fewer days", file.display());
+        }
+    }
+
+    /// Each tick.
+    fn turn(&mut self, now: u64) {
+        self.going.look(runtime::timer(), now);
+        if self.notices.turn(self.going.ms) {
+            came_up();
+        }
+        let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy() && self.alerts.on() && self.going.is_on();
         if !sample && self.looked.is_some_and(|t| now.wrapping_sub(t) < ALERTS_LOOK_MS) {
             return;
         }
         // (`None`: a tick has the mod, so on the next one.)
         let Some(report) = runtime::report() else { return };
         let first = self.looked.replace(now).is_none();
-        let Some(report) = report else { return };
+        let Some(mut report) = report else { return };
+        self.diary.look(&report);
+        if now.wrapping_sub(*self.wrote.get_or_insert(now)) >= DIARY_MS {
+            self.wrote = Some(now);
+            self.write_diary();
+        }
+        // (The seasons' days are kept without the alerts as well.)
+        if !self.alerts.on() {
+            return;
+        }
+        report.recap = self.diary.recap(&report);
         if first {
             // The phone's sounds take a moment to load.
             OPENS.store(true, Ordering::Relaxed);
@@ -528,8 +615,8 @@ impl Watch {
             self.samples += 1;
             Some(all.swap_remove(at))
         } else {
-            // (Not in a mission: what is still to come once it is over is told then.)
-            let free = !self.notices.busy() && !phone_is_out() && !runtime::in_mission();
+            // (Not in a mission or a pause: what is still to come once it is over is told then.)
+            let free = self.going.is_on() && !self.notices.busy() && !phone_is_out() && !runtime::in_mission();
             let alert = self.alerts.look(&report, now, free);
             self.keep();
             alert
@@ -539,7 +626,7 @@ impl Watch {
         log!("alert at {}: {} | {}", report.time(report.now), alert.title, alert.words);
         self.past.add(report.now, alert.clone());
         let notice = Notice { picture: picture(&alert).unwrap_or_default(), side: ICON, title: alert.title, words: alert.words };
-        if self.notices.show(notice, now) {
+        if self.notices.show(notice, self.going.ms) {
             came_up();
         }
     }
@@ -586,6 +673,9 @@ pub fn show_a_sample() {
 /// The game is closing: no thread of the app's outlives this.
 pub fn end() {
     APP.closed();
+    if let Some(watch) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        watch.write_diary();
+    }
     if let Some((cfg, _)) = APP.wishes(0) {
         save(&cfg);
     }
@@ -620,12 +710,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn no_alert_comes_in_a_pause_and_the_pause_does_not_count() {
+        let mut going = Going::default();
+        let (mut now, mut timer) = (1_000, 50);
+        let mut look = |going: &mut Going, ms: u64, runs: bool| {
+            for _ in 0..ms / 50 {
+                now += 50;
+                timer += if runs { 50 } else { 0 };
+                going.look(Some(timer), now);
+            }
+            (going.is_on(), going.ms)
+        };
+        assert_eq!(look(&mut going, 1_000, true), (true, 950));
+        // (On 29 December 2026 Andrea's menu was up for 101 s.)
+        assert!(look(&mut going, 50, false).0 && !look(&mut going, 50, false).0);
+        let (on, before) = look(&mut going, 101_000, false);
+        assert!(!on && before <= 950 + PAUSED_MS);
+        // Only for a moment out of the menu, and then out of it for good.
+        assert!(!look(&mut going, 1_000, true).0 && !look(&mut going, 5_000, false).0);
+        assert!(!look(&mut going, GOES_ON_MS - 100, true).0);
+        assert!(look(&mut going, 200, true).0);
+        // The timer stands for some ticks as the game is slowed down, or can't be read.
+        for _ in 0..20 {
+            assert!(!look(&mut going, 200, false).0 && look(&mut going, 50, true).0);
+        }
+        let mut unknown = Going::default();
+        (0..100).for_each(|i| unknown.look(None, i * 50));
+        assert!(unknown.is_on() && unknown.ms == 99 * 50);
+    }
+
+    #[test]
     fn a_pad_and_a_keyboard_turn_the_tabs() {
         // (As PengVIn numbers them: LB, RB, Q, E, the pad's arrows, the keyboard's, and an A.)
-        let turned = [0xC8, 0xC7, 0x51, 0x45, 0xCD, 0xCE, 0x25, 0x27, 0xC3].map(turns);
+        let turned = [0xC8, 0xC7, 0x51, 0x45, 0xCD, 0xCE, 0x25, 0x27, 0xC3].map(|vk| turns(vk, 0));
         let [before, after] = [Some(press::BEFORE), Some(press::AFTER)];
         assert_eq!(turned, [before, after, before, after, None, None, None, None, None]);
-        assert_eq!([0, 1, 2, 3].map(|v| hands(0xC8, || v)), [Hands::Pad, Hands::Pad, Hands::PlayStation, Hands::Switch]);
-        assert_eq!([0x51, 0xC2, 0xDB, 0x0D].map(|vk| hands(vk, || 2)), [Hands::Keyboard; 4]);
+        // (With Ctrl they are for something else.)
+        assert_eq!([0xC8, 0xC7, 0x51, 0x45].map(|vk| turns(vk, 1)), [before, after, None, None]);
     }
 }

@@ -1,11 +1,11 @@
 //! The sun and the moon: where they are on their ways over the sky and what comes next, how long the day is,
-//! and the moon of tonight and of the nights after.
+//! and the moon of tonight and of the nights after, or of the hours of the night for one that is the same each night.
 
 use std::f32::consts::PI;
 
 use super::*;
 use crate::brain::calendar;
-use crate::moon::Moon;
+use crate::moon::{Moon, Phase};
 
 const WARM: Ink = ([0xFF, 0xB5, 0x4A], 1.0);
 const COOL: Ink = ([0xDC, 0xE5, 0xF6], 1.0);
@@ -23,9 +23,11 @@ const TIME: (f32, f32) = (61.0, 85.0);
 const SMALL: f32 = 34.0;
 const LARGE: f32 = 46.0;
 const NIGHTS: i64 = 7;
+/// For a moon that is the same every night: at these minutes from midnight, two hours apart.
+const HOURS: [i64; 7] = [-6 * 60, -4 * 60, -2 * 60, 0, 2 * 60, 4 * 60, 6 * 60];
 const MOON: f32 = TITLE + 146.0 + 2.0 + 108.0;
 
-fn long(minutes: i64) -> String {
+pub(super) fn long(minutes: i64) -> String {
     format!("{} h {:02} min", minutes / 60, minutes % 60)
 }
 
@@ -36,7 +38,9 @@ pub(super) fn sky_page(r: &Report) -> Layout<'_> {
     let tall = GROUND + if night { 140.0 } else { 112.0 };
     page.add(0.0, tall, None, move |c, y| {
         c.rect(0.0, y, WIDTH as f32, tall, BODY);
-        c.text(&l.date(calendar(r.now)), 28.0, y + 16.0, 32.0, 26.0, Weight::Medium, Align::Left);
+        // (The mod's seasons don't go by the game's date: that may be in August in their winter.)
+        let date = if r.seasons.is_some() { r.weekday(r.now) } else { l.date(calendar(r.now)) };
+        c.text(&date, 28.0, y + 16.0, 32.0, 26.0, Weight::Medium, Align::Left);
         ways(c, y + GROUND, r, night);
     });
     if let Some(moon) = r.moon {
@@ -52,7 +56,8 @@ pub(super) fn sky_page(r: &Report) -> Layout<'_> {
 }
 
 /// The way of the moon over the ground, from where it rises to where it sets, on a sky whose edge is `R` from
-/// the middle. One that would go through the words is drawn higher.
+/// the middle, or a night's way from the east to the west for one that never sets. One that would go through the words
+/// is drawn higher.
 struct Path {
     rises: i64,
     sets: i64,
@@ -61,10 +66,10 @@ struct Path {
 
 impl Path {
     /// `None` if there is none, or none that leaves the words free.
-    fn of(moon: &Moon, min: i64) -> Option<Path> {
+    fn of(moon: &Moon, min: i64, midnight: i64) -> Option<Path> {
         // (The face is 92 wide in a square of 100.)
         const ROOM: f32 = LARGE * 0.46 + 1.0;
-        let (rises, sets) = moon.pass(min)?;
+        let (rises, sets) = moon.pass(min).or_else(|| moon.round(midnight))?;
         let way: Vec<(f32, f32)> = (0..=100).map(|i| moon.seen(rises + (sets - rises) * i / 100)).collect();
         let free = |lift: f32| {
             way.iter().all(|(x, up)| {
@@ -83,14 +88,19 @@ impl Path {
     }
 }
 
+/// The sunset before and the sunrise after now, by night.
+fn around(r: &Report) -> (i64, i64) {
+    let night = r.midnight();
+    (night - DAY + r.sun_on(night - 1).1, night + r.sun_on(night).0)
+}
+
 /// What the words over the ground tell: the next sunset or sunrise, or by night what the moon does before.
 fn next(r: &Report, night: bool) -> (&'static str, i64) {
-    let (l, of_day) = (r.language, r.now.rem_euclid(DAY));
-    let comes = |at: i64| r.now + (at - of_day).rem_euclid(DAY);
+    let l = r.language;
     if !night {
-        return (l.say("Sunset at", "Tramonto alle"), comes(r.sun.1));
+        return (l.say("Sunset at", "Tramonto alle"), r.now.div_euclid(DAY) * DAY + r.sun.1);
     }
-    let rise = comes(r.sun.0);
+    let rise = around(r).1;
     match r.moon.and_then(|moon| Some((moon.is_up(r.now), moon.next_turn(r.now)?))) {
         Some((true, at)) if at < rise => (l.say("Moonset at", "Luna fino alle"), at),
         Some((false, at)) if at < rise => (l.say("Moonrise at", "Luna dalle"), at),
@@ -100,16 +110,17 @@ fn next(r: &Report, night: bool) -> (&'static str, i64) {
 
 /// The sun and the moon on their ways, over the ground at `base` and under it.
 fn ways(c: &mut Canvas, base: f32, r: &Report, night: bool) {
-    let (l, middle, (rise, set)) = (r.language, WIDTH as f32 / 2.0, r.sun);
-    let of_day = r.now.rem_euclid(DAY);
-    let part = if night { (of_day - set).rem_euclid(DAY) as f32 / (DAY - set + rise) as f32 } else { (of_day - rise) as f32 / (set - rise) as f32 };
+    let (l, middle, today) = (r.language, WIDTH as f32 / 2.0, r.now.div_euclid(DAY) * DAY);
+    let (set, rise) = if night { around(r) } else { (today + r.sun.1, today + r.sun.0) };
+    let (from, to) = (rise.min(set), rise.max(set));
+    let part = (r.now - from) as f32 / (to - from) as f32;
     // From the left over the ground, and back under it.
     let day = |part: f32| (middle - R * (PI * part).cos(), base - R * (PI * part).sin());
     let back = |part: f32| (middle + R * (PI * part).cos(), base + UNDER * (PI * part).sin());
     let line = |to: f32, at: &dyn Fn(f32) -> (f32, f32)| (0..=60).map(|i| at(to * i as f32 / 60.0)).collect::<Vec<_>>();
     // By night there is the moon's way, if it has one before the sun is back.
     let (what, at) = next(r, night);
-    let moon = r.moon.and_then(|moon| Some((moon, Path::of(&moon, r.now)?)));
+    let moon = r.moon.and_then(|moon| Some((moon, Path::of(&moon, r.now, r.midnight())?)));
     let moon = moon.filter(|(_, path)| path.rises <= r.now || night && path.rises <= at);
     if night {
         c.dotted(&line(1.0, &back), glass(0.24), 4.0, 12.0);
@@ -131,10 +142,10 @@ fn ways(c: &mut Canvas, base: f32, r: &Report, night: bool) {
             if night {
                 c.line(&way(r.now), COOL, 5.0);
             }
-            let ((x, y), face, size) = (place(r.now), moon.face(r.sun, r.now), if night { LARGE } else { SMALL });
+            let ((x, y), face, size) = (place(r.now), moon.face(r.now), if night { LARGE } else { SMALL });
             // (Its way doesn't show through its dark side.)
             c.dot(x, y, size * 0.46, ([0x0B, 0x1C, 0x3A], 1.0), None);
-            c.moon_face(x - size / 2.0, y - size / 2.0, size, face.lit, face.right);
+            c.moon_face(x - size / 2.0, y - size / 2.0, size, face.lit, face.side);
         }
     }
     c.rect(30.0, base - 1.0, WIDTH as f32 - 60.0, 2.0, glass(0.5));
@@ -167,23 +178,34 @@ fn percent(lit: f32) -> i64 {
     (lit * 100.0).round() as i64
 }
 
-/// The next new or full moon: on a day of this week, or a date.
+/// The next new or full moon: on a day of this week, or a date. (Beside the mod's seasons there are no dates.)
 fn next_big(r: &Report, moon: &Moon, midnight: i64) -> Option<String> {
-    let (phase, on) = moon.next_big(r.sun, midnight)?;
+    let (phase, on) = moon.next_big(midnight)?;
+    let days = (on - midnight) / DAY;
+    if r.seasons.is_some() && days >= 7 {
+        return Some(r.language.moon_in(phase, days));
+    }
     // (A night is of the day it begins on.)
-    Some(r.language.moon_on(phase, on - midnight < 7 * DAY, calendar(on - DAY)))
+    Some(r.language.moon_on(phase, days < 7, calendar(on - DAY)))
 }
 
 fn tonight(c: &mut Canvas, y: f32, r: &Report, moon: &Moon) {
     let (l, midnight) = (r.language, r.midnight());
     panel(c, y, MOON, Some((l.say("Moon tonight", "Luna di stanotte"), HEAD)));
-    let (face, (phase, more)) = (moon.face_of(r.sun, midnight), moon.phase(r.sun, midnight));
+    let (face, (phase, more)) = (moon.face_of(midnight), moon.phase(midnight));
+    // (The game's own changes by the hour, not from night to night.)
+    let same = more.is_none() && moon.round(midnight).is_some();
+    let (face, phase) = if same && r.night(r.now) { (moon.face(r.now), Phase::of(moon.face(r.now).lit)) } else { (face, phase) };
     let top = y + TITLE;
-    c.moon_face(LEFT + 20.0, top + 17.0, 112.0, face.lit, face.right);
+    c.moon_face(LEFT + 20.0, top + 17.0, 112.0, face.lit, face.side);
     let (x, room) = (LEFT + 152.0, WIDE - 172.0);
     c.text_in(&[l.moon(phase, more)], room, x, top + 10.0, 34.0, 28.0, Weight::Bold);
     let turn = moon.next_turn(r.now).filter(|&at| at < r.now + DAY).map(|at| l.moon_turns(moon.is_up(r.now), &r.time(at)));
-    let lines = [Some(l.lit(percent(face.lit))), turn, next_big(r, moon, midnight)];
+    let most = same.then(|| {
+        let (at, lit) = moon.most(around(r));
+        l.moon_most(&r.time(at), percent(lit))
+    });
+    let lines = [Some(l.lit(percent(face.lit))), turn, most, next_big(r, moon, midnight)];
     for (i, words) in lines.iter().flatten().enumerate() {
         c.text_in(&[words], room, x, top + 45.0 + 30.0 * i as f32, 30.0, 23.0, Weight::Medium);
     }
@@ -191,10 +213,22 @@ fn tonight(c: &mut Canvas, y: f32, r: &Report, moon: &Moon) {
     let row = top + 146.0;
     line_over(c, row);
     let each = (WIDE - 24.0) / NIGHTS as f32;
+    if same {
+        for (i, at) in HOURS.map(|by| midnight + by).into_iter().enumerate() {
+            let (face, middle) = (moon.face(at), LEFT + 12.0 + each * (i as f32 + 0.5));
+            c.moon_face(middle - 23.0, row + 16.0, 46.0, face.lit, face.side);
+            let near = r.night(r.now) && (r.now - at).abs() < 60;
+            // (Only the hour: there is no room for "22:00" seven times.)
+            let hour = r.hour(at);
+            let hour = Time { text: hour.text.split(':').next().unwrap_or_default().into(), ..hour };
+            time(c, &hour, middle, row + 68.0, 28.0, 22.0, if near { Weight::Bold } else { Weight::Medium }, Align::Middle);
+        }
+        return;
+    }
     for i in 0..NIGHTS {
         let at = midnight + i * DAY;
-        let (face, middle) = (moon.face_of(r.sun, at), LEFT + 12.0 + each * (i as f32 + 0.5));
-        c.moon_face(middle - 23.0, row + 16.0, 46.0, face.lit, face.right);
+        let (face, middle) = (moon.face_of(at), LEFT + 12.0 + each * (i as f32 + 0.5));
+        c.moon_face(middle - 23.0, row + 16.0, 46.0, face.lit, face.side);
         let day: String = l.weekday(calendar(at - DAY).2).chars().take(3).collect();
         c.text(&day, middle, row + 68.0, 28.0, 22.0, if i == 0 { Weight::Bold } else { Weight::Medium }, Align::Middle);
     }
@@ -204,8 +238,9 @@ fn tonight(c: &mut Canvas, y: f32, r: &Report, moon: &Moon) {
 mod tests {
     use super::super::tests::shown;
     use super::*;
-    use crate::app::report::tests::{NOW, stormy};
+    use crate::app::report::tests::{NOW, in_season, stormy};
     use crate::brain::clock_minutes;
+    use crate::season::Season;
 
     /// 27 August 2019 at this hour, with the moon of that night.
     fn on(hour: u32) -> Report {
@@ -223,9 +258,14 @@ mod tests {
         assert_eq!(said(&r, r.midnight()), "New moon on Thursday");
         let later = r.midnight() + 5 * DAY;
         assert!(said(&r, later).starts_with("Full moon on 1"), "{}", said(&r, later));
-        let italian = Report { language: Language::Italian, ..r };
+        let italian = Report { language: Language::Italian, ..r.clone() };
         assert_eq!(said(&italian, italian.midnight()), "Luna nuova giovedì");
         assert!(said(&italian, later).starts_with("Luna piena il 1") && said(&italian, later).ends_with(" settembre"));
+        // The mod's seasons have no dates, but the days of the week.
+        let [english, italian] = [Language::English, Language::Italian].map(|language| Report { language, ..in_season(r.clone(), Season::Winter, 5) });
+        assert_eq!(said(&english, english.midnight()), "New moon on Thursday");
+        assert!(said(&english, later).starts_with("Full moon in 1") && said(&english, later).ends_with(" days"), "{}", said(&english, later));
+        assert!(said(&italian, later).starts_with("Luna piena tra 1") && said(&italian, later).ends_with(" giorni"));
     }
 
     /// The words that can be over the ground.
@@ -244,10 +284,16 @@ mod tests {
         // The real one is as high as it is, one that stays low is drawn higher, and one that all but stays on one
         // side of the ground isn't drawn.
         let noon = clock_minutes(2019, 7, 27, 12, 0);
-        let lift = |lean, beside| Path::of(&Moon { lean, beside, ..real }, noon).map(|p| p.lift);
-        assert_eq!([(180.0, -0.5), (180.0, 0.0), (170.0, -0.5)].map(|(l, b)| lift(l, b)), [Some(1.0); 3]);
-        assert!(lift(160.0, -0.7).unwrap() > 1.0);
-        assert_eq!(lift(180.0, -3.0), None);
+        let lift = |lean, beside| Path::of(&Moon { lean, beside, ..real }, noon, noon + DAY / 2).map(|p| p.lift);
+        assert_eq!([(90.0, 0.5), (90.0, 0.0), (100.0, 0.5)].map(|(l, b)| lift(l, b)), [Some(1.0); 3]);
+        assert!(lift(110.0, 0.7).unwrap() > 1.0);
+        assert_eq!(lift(90.0, 3.0), None);
+        // The game's own never sets: it goes over the words from the evening to the morning.
+        let games = Moon { speed: 1.0, lean: 362.0, beside: 0.8, sway: 0.1, ..real };
+        let path = Path::of(&games, noon, noon + DAY / 2).unwrap();
+        assert_eq!((path.rises, path.sets), (noon + 6 * 60, noon + 18 * 60));
+        let [from, middle, to] = [6, 12, 18].map(|hours| path.at(&games, noon + hours * 60));
+        assert!(from.0 < -0.7 * R && middle.0.abs() < 2.0 && to.0 > 0.7 * R && (middle.1 - from.1).abs() < 12.0, "{from:?} {middle:?} {to:?}");
     }
 
     #[test]
@@ -283,16 +329,32 @@ mod tests {
     }
 
     #[test]
+    fn the_games_moon_is_shown_by_the_hour() {
+        // By day it is told as at midnight, and by night as it is now.
+        let page = Ui { page: Page::Sky, ..Ui::default() };
+        for (hour, clock24) in [(12, true), (22, true), (2, false), (5, true)] {
+            let r = Report { clock24, moon: Some(crate::moon::tests::GAMES), ..on(hour) };
+            assert_eq!(sky_page(&r).blocks.len(), 3);
+            assert_ne!(shown(&r, page).0, shown(&Report { moon: Some(crate::moon::tests::REAL), ..r }, page).0);
+        }
+        let half_day = Report { clock24: false, ..stormy() }.hour(22 * 60);
+        let font = Art::new().unwrap().font;
+        let wide = font.width(&half_day.text, 22.0, Weight::Bold) + 22.0 * 0.08 + font.width("PM", 22.0 * HALF, Weight::Bold);
+        assert!(wide < (WIDE - 24.0) / HOURS.len() as f32, "{wide}");
+    }
+
+    #[test]
     fn the_words_beside_the_moon_fit() {
         use crate::moon::Phase::*;
         let art = Art::new().unwrap();
         let c = Canvas::new(&art.font, WIDTH, HEIGHT).unwrap();
         for l in [Language::English, Language::Italian] {
             let fits = |text: &str, size, w| assert!(art.font.has(text) && c.fitting(text, WIDE - 172.0, size, w).is_some(), "{text}");
-            for (phase, more) in [New, Crescent, Quarter, Gibbous, Full].into_iter().flat_map(|p| [(p, true), (p, false)]) {
+            for (phase, more) in [New, Crescent, Quarter, Gibbous, Full].into_iter().flat_map(|p| [(p, Some(true)), (p, Some(false)), (p, None)]) {
                 fits(l.moon(phase, more), 28.0, Weight::Bold);
             }
             (0..=100).for_each(|p| fits(&l.lit(p), 23.0, Weight::Medium));
+            fits(&l.moon_most(&Report { clock24: false, ..stormy() }.time(4 * 60 + 45), 100), 23.0, Weight::Medium);
             for (month, day) in (0..12).flat_map(|m| (1..=31).map(move |d| (m, d))) {
                 fits(&l.moon_on(Full, false, (month, day, 2)), 23.0, Weight::Medium);
                 fits(&l.moon_on(New, true, (month, day, day as usize % 7)), 23.0, Weight::Medium);

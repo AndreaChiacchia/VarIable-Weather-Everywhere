@@ -6,6 +6,7 @@
 //! one the player sees; how far is found from what some weathers have now ([`clock`]).
 
 use crate::brain::{hash_name, joaat};
+use crate::season::Season;
 
 const DAY: i64 = 24 * 60;
 
@@ -50,26 +51,32 @@ impl Class {
     fn of(weather: u32) -> Option<Class> {
         let name = hash_name(weather);
         Some(match name.strip_prefix("am_").unwrap_or(&name) {
-            "drizzle_w" => Class::Cool,
+            "drizzle_w" | "highpressure_cooln_w" | "highpressure_cooln_sp" | "clear_cooln_w" => Class::Cool,
             "highpressure_cool" | "clear_cool" | "highpressure_w" | "overcast_bright_w" | "scattered_clouds_w" => Class::MidCool,
             "sunny" | "misty" | "haze_cool" | "thunder_storm" | "thunderstorm" | "sunny_w" | "clear_sp" | "scattered_clouds_sp"
             | "overcast_bright_sp" | "clear_cool_su" | "haze_cool_su" | "mixed_cool_su" | "overcast_bright_cool_su" | "rain_su"
-            | "heavyrain_su" | "clouds_au" | "mixed_heavy_au" => Class::MidWarm,
+            | "heavyrain_su" | "clouds_au" | "mixed_heavy_au" | "seafog" => Class::MidWarm,
             "thunder_lightning" | "hurricane" | "sunny_sp" | "mixed_sp" | "mixed_su" | "mixed_heavy_su" | "overcast_su" | "shower_su"
             | "shower_clear_su" | "shower_mixed_su" | "shower_thin_su" | "shower_thick_su" | "drizzle_su" | "tropical_storm_su"
             | "highpressure_au" | "clear_au" | "scattered_clouds_au" | "mixed_au" | "haze_au" | "overcast_bright_au" | "overcast_au"
             | "shower_au" | "shower_clear_au" | "shower_mixed_au" | "shower_thin_au" | "shower_thick_au" | "drizzle_au" | "thunder_au"
-            | "thunder_thick_au" | "thunder_lightning_au" | "thunder_storm_au" | "tropical_storm_au" | "hurricane_au" => Class::Warm,
-            "haze" | "tropical_storm" | "highpressure_su" | "clear_su" | "scattered_clouds_su" | "clouds_su" | "haze_su"
+            | "thunder_thick_au" | "thunder_lightning_au" | "thunder_storm_au" | "tropical_storm_au" | "hurricane_au"
+            | "scattered_cool_clouds_su" | "heavyshowera_su" | "heavyshowera_au" | "heavyshowerb_su" | "heavyshowerb_au"
+            | "shower_mixedh_su" | "shower_mixedh_au" => Class::Warm,
+            // (The game's file has no temperature for the sandstorm: as warm as the haze it comes in place of.)
+            "sandstorm" | "haze" | "tropical_storm" | "highpressure_su" | "clear_su" | "scattered_clouds_su" | "clouds_su" | "haze_su"
             | "overcast_bright_su" | "thunder_su" | "thunder_thick_su" | "thunder_lightning_su" | "thunder_storm_su" | "sunny_au" => Class::Hot,
-            "sunny_su" => Class::VeryHot,
+            "sunny_su" | "veryhaze" | "veryhaze_su" => Class::VeryHot,
             "highpressure" | "clear" | "fog" | "scattered_clouds" | "clouds" | "mixed" | "mixed_heavy" | "overcast_bright" | "overcast"
             // (The game has none for the light one: as warm as the one that stands in for it.)
             | "overcast_light"
             | "overcastdark" | "heavyrain" | "rain" | "shower" | "drizzle" | "thunder" | "mixed_w" | "clear_w" | "misty_w" | "fog_w"
             | "shower_w" | "highpressure_sp" | "clouds_sp" | "drizzle_sp" | "rain_sp" | "heavyrain_sp" | "shower_sp" | "shower_clear_sp"
             | "shower_mixed_sp" | "shower_thin_sp" | "shower_thick_sp" | "misty_sp" | "fog_sp" | "clear_cool_au"
-            | "scattered_clouds_cool_au" | "rain_au" | "heavyrain_au" | "misty_au" | "fog_au" => Class::Mid,
+            | "scattered_clouds_cool_au" | "rain_au" | "heavyrain_au" | "misty_au" | "fog_au"
+            | "patchymist" | "patchymist_w" | "patchymist_sp" | "patchymist_au" | "veryfoggy" | "veryfoggy_w" | "veryfoggy_sp"
+            | "veryfoggy_au" | "seafog_w" | "seafog_sp" | "seafog_au" | "convection" | "convection_w" | "convection_sp"
+            | "convection_su" | "convection_au" | "heavyshowera" | "heavyshowerb" | "shower_mixedh_sp" => Class::Mid,
             _ => return None,
         })
     }
@@ -133,6 +140,19 @@ impl ByHour {
     }
 }
 
+/// How warm the warmest hour of a clear day is, and that of a sunny one, in Celsius: with the versions of that
+/// season, or the general ones.
+pub fn warmest(season: Option<Season>) -> (f32, f32) {
+    let version = season.map_or("", |season| match season {
+        Season::Winter => "_w",
+        Season::Spring => "_sp",
+        Season::Summer => "_su",
+        Season::Autumn => "_au",
+    });
+    let top = |name: &str| Class::of(joaat(&format!("{name}{version}"))).map_or(0.0, |c| c.curve().0.iter().fold(0.0, |top: f32, p| top.max(p.1)));
+    (top("am_clear"), top("am_sunny"))
+}
+
 /// How warm the app says it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Heat {
@@ -191,6 +211,12 @@ mod tests {
     }
 
     #[test]
+    fn summer_has_the_warmest_hours() {
+        assert_eq!(warmest(None), (25.0, 28.0));
+        assert_eq!(Season::ALL.map(|season| warmest(Some(season))), [(25.0, 28.0), (28.0, 29.0), (32.0, 34.0), (29.0, 32.0)]);
+    }
+
+    #[test]
     fn a_small_step_of_the_clock_changes_nothing() {
         assert_eq!(ahead(None, 434, 522), -88);
         assert_eq!(ahead(Some(-88), 436, 522), -88);
@@ -202,7 +228,7 @@ mod tests {
 
     #[test]
     fn every_weather_the_mod_brings_has_a_curve() {
-        for name in GAME_TYPE_NAMES.iter().filter(|n| !["hail", "sandstorm"].contains(n)) {
+        for name in GAME_TYPE_NAMES.iter().filter(|n| **n != "hail") {
             assert!(Class::of(joaat(name)).is_some(), "{name}");
         }
         assert_eq!(Class::of(0x1234), None);

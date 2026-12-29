@@ -1,14 +1,14 @@
 [package]
-name = "variable_weather"
+name = "weather_evolved"
 version = "1.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "VarIable Weather Everywhere: more, and more varied, weather for the game (Xbox Series build 1.0.2.1) under larp and PengVIn. A plain DLL for larp's mods folder, or a native .so for PengVIn's."
-repository = "https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere"
+description = "Weather Evolved, built on VarIable Weather Everywhere: seasons, and more, and more varied, weather for the game (Xbox Series build 1.0.2.1) under larp and PengVIn. A plain DLL for larp's mods folder, or a native .so for PengVIn's."
+repository = "https://github.com/AndreaChiacchia/weather-evolved"
 publish = false
 
 [lib]
-name = "VarIableWeather"
+name = "WeatherEvolved"
 crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(windows)'.dependencies]

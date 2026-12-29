@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::game::NativeCtx;
-use crate::pengvin::host;
+use crate::pengvin::{host, memory_ext};
 
 /// Any failure the host gives no code for.
 const FAILED: i32 = -1;
@@ -52,6 +52,45 @@ pub unsafe fn vwe_read(dst: *mut c_void, src: *const c_void, n: usize) -> i32 {
     // SAFETY: as above.
     unsafe { std::ptr::write_bytes(dst, 0, n) };
     FAILED
+}
+
+/// Copies `n` bytes to game memory. 0, or [`FAILED`].
+///
+/// # Safety
+/// `src` has `n` bytes, and the game can take them at `dst`.
+pub unsafe fn vwe_write(dst: *mut c_void, src: *const c_void, n: usize) -> i32 {
+    let ok = match host() {
+        // SAFETY: the host checks the destination; the source is the caller's.
+        Some(h) => unsafe { (h.memory.write)(dst as usize, src as *const u8, n) },
+        // Without the host there is no game: the tests' own memory.
+        None if cfg!(test) => {
+            // SAFETY: as the caller vouches.
+            unsafe { std::ptr::copy_nonoverlapping(src as *const u8, dst as *mut u8, n) };
+            true
+        }
+        None => false,
+    };
+    if ok { 0 } else { FAILED }
+}
+
+/// Copies `n` bytes to game memory that the game only reads, if the `expected` ones are there. Whether it did.
+///
+/// # Safety
+/// Both lists have `n` bytes, and the game can take the new ones at `dst`.
+pub unsafe fn vwe_patch(dst: *mut c_void, expected: *const u8, new: *const u8, n: usize) -> bool {
+    // SAFETY: as the caller vouches; the host checks the destination.
+    match (host(), host().and_then(memory_ext)) {
+        (_, Some(m)) => unsafe { (m.patch_live)(m.ctx, dst as usize, expected, new, n) },
+        // The tests' own memory.
+        (None, _) if cfg!(test) => unsafe {
+            let same = std::slice::from_raw_parts(dst as *const u8, n) == std::slice::from_raw_parts(expected, n);
+            if same {
+                std::ptr::copy_nonoverlapping(new, dst as *mut u8, n);
+            }
+            same
+        },
+        _ => false,
+    }
 }
 
 /// A guarded call of a game function: its `rax`, or the signal it raised.
@@ -176,7 +215,7 @@ pub fn key_down(vk: u32) -> bool {
 
 /// Tells the player a development key was taken.
 pub fn key_taken() {
-    crate::pengvin::toast("VarIable Weather: key taken");
+    crate::pengvin::toast("Weather Evolved: key taken");
 }
 
 /// Shows a line on the screen for a while.

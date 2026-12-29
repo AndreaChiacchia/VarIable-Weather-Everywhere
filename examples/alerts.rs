@@ -5,15 +5,16 @@
 
 use std::collections::HashMap;
 
-use VarIableWeather::app::alerts::{Alerts, Topic};
-use VarIableWeather::app::outlook::Outlook;
-use VarIableWeather::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
-use VarIableWeather::app::words::Language;
-use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
-use VarIableWeather::clock::Hours;
-use VarIableWeather::config;
-use VarIableWeather::heat::{ByHour, Heat};
-use VarIableWeather::moon::Moon;
+use WeatherEvolved::app::alerts::{Alerts, Topic};
+use WeatherEvolved::app::outlook::Outlook;
+use WeatherEvolved::app::report::{DAY, DAYS, Report, Sky, Span, Whose};
+use WeatherEvolved::app::words::Language;
+use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
+use WeatherEvolved::clock::Hours;
+use WeatherEvolved::config;
+use WeatherEvolved::heat::{ByHour, Heat};
+use WeatherEvolved::moon::Moon;
+use WeatherEvolved::sun::Day;
 
 /// Real ms from one tick to the next, how long an in-game minute is, and how often the alerts look.
 const TICK_MS: u64 = 1_000;
@@ -43,8 +44,8 @@ fn main() {
     let by_hour = [MINUTE_MS as u32; 24];
     let hours = Hours::new(start, 0, speed, by_hour);
     e.hours = hours;
-    // (As in the game, or near it.)
-    let moon = Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 };
+    // (As in the game.)
+    let moon = Day::of((6 * 60 + 30, 19 * 60 + 30)).map(|sun| Moon { speed: 1.0, lean: 362.0, beside: 0.8, sway: 0.1, sways: 0.0, sun });
     let mut counts: HashMap<Topic, u64> = HashMap::new();
     let mut moments: HashMap<String, u64> = HashMap::new();
     let mut a_day: HashMap<i64, u64> = HashMap::new();
@@ -70,9 +71,7 @@ fn main() {
             continue;
         }
         let sky = |w: u32, mix: Option<(u32, u8)>| {
-            let heat = ByHour::new(w, mix, 0, false).map(Heat::ByHour);
-            let mix = mix.and_then(|(h, share)| Some((Kind::of_sky(h)?, share)));
-            Some(Sky { kind: Kind::of_sky(w)?, mix, heat })
+            Sky::new(w, mix, ByHour::new(w, mix, 0, false).map(Heat::ByHour))
         };
         let end = (game_min.div_euclid(DAY) + 1 + DAYS) * DAY;
         let coming = e.ahead(&l, hours.minutes((end - game_min) as f32 / 60.0), step_ms, |m| hours.hour(clock_min + m));
@@ -84,9 +83,11 @@ fn main() {
             language: if shown % 2 == 0 { Language::English } else { Language::Italian },
             place: None,
             now: game_min,
+            astray: false,
             clock24: true,
             metric: true,
             sun: (6 * 60 + 30, 19 * 60 + 30),
+            seasons: None,
             wind: None,
             whose: Whose::Mod,
             sky: spans.first().and_then(|s| s.sky.clone()),
@@ -96,12 +97,13 @@ fn main() {
             before: Vec::new(),
             retuned: e.retuned,
             alerts: None,
-            moon: Some(moon),
+            recap: None,
+            moon,
         };
         r.name_nights();
         r.draw_the_line(e.sure_to().unwrap_or(game_min), outlook.chances().as_ref().map(|all| &all[..]));
         if let Some(old) = &last {
-            r.remember(old);
+            r.remember(old, 0);
         }
         if last.as_ref().is_some_and(|old| old.tomorrow() != r.tomorrow()) {
             let today: Vec<_> = r.moments().into_iter().filter(|m| r.now < m.from && m.from < r.tomorrow()).collect();

@@ -24,22 +24,24 @@ fn sure(r: &Report) -> impl Iterator<Item = i64> {
     (r.tomorrow() + DAY..r.end).step_by(DAY as usize).filter(|&day| r.at(day + AFTERNOON).is_some())
 }
 
-/// How much of the days after tomorrow may come out differently, in a phrase: by how many of the six are likely
+/// How sure the days after tomorrow are, in a phrase: by how many of the six are likely
 /// to change, one or none to over three.
 fn changes(r: &Report) -> &'static str {
     let l = r.language;
     match r.sureness() {
-        Some(0.89..) => l.say("Very reliable forecast", "Previsioni molto affidabili"),
-        Some(0.76..) => l.say("Few changes expected", "Pochi cambiamenti previsti"),
-        None | Some(0.53..) => l.say("Some days may change", "Alcuni giorni possono cambiare"),
-        Some(0.45..) => l.say("Expect changes", "Aspettati cambiamenti"),
-        _ => l.say("Anything can happen", "Può succedere di tutto"),
+        Some(0.89..) => l.say("Very high confidence", "Affidabilità molto alta"),
+        Some(0.76..) => l.say("High confidence", "Affidabilità alta"),
+        None | Some(0.53..) => l.say("Moderate confidence", "Affidabilità media"),
+        Some(0.45..) => l.say("Low confidence", "Affidabilità bassa"),
+        _ => l.say("Very low confidence", "Affidabilità molto bassa"),
     }
 }
 
 /// How high the card of the first page is.
 pub(super) fn card_height(r: &Report) -> f32 {
-    TITLE + UNDER + EACH * (2 + sure(r).count() + r.later.len()) as f32
+    let days = 1 + sure(r).count() + r.later.len();
+    let turns = (0..days as i64).filter(|day| r.begins(r.tomorrow() + day * DAY).is_some()).count();
+    TITLE + UNDER + EACH * (1 + days) as f32 + season::TURN * turns as f32
 }
 
 /// The card of the first page: a row for each day.
@@ -56,11 +58,16 @@ pub(super) fn card(c: &mut Canvas, y: f32, r: &Report) {
     let mut y = y + TITLE;
     c.text(changes(r), WIDTH as f32 / 2.0, y, UNDER, 22.0, Weight::Bold, Align::Middle);
     y += UNDER;
-    line_over(c, y);
-    for (i, (name, sky, min)) in [today, tomorrow].into_iter().chain(sure(r).map(|day| then(day, r.weekday(day)))).enumerate() {
-        if i > 0 {
-            line_over(c, y);
+    // What is over the row of the day that begins at this midnight. (A season that began today is no news.)
+    let over = |c: &mut Canvas, y: &mut f32, day: i64| match r.begins(day).filter(|_| day > r.now) {
+        Some(season) => {
+            season::turn(c, *y, l, season, true);
+            *y += season::TURN;
         }
+        None => line_over(c, *y),
+    };
+    for (name, sky, min) in [today, tomorrow].into_iter().chain(sure(r).map(|day| then(day, r.weekday(day)))) {
+        over(c, &mut y, min.div_euclid(DAY) * DAY);
         row(c, y, EACH, &name, sky.map(|s| s.icon(r.night(min))), |c, right| {
             sureness(c, LINE_AT, y + EACH / 2.0, SHORT, None);
             c.text(&degrees(sky, min), right, y, EACH, 26.0, Weight::Bold, Align::Right);
@@ -68,7 +75,7 @@ pub(super) fn card(c: &mut Canvas, y: f32, r: &Report) {
         y += EACH;
     }
     for day in &r.later {
-        line_over(c, y);
+        over(c, &mut y, day.from);
         row(c, y, EACH, &r.weekday(day.from), Some(day.icon()), |c, right| {
             c.text_ink(&day.heat.map_or("–".into(), |(_, most)| format!("{most}°")), right, y, EACH, 26.0, Weight::Bold, Align::Right, glass(0.8));
             if let Some(chances) = day.chances {
@@ -97,6 +104,12 @@ pub(super) fn days_page(r: &Report) -> Layout<'_> {
     let l = r.language;
     let mut page = Layout::new(Some(Sign::Calendar), l.say("Next days", "Prossimi giorni"));
     let day = r.tomorrow();
+    if let Some(season) = r.begins(day) {
+        page.add(0.0, season::TURN, None, move |c, y| {
+            c.rect(0.0, y, WIDTH as f32, season::TURN, BODY);
+            season::turn(c, y, l, season, false);
+        });
+    }
     let (words, line) = r.tomorrow_words();
     let label = l.say("Tomorrow afternoon", "Domani pomeriggio");
     let hero = Hero { label, sky: r.at(day + AFTERNOON), at: day + AFTERNOON, night: false, words: vec![words], line };
@@ -120,6 +133,7 @@ pub(super) fn days_page(r: &Report) -> Layout<'_> {
     for day in sure(r) {
         let list = through_the_day(r, day);
         let tall = TITLE + ROW * list.len() as f32;
+        turn(&mut page, r, day);
         page.add(26.0, tall, None, move |c, y| {
             panel(c, y, tall, Some((&r.weekday(day), HEAD)));
             sureness(c, RIGHT - 18.0, y + TITLE / 2.0, LONG, None);
@@ -132,9 +146,19 @@ pub(super) fn days_page(r: &Report) -> Layout<'_> {
         });
     }
     for (i, day) in r.later.iter().enumerate() {
-        page.add(if i == 0 { 10.0 } else { 12.0 }, TALL, None, move |c, y| later(c, y, r, day));
+        let turns = turn(&mut page, r, day.from);
+        page.add(if turns { 6.0 } else if i == 0 { 10.0 } else { 12.0 }, TALL, None, move |c, y| later(c, y, r, day));
     }
     page
+}
+
+/// Has the page say that a season begins at this midnight. Whether one does.
+fn turn(page: &mut Layout, r: &Report, midnight: i64) -> bool {
+    let (l, season) = (r.language, r.begins(midnight));
+    if let Some(season) = season {
+        page.add(8.0, season::TURN, None, move |c, y| season::turn(c, y, l, season, false));
+    }
+    season.is_some()
 }
 
 /// A day that may still change: what it is mostly like, and how likely rain and storms are.
@@ -164,7 +188,8 @@ fn later(c: &mut Canvas, y: f32, r: &Report, day: &Later) {
 mod tests {
     use super::*;
     use crate::app::outlook::Chances;
-    use crate::app::report::tests::with_days;
+    use crate::app::report::tests::{in_season, with_days};
+    use crate::season::Season;
 
     /// A week whose days stay as told with this likelihood each.
     fn week(same: f32, language: Language) -> Report {
@@ -177,7 +202,7 @@ mod tests {
         let said = |same| changes(&week(same, Language::English));
         assert_eq!(
             [0.95, 0.8, 0.6, 0.5, 0.4].map(said),
-            ["Very reliable forecast", "Few changes expected", "Some days may change", "Expect changes", "Anything can happen"]
+            ["Very high confidence", "High confidence", "Moderate confidence", "Low confidence", "Very low confidence"]
         );
         for language in [Language::English, Language::Italian] {
             assert!([0.95, 0.8, 0.6, 0.5, 0.4].iter().all(|&same| art.font.width(changes(&week(same, language)), 24.0, Weight::Bold) < WIDE - 20.0));
@@ -185,7 +210,7 @@ mod tests {
         // Before the chances are worked out.
         let mut unknown = week(0.95, Language::English);
         unknown.later[2].chances = None;
-        assert_eq!(changes(&unknown), "Some days may change");
+        assert_eq!(changes(&unknown), "Moderate confidence");
     }
 
     #[test]
@@ -198,6 +223,24 @@ mod tests {
         };
         let all = [None, Some(1.0), Some(0.9), Some(0.7), Some(0.5), Some(0.3), Some(0.1)].map(height);
         assert!(all.is_sorted_by(|a, b| a < b) && all[0] <= 4 && all[6] < EACH as usize - 20, "{all:?}");
+    }
+
+    #[test]
+    fn a_season_begins_between_two_days() {
+        let week = |day| in_season(week(0.6, Language::English), Season::Summer, day);
+        // On the seventh of its 14 days the next one is a day too far off, and on the first it has begun already.
+        let high = |day| card_height(&week(day));
+        let without = high(7);
+        assert_eq!(high(1), without);
+        assert_eq!([8, 12, 13, 14].map(|day| high(day) - without), [season::TURN; 4]);
+        let parts = |day| days_page(&week(day)).blocks.iter().map(|b| b.height).collect::<Vec<_>>();
+        assert!(!parts(7).contains(&season::TURN) && parts(14)[0] == season::TURN);
+        // (The note over the days that aren't sure is before it.)
+        assert!([(8, 5), (13, 0)].iter().all(|&(day, before)| parts(day).iter().rev().position(|&h| h == season::TURN) == Some(6 - before)), "{:?}", parts(8));
+        // Two of them, where they are short.
+        let mut short = week(2);
+        short.seasons.as_mut().unwrap().cycle.days = 4;
+        assert_eq!(card_height(&short), without + 2.0 * season::TURN);
     }
 
     #[test]

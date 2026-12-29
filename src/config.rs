@@ -1,6 +1,7 @@
-//! `VarIableWeather.ini`, beside the DLL: read at start, written with the defaults when missing.
+//! `WeatherEvolved.ini`, beside the DLL: read at start, written with the defaults when missing.
 
 use crate::brain::{Fades, Kind, LongSpells, MOST_SPELL_MINUTES, Partner, SunnyBreaks, Variance, Weather};
+use crate::season;
 
 /// Which alerts the phone shows of the weather to come (PengVIn), and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +32,8 @@ pub struct Alerts {
     /// Storms that have become likely on a day to come, and days that aren't what they were.
     pub storm_ahead: bool,
     pub changed: bool,
+    /// A season of the mod's own that begins.
+    pub season: bool,
     /// The game's card instead of its phone's notification.
     pub cards: bool,
 }
@@ -57,6 +60,7 @@ impl Default for Alerts {
             tomorrow: true,
             storm_ahead: true,
             changed: true,
+            season: true,
             cards: false,
         }
     }
@@ -83,7 +87,14 @@ pub struct Config {
     /// Percent of the weathers that are a mix of two.
     pub mixes: u64,
     pub hurricanes: bool,
-    /// The game's other versions of the weathers (seasonal, cool, thin and thick ones) come too, in any season.
+    /// The mod's own seasons: the odds and the versions of the weathers go by the time of the year.
+    pub seasons: bool,
+    /// In-game days that each of them lasts.
+    pub season_days: u32,
+    pub first_season: season::First,
+    /// Sunrise and sunset go by them too.
+    pub sun_times: bool,
+    /// The game's other versions of the weathers (seasonal, cool, thin and thick ones) come too.
     pub seasonal: bool,
     /// Rainy weathers whose precipitation preset is dry get the game's own rainy one.
     pub rain_fix: bool,
@@ -120,8 +131,10 @@ pub struct Config {
 pub enum Tour {
     /// Those with rain and storms.
     Rain,
-    /// The versions that came to the mod last: cool, thin, thick and winter ones.
+    /// The versions that came to the mod last.
     New,
+    /// The cool, thin, thick and winter versions.
+    Versions,
 }
 
 impl Tour {
@@ -130,6 +143,7 @@ impl Tour {
         match s.to_ascii_lowercase().as_str() {
             "rain" => Some(Some(Tour::Rain)),
             "new" => Some(Some(Tour::New)),
+            "versions" => Some(Some(Tour::Versions)),
             _ => flag(s).map(|on| on.then_some(Tour::Rain)),
         }
     }
@@ -149,6 +163,10 @@ impl Default for Config {
             fades: Fades::Varied,
             mixes: 33,
             hurricanes: true,
+            seasons: true,
+            season_days: 14,
+            first_season: season::First::Chapter,
+            sun_times: true,
             seasonal: true,
             rain_fix: false,
             phone_forecast: true,
@@ -172,7 +190,7 @@ impl Default for Config {
 }
 
 pub const DEFAULT_INI: &str = "\
-; VarIable Weather Everywhere
+; Weather Evolved
 ; Lines starting with ; are notes. Change a value, save, and restart the game. Many of them can be changed
 ; on the phone too, in the settings of Weather+: the mod then changes the value here and nothing else.
 ;
@@ -191,15 +209,17 @@ pub const DEFAULT_INI: &str = "\
 ; A spell lasts from spell_minutes_min to spell_minutes_max (about 75 minutes on average).
 ; The time of day shapes the weather: mist and fog gather before dawn and fog is mostly gone by
 ; mid-morning, heat haze hangs over midday, thunderstorms build in the afternoon and fade overnight.
-; Storms mostly build up slowly, by way of clouds and rain. About every seven or eight in-game days a
-; storm or heavy rain grows straight out of the sun, over a part of the sky: none in some weeks,
-; three in others. Fair and light spells have no rain or storm of their own, only in a mix.
+; The year goes round too, with seasons of the mod's own: they only shift the odds (see seasons below).
+; Storms mostly build up slowly, by way of clouds and rain. Now and then a storm or heavy rain grows
+; straight out of the sun, over a part of the sky: about every four in-game days in summer, every
+; twelve in winter, and always at random. Fair and light spells have no rain or storm of their own,
+; only in a mix.
 ; The weather carries on where it was after a save loads, a mission or a restart of the game
-; (VarIableWeather.state remembers it; delete that file to start afresh).
+; (WeatherEvolved.state remembers it; delete that file to start afresh).
 ; Today and tomorrow are planned for sure, and six more days as a draft that may still change at
 ; midnight. What is sure is kept, also when you change the settings below or install a new version:
 ; those count for the days after it, also what you turn off. To have all of it drawn anew at once,
-; choose New forecast in the settings of Weather+, or delete VarIableWeather.state while the game is closed.
+; choose New forecast in the settings of Weather+, or delete WeatherEvolved.state while the game is closed.
 
 [weather]
 ; 1 = on, 0 = the whole mod off.
@@ -237,9 +257,9 @@ long_spells = rare
 variance = high
 
 ; How long the change from one weather to the next takes, whatever the two weathers are:
-;   varied = each its own: about three quarters take 2.5 to 6 minutes, and
-;            one in eight or nine is a slow one of 10 to 24 minutes (at most about two thirds of the
-;            time the new weather lasts)
+;   varied = each its own: a typical one takes about 6 minutes, the quickest 2.5, and one in nine
+;            is a slow one of 10 to 24 minutes (at most about two thirds of the time the new
+;            weather lasts)
 ;   even   = always 45 to 90 seconds
 fades = varied
 
@@ -251,12 +271,42 @@ fades = varied
 ; The phone's own app and the game know only one weather at a time: they show the stronger one.
 mixes = 33
 
-; 1 = a rare hurricane in storm systems.
+; 1 = now and then a hurricane in a storm system: with the seasons about one in 85 hours of play.
 hurricanes = 1
 
+; 1 = the mod's own seasons: winter, spring, summer and autumn follow each other. Every weather stays
+; possible in all of them, only the odds shift:
+;   winter = the most sun and few storms, now and then a cold front: a band of rain or thunder, then
+;            clear, cool days
+;   spring = showers and sun by turns
+;   summer = sun, and a storm about every second day, often a sudden one. Now and then a heat wave
+;   autumn = grey, wet and the hardest to predict. Now and then some warm, sunny days in the middle
+; Hurricanes and tropical storms are likeliest from late summer to the middle of autumn, and rare in
+; the rest of the year.
+; No two years are alike: each season has a mood of its own, such as stormy, foggy, hazy or early, or
+; two of them at once (Weather+ tells which), and one goes over into the next in a few days. It has
+; nothing to do with your chapter's season, which missions keep.
+; 0 = the same odds all year.
+seasons = 1
+
+; How many in-game days each season lasts (4 to 120). A new length keeps you as far into the season
+; as you are.
+season_days = 14
+
+; The one it begins with: chapter (that of the chapter you are in), winter, spring, summer, autumn or
+; random. Changing this begins the year anew.
+first_season = chapter
+
+; 1 = sunrise and sunset go by the seasons too: from about 7:10 and 17:45 in the middle of winter to
+; 6:40 and 20:10 in the middle of summer, a few minutes more or less each day. Missions have the game's
+; own times. 0 = the game's own times always.
+sun_times = 1
+
 ; 1 = the weathers also come in the other versions the game has of them: for spring, summer, autumn and
-; winter, and cool, thin and thick ones. Each time it is one of them or the general one, at random,
-; whatever your chapter. How likely each weather is stays the same. 0 = the general versions only.
+; winter, and cool, thin and thick ones. Each time it is one that fits the season, or the general one,
+; at random (with seasons = 0 one of all of them). How likely each weather is stays the same.
+; 0 = the general versions only. (Showers out of a clear or a mixed sky have none: with seasons = 1
+; those of the season come.)
 seasonal = 1
 
 ; 1 = for a game where rain weathers bring the clouds but no rain. Most of their precipitation
@@ -280,14 +330,14 @@ phone_app = 1
 ; 0 = the weather waits for you, as it was when you went to bed.
 sleep = 1
 
-; 1 = keep VarIableWeather.schedule.txt up to date as you play: the weather now and to come, what
+; 1 = keep WeatherEvolved.schedule.txt up to date as you play: the weather now and to come, what
 ; the phone's Weather app was told and what then came, and the weather there was. It is beside
-; VarIableWeather.state (under PengVIn: .pengvin/data/VarIableWeather in the mods folder).
+; WeatherEvolved.state (under PengVIn: .pengvin/data/WeatherEvolved in the mods folder).
 ; 0 = no such file.
 schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
-; Thunderstorm, Rain, Rain (summer), Shower (thin, autumn)...). VarIableWeather.log lists the names of
+; Thunderstorm, Sandstorm, Rain (summer), Shower (thin, autumn)...). WeatherEvolved.log lists the names of
 ; all versions. It is there as soon as you load in. A mix of two works too, any two, with the shares
 ; you give it: force = Clouds 60% + Overcast 40%
 ; Story missions still get their own weather. none = the spells as usual, from where they were.
@@ -300,7 +350,7 @@ force = none
 alerts = 1
 
 ; Which ones there are. 1 = on, 0 = off.
-; Hurricanes and tropical storms, hours before and again just before:
+; Hurricanes, tropical storms and sandstorms, hours before and again just before:
 alert_hurricanes = 1
 ; Thunderstorms, heavy rain, rain and showers, and light rain, about an hour of the game's before:
 alert_storms = 1
@@ -330,6 +380,9 @@ alert_tomorrow = 1
 alert_storm_ahead = 1
 ; One of the next four days that was fine and is rainy now, or the other way round:
 alert_forecast_changed = 1
+; A new season, in the morning of its first day, how the last one was, later that day, and a winter's first
+; cold front (with seasons = 1):
+alert_season = 1
 
 ; How they look:
 ;   phone = as the game's phone shows a message. Needs PengVIn-fixes 0.3.3-f2 or newer; with any other
@@ -338,7 +391,7 @@ alert_forecast_changed = 1
 alert_look = phone
 
 [dev]
-; 1 = development mode: the keys below work, VarIableWeather.log says everything the mod sees
+; 1 = development mode: the keys below work, WeatherEvolved.log says everything the mod sees
 ; and does, and (with fast = 1) the mod's timing runs on a fast clock. Turn it off for normal play.
 dev = 0
 
@@ -347,8 +400,11 @@ fast = 1
 
 ; In development mode: first a tour of some of the game's weathers, one after the other, each with its
 ; name on the screen and in the log (stay outside in free roam). rain = the rain and storm types, 45 s
-; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the cool, thin,
-; thick and winter versions, the newest in the mod, 20 s each (about 13 minutes). 0 = no tour.
+; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the newest in the
+; mod (patchy mist, dense fog, sea fog, building clouds, heavy showers and so on, a sandstorm at the end),
+; 20 s each (about 14 minutes). versions = the cool, thin, thick and winter
+; versions, 20 s each (about 13 minutes). 0 = no tour. The keys for the next weather and for a storm go on to
+; the next one and back to the one before.
 tour = 0
 
 ; Keys (development mode only). Names: PageUp, PageDown, Home, End, Delete, Insert,
@@ -459,6 +515,10 @@ pub fn set(c: &mut Config, key: &str, v: &str) -> Option<bool> {
             None => v.trim_end_matches('%').trim().parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.mixes = p).is_some(),
         },
         "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
+        "seasons" => flag(v).map(|b| c.seasons = b).is_some(),
+        "season_days" => v.parse::<u32>().ok().filter(|d| season::DAYS.contains(d)).map(|d| c.season_days = d).is_some(),
+        "first_season" => season::First::parse(v).map(|x| c.first_season = x).is_some(),
+        "sun_times" => flag(v).map(|b| c.sun_times = b).is_some(),
         "seasonal" => flag(v).map(|b| c.seasonal = b).is_some(),
         "rain_fix" => flag(v).map(|b| c.rain_fix = b).is_some(),
         "phone_forecast" => flag(v).map(|b| c.phone_forecast = b).is_some(),
@@ -482,6 +542,7 @@ pub fn set(c: &mut Config, key: &str, v: &str) -> Option<bool> {
         "alert_tomorrow" => flag(v).map(|b| c.alerts.tomorrow = b).is_some(),
         "alert_storm_ahead" => flag(v).map(|b| c.alerts.storm_ahead = b).is_some(),
         "alert_forecast_changed" => flag(v).map(|b| c.alerts.changed = b).is_some(),
+        "alert_season" => flag(v).map(|b| c.alerts.season = b).is_some(),
         "alert_look" => match v.to_ascii_lowercase().as_str() {
             "phone" => Some(false),
             "card" => Some(true),
@@ -570,8 +631,8 @@ mod tests {
 
     #[test]
     fn the_ini_beside_the_dll_matches_the_defaults() {
-        let file = include_str!("../VarIableWeather.ini").replace("\r\n", "\n");
-        assert_eq!(file, DEFAULT_INI, "VarIableWeather.ini and DEFAULT_INI differ");
+        let file = include_str!("../WeatherEvolved.ini").replace("\r\n", "\n");
+        assert_eq!(file, DEFAULT_INI, "WeatherEvolved.ini and DEFAULT_INI differ");
     }
 
     #[test]
@@ -620,9 +681,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_two_tours() {
+    fn there_are_three_tours() {
         let mut p = Vec::new();
-        for (v, tour) in [("0", None), ("1", Some(Tour::Rain)), ("Rain", Some(Tour::Rain)), ("New", Some(Tour::New)), ("off", None)] {
+        for (v, tour) in [("0", None), ("1", Some(Tour::Rain)), ("Rain", Some(Tour::Rain)), ("New", Some(Tour::New)), ("versions", Some(Tour::Versions)), ("off", None)] {
             assert_eq!(parse(&format!("tour = {v}\n"), &mut p).dev_tour, tour);
         }
         assert!(p.is_empty(), "{p:?}");
@@ -651,8 +712,20 @@ mod tests {
     }
 
     #[test]
+    fn the_seasons_are_read() {
+        use season::{First, Season};
+        let mut p = Vec::new();
+        let c = parse("seasons = 0\nseason_days = 30 ; a month\nfirst_season = Autumn\nsun_times = off\n", &mut p);
+        assert_eq!((c.seasons, c.season_days, c.first_season, c.sun_times), (false, 30, First::Of(Season::Autumn), false));
+        assert_eq!(parse("first_season = random\n", &mut p).first_season, First::Random);
+        assert!(p.is_empty(), "{p:?}");
+        let c = parse("season_days = 3\nseason_days = 400\nfirst_season = rainy\n", &mut p);
+        assert_eq!((c, p.len()), (Config::default(), 3), "{p:?}");
+    }
+
+    #[test]
     fn each_alert_has_its_switch() {
-        let off = "alert_hurricanes = 0\nalert_storms = 0\nalert_heavy_rain = 0\nalert_rain = 0\nalert_light_rain = 0\nalert_heat = 0\nalert_fog = 0\nalert_morning = 0\nalert_moments = 0\nalert_full_moon = 0\nalert_temperature = 0\nalert_rain_ending = 0\nalert_clearing = 0\nalert_long_spells = 0\nalert_tomorrow = 0\nalert_storm_ahead = 0\nalert_forecast_changed = 0\n";
+        let off = "alert_hurricanes = 0\nalert_storms = 0\nalert_heavy_rain = 0\nalert_rain = 0\nalert_light_rain = 0\nalert_heat = 0\nalert_fog = 0\nalert_morning = 0\nalert_moments = 0\nalert_full_moon = 0\nalert_temperature = 0\nalert_rain_ending = 0\nalert_clearing = 0\nalert_long_spells = 0\nalert_tomorrow = 0\nalert_storm_ahead = 0\nalert_forecast_changed = 0\nalert_season = 0\n";
         let on = "alert_look = Card\nalert_heat_from = 29\n";
         let mut p = Vec::new();
         let c = parse(&format!("[alerts]\nalerts = 0\n{off}{on}"), &mut p).alerts;
@@ -676,6 +749,7 @@ mod tests {
             tomorrow: false,
             storm_ahead: false,
             changed: false,
+            season: false,
             cards: true,
         };
         assert_eq!((c, p.len()), (want, 0), "{p:?}");

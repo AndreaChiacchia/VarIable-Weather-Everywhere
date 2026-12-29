@@ -1,9 +1,46 @@
 # Changelog
 
-## 1.2.0 (not released yet)
+## 1.2.0 (29 December 2026)
+
+**The mod is called Weather Evolved now**, and its folder and files have that name. PengVIn takes it for a new mod:
+
+1. Delete the old `VarIableWeather` folder from your mods folder. Before that, copy your `VarIableWeather.ini` into the
+   new folder as `WeatherEvolved.ini` if you want to keep your settings.
+2. Turn on Weather Evolved in **PengVIn Launcher → Mods**.
+
+The weather planned starts afresh, this once. If the old mod is still on, the new one stays off and says so (#24).
 
 ### Features
 
+- Seasons of the mod's own: winter, spring, summer and autumn follow each other, 14 in-game days each, from that of
+  your chapter on. Their own versions of the weathers come only in them, and everything else can come at any time:
+  they shift the odds. Winter has the most sun, few storms, and now and then a cold front with clear, cool days behind
+  it. Summer has a storm about every second day, often straight out of the sun, and now and then a heat wave of some
+  days. Autumn is the wettest and the hardest to foretell, some with a few warm, sunny days in the middle. Hurricanes
+  and tropical storms are likeliest from late summer to the middle of autumn, and come more often than before: over a
+  year about every 85 and every 45 hours of play. Each season goes over into the next in a few days, and each
+  has a mood of its own, so that no two years are alike. The spells, how long the weathers last and the mixes are as
+  before, and today and tomorrow stay as told. New settings: `seasons`, `season_days` and `first_season`,
+  also on the phone (#24).
+- The mood of a season is out of eleven things that combine as they come: it can be stormy or calm, sunny or grey, foggy,
+  showery, hazy, tropical (a busy year for hurricanes, or a quiet one), electric (thunder and lightning rather than
+  rain), crisp or mild (many cold fronts or few), dramatic (big, broken clouds), drizzly, and come some days early or
+  late. They are odds, mostly mild, and even out over the years. The season's page in Weather+ tells the one or two that
+  stand out ("High cloud cover", "Frequent fog"), and so does the summary of the last season (#24).
+- The changes from one weather to the next take longer: a typical one about 6 minutes of play, as in the game's own
+  cycle (it was about four and a half). Each still takes its own time, from 2.5 minutes to 24. How long the weathers
+  last and how often each comes stay the same (#24).
+- Sunrise and sunset move with the seasons, a few minutes each day: from 7:10 and 17:45 in the middle of winter to
+  6:40 and 20:10 in the middle of summer (`sun_times`). Missions have the game's own times. The log tells what
+  becomes of them, in lines that begin with "the sun:" (#24).
+- Weather+ has the season under the name of the place, a page for it (how far along it is, what this one is like, how
+  much rain and storms to expect, how the days get longer or shorter), and "Autumn begins" between the days ahead. An
+  alert tells of a new season on its first morning, and one of the first cold front of a winter (`alert_season`). With
+  seasons, the sun and moon page has the day of the week without the game's date (#24).
+- Weather+ has a summary of the last season: each of its days, how many were sunny, cloudy, rainy and stormy against
+  the average, and notable events, such as a heat wave, the season's high, the longest rainfall or a hurricane. A card
+  at the end of the season's page opens it, and on a season's first day an alert has it in short ("Summer has ended").
+  The first one comes when the season you are in is over (#24).
 - Alerts of the weather to come, as notifications of the phone at the bottom right: hurricanes, thunderstorms,
   heavy rain, rain, light rain, extreme heat, fog, the day's weather in the morning and tomorrow's in the evening,
   the best moments, a full moon, sudden changes of temperature, rain that stops, clearing skies and long spells.
@@ -16,16 +53,17 @@
 - Weather+ has tabs at the bottom, changed with LB and RB (L1 and R1 on a PlayStation pad), or Q and E on a
   keyboard, which the game doesn't get while the app is open: the weather, the temperature of the next 24 hours
   as a line, the sun and moon on their ways over the sky with the game's date, the best moments of today and
-  tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19, #22).
-- The best moments are of 17 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
+  tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon. With
+  PengVIn-fixes the game's help of buttons names the two while the app is open (#19, #22, #26).
+- The best moments are of 21 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
   sunset, mist at dawn, sun between showers, a cool evening after a hot day, a perfect day, the calm before a
-  storm, fog in the city, moonrise, the sky after a storm, and a full moon. A day has its six most special ones
-  (#19, #22).
+  storm, fog in the city, moonrise, the sky after a storm, a full moon, and four rare ones: big clouds at sunset,
+  sea fog at dawn, a night lost in thick fog, and the sunset after a sandstorm. A day has its six most special ones (#19, #22, #26).
 - The next seven days in Weather+: the card at the end of its first page has them, and opens tomorrow as before,
   and six days that may still change, each less sure than the one before it. They have what the day is mostly
   like, its degrees, how likely rain, storms or a hurricane are, and a line for how sure the day is: calm for a sure
-  one, wavy for one that may change. A phrase says it for the whole week, from "Very reliable forecast" to "Anything
-  can happen". The chances hold: they are counted by playing the days ahead over and over (#22).
+  one, wavy for one that may change. A phrase says it for the whole week, from "Very high confidence" to "Very
+  low confidence". The chances hold: they are counted by playing the days ahead over and over (#22).
 - The weather is planned further ahead: today and tomorrow for sure (it was about a day), and six more in-game days
   as a draft, some of which may change at midnight. How often each weather and each spell comes stays the same.
   How much changes goes up and down over the days: in steady periods even a storm six days ahead is all but
@@ -41,9 +79,20 @@
   rules, only odds: some fog lasts past the morning, once in a long while. Fair and light spells still have no
   rain of their own (#22).
 - 30 more versions of the weathers: the game's winter ones, its cool, thin and thick ones, and a second light
-  overcast. They come at random in any chapter, alone and in mixes, like the seasonal ones, and each weather is
-  as common as before. Where the phone has no icon, words or temperature for a version, it shows those of a near
-  one. `tour = new` in development mode shows them one after the other (#22).
+  overcast. They come at random, alone and in mixes, like the seasonal ones, those for a season only in it, and
+  each weather is as common as before. Where the phone has no icon, words or temperature for a version, it shows those of a near
+  one. `tour = versions` in development mode shows them one after the other (#22).
+- The last 32 weathers of the game that the mod didn't have: patchy mist, very dense fog, sea fog, very strong haze,
+  clouds that build by day, heavy showers, showers under big clouds, cool nights, and summer's cool scattered clouds.
+  They are versions of the weathers there are, alone and in mixes, so each weather is as common as before. The rare
+  ones are rare, about as in the game's own plan, some keep to their hours of the day, those for a season come only in
+  it, and a season's mood brings more of those that suit it. Weather+ and the alerts tell of heavy showers under a mixed
+  sky as heavy rain; those under scattered clouds only rain near one, and are told as showers. `tour = new` in
+  development mode shows them, and Page Up and Page Down go on and back in any tour (#26).
+- Sandstorms: about one in 95 hours of play, a bit rarer than hurricanes, mostly in summer. One comes by day in place of a
+  heat haze, out of a dry sky and never next to rain, so all other weathers are as common as before. Hazy seasons
+  and heat waves have more. Weather+ has its name, a picture and a sky for it, the alerts tell of it up to 8 in-game hours before and
+  again just before (with `alert_hurricanes`), and the sunset after one is a best moment (#26).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather
@@ -55,6 +104,19 @@
   was taken for missing, and written over with the defaults (#21).
 - The schedule file tells what Weather+ showed and what then came. It had only the game's Weather app,
   which is hidden while Weather+ is in its place (#18).
+- When the game slowly goes back to its own schedule after a mission, the mod stops that and keeps the mission's sky.
+  From there it changes to the planned weather as slowly as at any other time (#26).
+- Alerts wait while the game is paused. One that came in the pause menu was a card, and after a second one all were
+  cards until the next start of the game (#26).
+- The sun no longer jumps when a mission puts the game on another part of its season. The new day of the sun waits for
+  the night or a dark screen (#26).
+- No jump of the sky or the sun just after a save is loaded. In saves whose clock the game moves at the very end of the
+  loading, the mod's weather came two seconds after the first picture, and the sun's day a few more (#26).
+- When a mission sets the clock forward and then back on the same date, the season no longer runs a day ahead (#26).
+- Weather+ no longer gives both weathers of a mix the same name, such as "Temporale 62%, Temporali 38%" for a
+  thunderstorm with a tropical storm. Two that say the same to a reader (sunny and clear, two sorts of showers, thunder
+  and thunder with lightning) are told as the stronger one. A mix also stays one row when its other weather becomes the
+  stronger one (#26).
 
 ## 1.1.0 (26 December 2026)
 

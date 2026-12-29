@@ -1,5 +1,7 @@
 # Development
 
+[overview.md](overview.md) has the mod in short: how it works, the rules that must hold, and where to change what.
+
 ## Building
 
 On Linux it needs only Rust:
@@ -8,15 +10,15 @@ On Linux it needs only Rust:
 scripts/package.sh
 ```
 
-This runs the tests, builds `target/release/libVarIableWeather.so`, and puts the mod's folder in
-`dist/VarIableWeather/` and, if `zip` is installed, `VarIableWeather-<version>-pengvin.zip` beside it.
+This runs the tests, builds `target/release/libWeatherEvolved.so`, and puts the mod's folder in
+`dist/WeatherEvolved/` and, if `zip` is installed, `WeatherEvolved-<version>-pengvin.zip` beside it.
 
 On Windows it needs Rust (MSVC toolchain) and the Visual Studio C++ build tools (for MinHook and
 `guard.c`). See [windows.md](windows.md) first:
 
 ```powershell
 cargo test --release
-cargo build --release          # target\release\VarIableWeather.dll
+cargo build --release          # target\release\WeatherEvolved.dll
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the files to copy
 ```
 
@@ -27,6 +29,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # dist\ with the 
 | `src/brain.rs` | The weather itself: spells, odds, mixes, the plan. It makes no game calls. |
 | `src/runtime.rs` | What runs every tick: it holds the plan against the game and moves the weather. |
 | `src/fade.rs` | Moving the sky from one weather to the next, and holding a mix. |
+| `src/season.rs` | The seasons: where the year is, what each does to the odds, their moods, the sun's times. |
+| `src/sun.rs` | Moving the game's sunrise and sunset, and the log of what becomes of them. |
 | `src/clock.rs`, `src/skip.rs` | The mod's clock, and telling sleep from a loaded save. |
 | `src/names.rs` | The two names the game has for most weathers. |
 | `src/phone.rs`, `src/schedule.rs` | The phone's forecast and the schedule file. |
@@ -87,6 +91,21 @@ The values are `variance`, the hours of play, a seed, `fair_share`, `light_share
 `long_spells`, how many real minutes an in-game day lasts, and `mixes`. All of them can be left out,
 from the end.
 
+`examples/simulate.rs` has no seasons. `examples/seasons.rs` plays years of them, and tells for each season how much
+sun, rain and storms it has, how many stormy days (the 5th, 10th, 50th, 90th and 95th of 100 years), storms out of the
+sun, cold fronts, and how many hours of play lie between two tropical storms and two hurricanes. At the end it has what
+the seasons are known for: how many are known for each mood, and what those are like against the others:
+
+```sh
+cargo run --release --example seasons -- 250 14 high 25 20
+```
+
+The values are the years (a hundred take about 50 seconds), the days in a season (`0`: no seasons, to compare),
+`variance`, `fair_share` and `light_share`. After a change of the odds in `src/season.rs`, put what it says into
+`Cycle::against_the_year`, which the season's page goes by, into `USUAL` and `usual_share` in `src/app/recap.rs` (the
+lines "of 14 days" and "the weathers of each"), and into [weather.md](weather.md#the-seasons), and add one to `ODDS` in
+`src/flow.rs`, so that the days that aren't sure yet are drawn anew.
+
 `examples/clock_speeds.rs` plays the weather by a game's clock that runs as unevenly as the real one. It
 shows how long weathers and changes last in play by day and by night, and whether the hours told stay and
 come true. The values are `variance`, in-game days, a seed, and by how many percent an hour differs from day to day:
@@ -97,7 +116,7 @@ cargo run --release --example clock_speeds -- medium 40 1 60
 
 ## Development mode
 
-Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
+Set `dev = 1` in `WeatherEvolved.ini` to see the mod working straight away:
 
 * With `fast = 1`, the mod's timing runs twice as fast, and fades take about half as long (20–30
   seconds with `fades = even`).
@@ -116,9 +135,12 @@ Set `dev = 1` in `VarIableWeather.ini` to see the mod working straight away:
 * With `tour = 1`, it first runs a tour of the game's rain and storm types (`am_rain`,
   `am_thunder_storm`, `am_tropical_storm`...): each is held 45 s while the log measures the rain that
   reaches the camera (the weather engine's rain value LarpCity measured in #5574). Stay outside in
-  free roam for its 21 minutes. With `tour = new` it shows the cool, thin, thick and winter versions and thin
-  overcast instead, 20 s each and 5 s for the change to it, all 30 in 12 and a half minutes. The name is on the
-  screen for ten seconds from the start of each change, and in the log.
+  free roam for its 21 minutes. With `tour = new` it shows the 32 versions that came last instead (patchy mist, dense
+  fog, building clouds, heavy showers and so on, and a sandstorm at the end): 20 s each
+  and 5 s for the change to it, all in about 14 minutes. `tour = versions` has the cool, thin, thick and winter versions
+  and thin overcast, all 30 in 12 and a half minutes. The name is on the screen for ten seconds from the start of each
+  change, and in the log, with what the game says it had. Page Up goes on to the next one, Page Down back to the one
+  before.
 * The log records every spell and change, the rain at the camera, the game's weather whenever it
   changes, and a status line every 30 seconds.
 

@@ -1,4 +1,4 @@
-//! The DLL's `VarIableWeather.log` beside it, started afresh each launch; under PengVIn, the log its
+//! The DLL's `WeatherEvolved.log` beside it, started afresh each launch; under PengVIn, the log its
 //! host keeps for the mod.
 
 use std::sync::atomic::{AtomicBool, Ordering};
