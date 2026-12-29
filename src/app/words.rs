@@ -261,13 +261,12 @@ impl Language {
         }
     }
 
-    /// What a day has become: "Friday: now rain".
-    pub fn is_now(self, day: &str, sort: Sort) -> String {
+    /// What a day is to be like, for a forecast that has changed: "Friday: rain". (Without "now", which reads as
+    /// if it were so already.)
+    pub fn day_is(self, day: &str, sort: Sort) -> String {
         match (self, sort) {
-            (English, _) => format!("{day}: now {}", sort.short_words(self)),
-            // (There is no room for "pioviggine" behind "mercoledì".)
-            (Italian, Sort::Drizzle) => format!("{day}: ora pioggia"),
-            (Italian, _) => format!("{day}: ora {}", sort.short_words(self)),
+            (Italian, Sort::Sun) => format!("{day}: soleggiato"),
+            _ => format!("{day}: {}", sort.short_words(self)),
         }
     }
 

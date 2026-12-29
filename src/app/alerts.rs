@@ -522,7 +522,7 @@ impl Alerts {
         let day = r.weekday(r.tomorrow() + 2 * DAY);
         all.push(sample(Topic::StormAhead, l.likely(&day, 0.6), Icon::Storm));
         all.push(Alert { title: l.say("Hurricane possible", "Uragano possibile").into(), ..sample(Topic::StormAhead, l.likely(&day, 0.3), Icon::Hurricane) });
-        all.push(sample(Topic::Changed, l.is_now(&day, Sort::Rain), Icon::Rain));
+        all.push(sample(Topic::Changed, l.day_is(&day, Sort::Rain), Icon::Rain));
         all.extend(Season::ALL.map(|season| begins(season, r)));
         all.push(first_front(r));
         all.push(match &r.recap {
@@ -842,7 +842,7 @@ impl Alerts {
                 self.stormy.push((day, sort == Sort::Hurricane));
             }
             self.ahead_of = Some(today);
-            let words = l.is_now(&of(day), sort);
+            let words = l.day_is(&of(day), sort);
             return Some(Alert { topic: Topic::Changed, title: title(Topic::Changed, r).into(), words, icon: sort.icon() });
         }
         None
@@ -1403,7 +1403,7 @@ mod tests {
         let want = [vec![], says("Storms likely", &format!("{}, 80% chance", day(3))), vec![], says("Hurricane possible", &format!("{}, 30% chance", day(6))), vec![]];
         assert_eq!(mornings(ahead(true, true), &days), want);
         // Without that alert it is told as a change, while the day is near enough.
-        let changed = says("Forecast updated", &format!("{}: now storms", day(3)));
+        let changed = says("Forecast updated", &format!("{}: storms", day(3)));
         assert_eq!(mornings(ahead(false, true), &days), [vec![], changed, vec![], vec![], vec![]]);
         assert_eq!(mornings(ahead(false, false), &days), vec![vec![]; 5]);
     }
@@ -1425,7 +1425,7 @@ mod tests {
             (Sunny, &[(Sunny, dry, 0.0)]),
             (Sunny, &[]),
         ];
-        let want = [vec![], vec![], says("Tomorrow: now rain"), says("Tomorrow: now sunny"), says(&format!("{}: now sunny", day(5))), vec![]];
+        let want = [vec![], vec![], says("Tomorrow: rain"), says("Tomorrow: sunny"), says(&format!("{}: sunny", day(5))), vec![]];
         assert_eq!(mornings(ahead(true, true), &days), want);
         // The days that the player's own settings change are no news.
         let mut a = Alerts::new(ahead(true, true));
@@ -1727,6 +1727,11 @@ mod tests {
     #[test]
     fn they_fit_in_both_languages() {
         for language in [Language::English, Language::Italian] {
+            // A forecast that has changed, for any day and weather.
+            let days = (0..7).map(|i| language.weekday(i)).chain([language.say("Tomorrow", "Domani")]);
+            for text in days.flat_map(|day| Sort::ALL.map(|sort| language.day_is(day, sort))) {
+                assert!(text.chars().count() <= 24, "{text}");
+            }
             let r = Report { language, ..at(&[(0, Sunny), (30, Thunder), (400, DarkOvercast)], 0) };
             let samples = Alerts::samples(&r);
             for topic in Topic::ALL {
@@ -1736,6 +1741,8 @@ mod tests {
                 assert!(!a.words.is_empty() && a.title.chars().count() <= 21 && a.words.chars().count() <= 24, "{a:?}");
             }
         }
+        let it = Language::Italian;
+        assert_eq!(Sort::ALL.map(|sort| it.day_is("Domani", sort))[..2], ["Domani: soleggiato", "Domani: nuvoloso"]);
         let r = Report { language: Language::Italian, ..at(&[(0, Clouds), (50, Hurricane), (400, Clouds)], 0) };
         let mut a = Alerts::new(every());
         a.look(&r, 0, true);
