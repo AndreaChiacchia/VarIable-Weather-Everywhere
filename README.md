@@ -46,10 +46,10 @@ there they go on by themselves.
 
 | Season | What it is like | Time with open sky | Stormy days of 14 | Daytime highs |
 |---|---|---|---|---|
-| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 43% | 2 | 25 to 28 °C |
-| **Spring** | Mild and changeable: showers, and sun in between | 34% | 4 | 28 to 29 °C |
-| **Summer** | Hot, with sudden storms straight out of the sun, and a heat wave in some years | 36% | 7 | 32 to 34 °C |
-| **Autumn** | The wettest, often grey and hard to foretell, with late, warm days in some years | 26% | 6 | 29 to 32 °C |
+| **Winter** | Mostly fair, and easy to forecast. Now and then a cold front: a band of rain, then clear, cool days | 43% | 2 | 25 to 28 °C |
+| **Spring** | Mild and changeable: showers, and sun in between | 34% | 4 | 28 to 29 °C |
+| **Summer** | Hot, with sudden storms straight out of the sun, and a heat wave in some years | 36% | 7 | 32 to 34 °C |
+| **Autumn** | The wettest, often grey and hard to forecast, with late, warm days in some years | 26% | 6 | 29 to 32 °C |
 
 The figures are from 4,000 simulated years. A stormy day has a storm or heavy rain at some time.
 
@@ -86,7 +86,7 @@ This is one year, played by the mod's own engine without the game, with a sign f
 
 | Season | In the app | Days 1 to 14 |
 |---|---|---|
-| **Winter** | | 🌦️ ☀️ ☀️ ☀️ ⛅ 🌦️ ☀️ ⛈️ 🌦️ ⛈️ 🌦️ 🌦️ 🌦️ ⛈️ |
+| **Winter** | (like most) | 🌦️ ☀️ ☀️ ☀️ ⛅ 🌦️ ☀️ ⛈️ 🌦️ ⛈️ 🌦️ 🌦️ 🌦️ ⛈️ |
 | **Spring** | Late onset | 🌦️ 🌦️ 🌦️ 🌦️ ⛅ ☀️ 🌧️ ☀️ 🌦️ 🌦️ ⛅ ⛈️ ⛈️ ⛅ |
 | **Summer** | High tropical activity, early onset | 🌦️ ⛈️ ⛈️ ☀️ ⛅ ⛈️ ⛈️ 🌀 🌧️ ☀️ 🌧️ ☀️ ⛈️ ⛈️ |
 | **Autumn** | Abundant sunshine, high tropical activity | ☁️ ☀️ 🌦️ ⛅ ☀️ ☀️ ⛈️ ⛈️ ⛈️ 🌧️ ⛈️ ⛈️ 🌦️ ⛈️ |
