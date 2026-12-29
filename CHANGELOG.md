@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (not released yet)
+## 1.2.0 (29 December 2026)
 
 **The mod is called Weather Evolved now**, and its folder and files have that name. PengVIn takes it for a new mod:
 

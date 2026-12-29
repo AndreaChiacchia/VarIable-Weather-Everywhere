@@ -4,8 +4,7 @@ How Weather Evolved works, what its weather is like, and what to keep in mind wh
 are in [weather.md](weather.md) (how it plays), [how-it-works.md](how-it-works.md) (what it does inside the game) and
 [development.md](development.md) (building, tests, tools).
 
-State: 1.2.0, not released yet. The seasons have had their first runs in the game, but much is still to be
-checked there.
+State: 1.2.0 (29 December 2026).
 
 1. [What it does](#what-it-does)
 2. [How a weather is drawn](#how-a-weather-is-drawn)
@@ -64,8 +63,11 @@ When a weather is over, the next one is drawn in this order:
 4. **Out of the sky before.** After a mix, the next sky keeps one of its two weathers in 78 to 100% of the cases.
 5. **Which weather.** There are 24 kinds. The odds are the spell's table × the season × the hour of the day × how close
    it is to the weather before. Clouds mostly come before rain, and rain eases off before the sun is back.
-6. **Version.** The game has most kinds in several versions: general, seasonal, cool, thin, thick. One is drawn that
-   goes with the season and the air of the spell.
+6. **Version.** The game has most kinds in several versions: general, seasonal, and of a sort (`Sort` in
+   `src/brain.rs`): cool, thin or thick clouds, patchy mist, dense or sea fog, heavy showers and so on. One is drawn that
+   goes with the season, the air of the spell and the hour. The rare sorts are rare (`Sort::percent`), and a season's
+   mood brings more of those that suit it (`Traits::of_sort`). A haze by day is now and then a sandstorm, if no rain is
+   next to it.
 7. **Length, shares and fade.** Usually 8 to 24 minutes of play. The shares of a mix wander while it lasts. A typical
    fade takes about 6 minutes, a quick one 2.5, one in nine 10 to 24, and a longer way takes longer.
 
@@ -107,7 +109,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
   middle of summer, the longest day that the game's sky can have. The game works its sun out in each frame, from the day
   of the year and from when it is noon on it. So the mod writes those two (`Day::of` in `src/sun.rs`), once a night with
   the sun deep under the ground, or on a dark screen. (Times written straight into the sky were gone within a tenth of a
-  second.) This has run only on a model of the game so far. The log tells how it goes, in lines that begin with "the
+  second.) In a mission the day stays the one that is seen, and another comes only unseen. The log tells how it goes, in lines that begin with "the
   sun:".
 * **The moon** is the game's own (`src/moon.rs`), and the mod leaves it as it is. It never sets and doesn't go by the
   date, but it grows through the night and with the seasons: 42% lit at midnight and 88% before sunrise in the middle of
@@ -161,6 +163,7 @@ A mix counts for both of its weathers, by their shares.
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
 | Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 | 45 |
 | Hours of play from one hurricane to the next | 440 | 360 | 49 | 45 | 85 |
+| Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
 | Seasons with a hurricane | 6% | 7% | 42% | 45% | 25% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
@@ -196,7 +199,8 @@ seasons is about 112 hours of play.
 
 All of these but one came up in one simulated run of two years, picked out of 400 because it has cold fronts, a heat
 wave, late summer days, hurricanes and seasons with different moods. More than half of all pairs of years lack one of
-the first four.
+the first four. The run is from before the sandstorms and the rare sorts of versions came in; the shares of the weathers
+are the same since.
 
 ### Two years at a glance
 
@@ -293,7 +297,7 @@ the highest temperature of each day, in °C.
 | What a season is like | `Climate::made_of`, `percent`, `tropics`, `Stretch` and, for the moods, `Traits` in `src/season.rs` | `examples/seasons.rs`: what it says goes into `Cycle::against_the_year`, `USUAL`, `usual_share` and `FRONTS` in `src/app/recap.rs` and the tables in `weather.md`. Raise `ODDS`. `FITTED` stays |
 | Sunrise and sunset | `sun_at` in `src/season.rs`, `src/sun.rs` | Look at the log's lines "the sun:" in the game |
 | How long weathers and fades last | `weather_minutes`, `fade_ms` in `src/brain.rs` | `examples/clock_speeds.rs` |
-| The versions of a weather | `GAME_TYPE_NAMES` in `src/brain.rs` | A curve in `src/heat.rs`, the names in `weather.md`, raise `ODDS` |
+| The versions of a weather, and how rare a sort is | `GAME_TYPE_NAMES`, `Sort` in `src/brain.rs`, `Traits::of_sort` in `src/season.rs` | A curve in `src/heat.rs`, the names in `weather.md`, raise `ODDS` |
 | How sure the days are | `REDRAWN`, `Unrest` in `src/brain.rs` | Never let it depend on the weather: that would make some weathers rarer |
 | A setting | `src/config.rs`, `WeatherEvolved.ini` | For the phone: `src/settings.rs`, `src/app/pages/settings.rs`. If the weather goes by it: `Tuning::words` |
 | An alert | `src/app/alerts.rs` | Its switch, as a setting. `examples/alerts.rs` counts them |

@@ -15,8 +15,8 @@ It is built on [VarIable Weather Everywhere][original] by **Adstar123**, and has
 
 * **[Seasons](#seasons).** Winter, spring, summer and autumn follow each other, each with its own weather, warmth
   and length of the day, and with a mood that changes from year to year.
-* **All 139 weathers the game has for free roam**, of 24 kinds, from high pressure to sea fog and hurricanes. About one
-  in three is a mix of two, such as 60% clouds and 40% overcast, or a storm with the sun beside it.
+* **All 139 weathers the game has for free roam, and its sandstorm**, of 24 kinds, from high pressure to sea fog and
+  hurricanes. About one in three is a mix of two, such as 60% clouds and 40% overcast, or a storm with the sun beside it.
 * **One sky grows out of the other.** Clouds mostly come before rain, and storms build up slowly, or now and then
   straight out of a blue sky. The whole sky fades, and a typical change takes about 6 minutes of play.
 * **A forecast you can go by.** The weather is planned ahead. Today and tomorrow are sure, hour by hour. The six
@@ -49,7 +49,7 @@ The figures are from 4,000 simulated years. A stormy day has a storm or heavy ra
   hazy, early or late, and more, also two at once. The app tells what stands out, such as "High cloud cover" and
   "Frequent fog". Some years are busier with hurricanes than others.
 * **A time of hurricanes**, from late summer to the middle of autumn. Over a year there is one about every 85 hours
-  of play.
+  of play. Sandstorms are a bit rarer, and come mostly in summer.
 * **The days get longer and shorter.** The sun rises at 7:10 and sets at 17:45 in the middle of winter, and at 6:40
   and 20:10 in the middle of summer.
 
@@ -67,7 +67,7 @@ RB turn its tabs (L1 and R1 on a PlayStation pad, Q and E on a keyboard).
 | **Weather** | The weather now and what it is a mix of, when the rain stops or the next one starts, the next 24 hours, the next seven days, the season, and a warning a day ahead of a hurricane |
 | **Temperature** | The next 24 hours as a line, with the highest and the lowest |
 | **Sun and moon** | Where they are on their ways over the sky, sunrise and sunset, how long the day is, and how the moon looks through the night |
-| **Best moments** | The best of today and tomorrow, of 20 kinds: a perfect day, beach weather, a clear sunset, stars, the calm before a storm, and rare ones such as sea fog at dawn |
+| **Best moments** | The best of today and tomorrow, of 21 kinds: a perfect day, beach weather, a clear sunset, stars, the calm before a storm, and rare ones such as sea fog at dawn |
 | **Alerts** | Those of today and yesterday |
 | **Settings** | How the weather plays, and a switch for each kind of alert |
 
