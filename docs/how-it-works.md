@@ -134,7 +134,7 @@ by it for two seconds and the screen is light. Then the plan stays at its hours:
 * At every in-game hour, and before every jump, the mod keeps what the plan was (the last 72 of these, until
   the game is closed). After a jump back, or on by over two days, it goes back to the one nearest to that
   time, if there is one within three hours and nearer than where it was: a save loaded, or a mission tried
-  again, has the weathers it had.
+  again, has the weathers it had. If a further day has become sure since, that day stays.
 * If a jump back of over three hours goes to hours that an earlier jump on had gone over, the plan from before that
   one has them, up to two days on. It joins the plan there is now, so the season stays on the game's date and no sure
   weather moves. (Where the two don't join, the last rule holds.)
