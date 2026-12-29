@@ -17,7 +17,6 @@ use crate::config::{Config, Tour as WhichTour};
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::heat::{self, Heat};
-use crate::hail::{self, Hail, Voice};
 use crate::left_sky::{self, Do, LeftSky, Phase};
 use crate::moon;
 use crate::names::Names;
@@ -70,15 +69,15 @@ const TOUR_OF_VERSIONS: &[&str] = &[
     "am_shower_thin_sp", "am_shower_thin_su", "am_shower_thin_au", "am_shower_thick_sp", "am_shower_thick_su",
     "am_shower_thick_au", "am_thunder_thick_su", "am_thunder_thick_au",
 ];
-/// And one through the versions that came to the mod last. At its end are the two weathers of the game's that are in no
-/// spell, to see what they are like.
+/// And one through the versions that came to the mod last. At its end is a weather of the game's that is in no
+/// spell, to see what it is like.
 const TOUR_OF_THE_NEWEST: &[&str] = &[
     "am_patchymist", "am_patchymist_w", "am_patchymist_sp", "am_patchymist_au", "am_veryfoggy", "am_veryfoggy_w",
     "am_veryfoggy_sp", "am_veryfoggy_au", "am_seafog", "am_seafog_w", "am_seafog_sp", "am_seafog_au", "am_veryhaze",
     "am_veryhaze_su", "am_convection", "am_convection_w", "am_convection_sp", "am_convection_su", "am_convection_au",
     "am_scattered_cool_clouds_su", "am_heavyshowera", "am_heavyshowera_su", "am_heavyshowera_au", "am_heavyshowerb",
     "am_heavyshowerb_su", "am_heavyshowerb_au", "am_shower_mixedh_sp", "am_shower_mixedh_su", "am_shower_mixedh_au",
-    "am_highpressure_cooln_w", "am_highpressure_cooln_sp", "am_clear_cooln_w", "hail", "sandstorm",
+    "am_highpressure_cooln_w", "am_highpressure_cooln_sp", "am_clear_cooln_w", "sandstorm",
 ];
 /// How long the change to each takes, and how long each is up then: the rain and storm types long enough to
 /// measure the rain, the versions only to be looked at.
@@ -121,15 +120,6 @@ pub struct Runtime {
     pub moon: moon::Watch,
     /// Sunrise and sunset, moved to those of the season.
     pub sun: Sun,
-    hail: Hail,
-    hail_sounds: hail::Sounds,
-    /// The game's set of them.
-    hail_set: Option<u32>,
-    hail_trace: hail::Trace,
-    hail_turns: hail::Turns,
-    /// The sound that is on.
-    hail_voice: Option<Voice>,
-    hail_player: hail::Player,
     last_clouds: u64,
     seed: u64,
     possible: bool,
@@ -326,75 +316,6 @@ fn remember(list: &mut VecDeque<Left>, one: Left, speed: u64) {
     }
 }
 
-/// The place for a layer over the sky, by the game's commands. (The mod can do without all four.)
-struct Layers<'a>(&'a mut game::Natives);
-
-impl hail::Place for Layers<'_> {
-    fn layer(&mut self) -> Option<i32> {
-        // SAFETY: on the tick (a game script thread); no arguments. So too below, with the arguments each takes.
-        unsafe { self.0.ask(id::GET_TIMECYCLE_MODIFIER_INDEX, &[]) }.map(|r| r[0] as i32)
-    }
-    fn put(&mut self, layer: u32) {
-        unsafe { self.0.ask(id::SET_TIMECYCLE_MODIFIER, &[game::u32_arg(layer)]) };
-    }
-    fn strength(&mut self, strength: f32) {
-        unsafe { self.0.ask(id::SET_TIMECYCLE_MODIFIER_STRENGTH, &[game::f32_arg(strength)]) };
-    }
-    fn clear(&mut self) {
-        unsafe { self.0.ask(id::CLEAR_TIMECYCLE_MODIFIER, &[]) };
-    }
-}
-
-/// The game's set of sounds for hail, once it is made.
-struct HailSet<'a> {
-    n: &'a mut game::Natives,
-    set: Option<u32>,
-}
-
-impl hail::Speaker for HailSet<'_> {
-    fn start(&mut self, sound: u32) -> Option<u32> {
-        let mut options = crate::app::sound::Options::new();
-        let set = u32_arg(self.set?);
-        // SAFETY: as in `app::sound`, whose sounds are made so too: on the tick (a game script thread), with options
-        // that are longer than what the game reads of them. So too below, with a sound of ours.
-        unsafe {
-            let made = crate::app::sound::handle(self.n.ask(id::SOUND_CREATE, &[set, u32_arg(sound), options.arg()]))?;
-            self.n.ask(id::SOUND_PREPARE, &[u32_arg(made)]);
-            self.n.ask(id::SOUND_PLAY, &[u32_arg(made), options.arg()]);
-            Some(made)
-        }
-    }
-    fn is_playing(&mut self, sound: u32) -> bool {
-        unsafe { self.n.ask(id::SOUND_IS_PLAYING, &[u32_arg(sound)]) }.is_some_and(|r| r[0] & 0xFF != 0)
-    }
-    fn stop(&mut self, sound: u32) {
-        unsafe {
-            self.n.ask(id::SOUND_STOP, &[u32_arg(sound), 0]);
-            self.n.ask(id::SOUND_CLEANUP, &[u32_arg(sound)]);
-        }
-    }
-}
-
-/// The state of the weather in the game's memory, as long as it is what the game's command tells (`told`, by the names).
-struct Trusted<'a> {
-    eng: &'a game::Engine,
-    told: Sky,
-}
-
-impl hail::State for Trusted<'_> {
-    fn held(&mut self) -> Option<i32> {
-        self.eng.persisting()
-    }
-    fn state(&mut self) -> Option<(i32, i32, f32)> {
-        let types = self.eng.weather_types();
-        let is = |i: i32, name: u32| usize::try_from(i).is_ok_and(|i| types.get(i) == Some(&name));
-        self.eng.state().filter(|&(from, to, far)| is(from, self.told.0) && is(to, self.told.1) && (far - self.told.2).abs() < 0.01)
-    }
-    fn set_to(&mut self, to: i32) -> bool {
-        self.eng.set_state_to(to)
-    }
-}
-
 /// Game memory for the rain fix: guarded reads and an atomic swap.
 struct GameMem;
 
@@ -440,13 +361,6 @@ impl Runtime {
             clouds: None,
             moon: moon::Watch::default(),
             sun: Sun::default(),
-            hail: Hail::default(),
-            hail_sounds: Default::default(),
-            hail_set: None,
-            hail_trace: Default::default(),
-            hail_turns: Default::default(),
-            hail_voice: None,
-            hail_player: Default::default(),
             last_clouds: 0,
             possible: false,
             weather: None,
@@ -909,11 +823,6 @@ impl Runtime {
                 if self.index.contains_key(&k) && partner.is_none_or(|p| self.index.contains_key(&p.weather)) {
                     (engine.forced, engine.forced_partner) = (Some(k), partner);
                     log!("force = {name}: holding it all the time instead of the spells");
-                    match (self.cfg.force_hail, self.cfg.hail) {
-                        (true, true) => log!("(that is force = Hail, and hail = 1: the hail falls from it)"),
-                        (true, false) => log!("(that is force = Hail, but without hail: the setting hail is 0)"),
-                        _ => {}
-                    }
                 } else {
                     log!("force = {name}: not in this game, the spells run instead");
                 }
@@ -1281,93 +1190,6 @@ impl Runtime {
         }
     }
 
-    /// The hail over the shower that `force = Hail` holds.
-    fn keep_hail(&mut self, now: u64, quiet: bool) {
-        let mission = self.mission_busy || self.mission == Mission::Yes;
-        let up = self.weather.as_ref().is_some_and(|w| w.on && w.forced.is_some() && w.holding());
-        let want = self.cfg.hail && self.cfg.force_hail && self.data_ready && up && !mission && self.tour.is_none();
-        if want && quiet {
-            // A load may be next, and the game's sounds go with it, if they haven't yet.
-            if let Some(set) = self.hail_set {
-                if Self::has_hail_sound(&mut self.n, set) {
-                    self.hail_player.tick(false, now, &mut HailSet { n: &mut self.n, set: self.hail_set });
-                } else {
-                    self.hail_player.forget();
-                    self.hail_set = None;
-                }
-            }
-            crate::hail_sound::play(0.0);
-            return;
-        }
-        if let Some(line) = self.hail.tick(want, now, &mut Layers(&mut self.n)) {
-            let rain = self.eng.rain_now().map_or(String::new(), |r| format!(" (rain at the camera: {r:.2})"));
-            log!("hail: {line}{rain}");
-        }
-        if let Some(share) = self.hail.to_log(now) {
-            let rain = self.eng.rain_now().map_or("-".into(), |r| format!("{r:.2}"));
-            let goes_by = match self.eng.sounds_as_hail() {
-                Some(true) => "hail",
-                Some(false) => "rain",
-                None => "- (not readable)",
-            };
-            let times = self.hail_trace.times;
-            let on = match self.hail_voice {
-                Some(Voice::Games) => format!("the game's own ({} of 4 play)", self.hail_player.count()),
-                Some(Voice::Mods) => "the mod's own".into(),
-                None => "neither of the two".into(),
-            };
-            log!("hail: {:.0}% of what falls, rain at the camera {rain}; the game's sounds go by {goes_by} (asked for {times} times), on now: {on}", share * 100.0);
-        }
-        // Its sounds, where the game has them.
-        let heard = want && self.hail.is_heard();
-        if !heard && !self.hail_trace.is_on() && self.hail_voice.is_none() {
-            return;
-        }
-        let there = heard && {
-            let (n, set) = (&mut self.n, &mut self.hail_set);
-            self.hail_sounds.there(now, || Self::has_hail_sounds(n, set))
-        };
-        let number = || self.eng.weather_types().iter().position(|&t| t == hail::TYPE).map(|i| i as i32);
-        // How loud here, and which of the two sounds. The game's goes on until the mod's turn, if it has one that plays.
-        let loud = if heard { hail::loudness(self.hail.share(), self.eng.rain_now()) } else { 0.0 };
-        let mods = crate::hail_sound::play(if self.hail_voice == Some(Voice::Mods) { loud } else { 0.0 });
-        let (voice, told) = self.hail_turns.tick(now, loud > 0.0, self.hail_sounds.known(), self.hail_player.count() > 0, mods);
-        self.hail_voice = voice;
-        if voice == Some(Voice::Games) && self.hail_set.is_none() {
-            Self::has_hail_sounds(&mut self.n, &mut self.hail_set);
-        }
-        self.hail_player.tick(voice == Some(Voice::Games), now, &mut HailSet { n: &mut self.n, set: self.hail_set });
-        if let Some(told) = told {
-            log!("hail: {told}");
-            crate::os::say(told, 6_000);
-        }
-        let asked = there && !(voice == Some(Voice::Mods) && self.hail_turns.game_plays() == Some(true));
-        let number = if asked { number() } else { None };
-        let told = self.raw_weather_state();
-        if let Some(line) = self.hail_trace.tick(number, &mut Trusted { eng: &self.eng, told }) {
-            log!("hail: {line}");
-        }
-    }
-
-    /// Whether the game has its sounds for hail. The set of them is made once, as for the phone's.
-    fn has_hail_sounds(n: &mut game::Natives, set: &mut Option<u32>) -> bool {
-        // SAFETY: on the tick (a game script thread): (u32 name, i32 0) -> i32, (i32 set) and (i32 set, u32 name) -> bool.
-        unsafe {
-            if set.is_none() {
-                *set = n.ask(id::SOUND_SET_CREATE, &[u32_arg(hail::SOUND_SET), 0]).map(|r| r[0] as u32).filter(|&h| h as i32 >= 0);
-                if let Some(set) = *set {
-                    n.ask(id::SOUND_SET_LOAD, &[u32_arg(set)]);
-                }
-            }
-        }
-        set.is_some_and(|set| Self::has_hail_sound(n, set))
-    }
-
-    fn has_hail_sound(n: &mut game::Natives, set: u32) -> bool {
-        // SAFETY: as above.
-        unsafe { n.ask(id::SOUND_SET_HAS_SOUND, &[u32_arg(set), u32_arg(hail::SOUNDS[0])]) }.is_some_and(|r| r[0] & 0xFF != 0)
-    }
-
     /// How likely what is on the days that aren't sure, for the app.
     #[cfg(target_os = "linux")]
     fn look_out(&mut self, look: &Look) {
@@ -1385,15 +1207,7 @@ impl Runtime {
     }
 
     /// The game's weather: from, to, how far. In the mod's names.
-    /// (Without the trace of `hail` that the hail's sounds need: that is no part of the sky.)
     fn weather_state(&mut self) -> Sky {
-        let (from, to, far) = self.raw_weather_state();
-        let traced = self.hail_trace.is_on() && to == hail::TYPE && far == 0.0;
-        self.names.ours((from, if traced { from } else { to }, far))
-    }
-
-    /// As the game's command tells it, by its own names.
-    fn raw_weather_state(&mut self) -> Sky {
         let mut out = [0u64; 3];
         let p = out.as_mut_ptr() as u64;
         // SAFETY: three writable slots of ours (the command writes 4 bytes through each).
@@ -1401,7 +1215,7 @@ impl Runtime {
         if r.is_none() {
             return (0, 0, 0.0);
         }
-        (out[0] as u32, out[1] as u32, f32::from_bits(out[2] as u32))
+        self.names.ours((out[0] as u32, out[1] as u32, f32::from_bits(out[2] as u32)))
     }
 
     /// The name of a weather as the game has it, for the log.
@@ -2007,8 +1821,7 @@ impl Runtime {
             };
             let hash = brain::joaat(name);
             let index = self.eng.weather_index(hash);
-            // A type that its own name doesn't lead to: "hail" is another name for a type the game hasn't got, and only
-            // its place in the table is left.
+            // Some of the game's old types have a name that leads to another one: their place in the table is left then.
             let place = if index.is_none() && self.hold_by_engine { self.eng.weather_types().iter().position(|&t| t == hash) } else { None };
             if index.is_none() && place.is_none() {
                 log!("TOUR: {name} is not in this game, skipped");
@@ -2414,7 +2227,6 @@ impl Runtime {
         self.keep_schedule(moved.is_some() || self.jumped.is_some(), skipped);
         self.settle_chapter(now, quiet, clock_min);
         self.keep_sun(now, game_min, quiet);
-        self.keep_hail(now, quiet);
         if moved.is_some() {
             return; // what was read before may no longer hold
         }
@@ -2719,11 +2531,11 @@ mod tests {
             let each: std::collections::HashSet<_> = types.iter().collect();
             assert!(types.iter().all(|name| known(&name)) && each.len() == types.len(), "{types:?}");
         }
-        // None in both of those that show versions, and at the end the two that are in no spell.
+        // None in both of those that show versions, and at the end the one that is in no spell.
         assert!(!TOUR_OF_THE_NEWEST.iter().any(|name| TOUR_OF_VERSIONS.contains(name)));
         let (versions, others) = TOUR_OF_THE_NEWEST.split_at(32);
         assert!(versions.iter().all(|name| Weather::versions().any(|w| w.hash == brain::joaat(name))));
-        assert_eq!(others, ["hail", "sandstorm"]);
+        assert_eq!(others, ["sandstorm"]);
         assert!(others.iter().all(|name| Weather::from_hash(brain::joaat(name)).is_none()));
     }
 

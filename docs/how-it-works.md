@@ -291,31 +291,7 @@ reports back into those before it compares (`src/names.rs`). The log lists the p
 
 The game's `weather.xml` has 168 types. The mod brings 139 of them, in all their kinds and versions. The rest are 13
 for certain missions (`AM_MISSION_...`), one to measure colours by, and 15 from an older game under the plain names,
-among them `HAIL` and `SandStorm`. "hail" is another name too, for a type `AM_Hail` that the game hasn't got, so the tour
-holds that one by its place in the table.
-
-`HAIL` has no hail in it: its preset file has `gpu_fx_hail` at 0. But the game's files have a layer that no type uses,
-`W_MOD_misc_Hail`, with hail and dense, heavy rain. For `force = Hail` with `hail = 1` the mod (`src/hail.rs`) lays it over
-a heavy shower with `SET_TIMECYCLE_MODIFIER`, as [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) found and
-PengVIn's Cheat Menu does too. The game has room for one such layer. The mod takes it only while it is free, clears only
-its own, and lets go of it in missions. The log has lines that begin with "hail:".
-
-Hail alone is silent. The game splits what falls into hail (the share `gpu_fx_hail`) and rain, and its rain level, which
-the sounds of the rain go by, counts only the rain. So the layer stops at 85%, and some rain is left. The game does have
-sounds for hail, the set `hail_soundset`, which it plays instead of the rain's while the from or the to weather of its
-state is its old type `HAIL`. So once 30% of what falls is hail, and if the game has that set, the mod makes `HAIL` the
-"to" of the held weather, 0% of the way there: nothing of it shows. It writes that in the game's memory, since the
-script command looks names up and doesn't get to `HAIL`, and only while what is there matches what the game's own command
-tells. It is taken out again as soon as the hail stops. All this was read in the game's code (1.0.2.1).
-
-In the game only rain was heard with that (2026-12-29). The code changes the set for two of its beds of rain, and other
-sounds of the rain stay beside them; whether the set has any recording can't be read in the files. So for now there are
-two sounds, in turns of 20 seconds, with a line on the screen as each begins: the game's four (`north`, `east`, `south`,
-`west`), which the mod plays itself with the script commands for sounds, and one of the mod's own (`src/hail_sound.rs`),
-worked out as it plays and played by PengVIn as a stream. If the game says after 4 seconds that none of its four plays,
-only the mod's is left. Both are heard only where hail falls: the rain at the camera tells that. The log says every 5
-seconds, for five minutes, which set the game's sounds go by and what is on. `cargo run --release --example hail_sound --
-hail.wav` writes the mod's own to a file.
+among them `HAIL` and `SandStorm`. "hail" is another name too, for a type `AM_Hail` that the game hasn't got.
 
 ## Missions
 

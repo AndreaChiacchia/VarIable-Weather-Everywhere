@@ -73,14 +73,14 @@ impl Set {
 /// What a sound is made and played with: all as it is by default. The game reads aligned vectors after
 /// the first eight bytes, which are the scripts' own.
 #[repr(C, align(16))]
-pub(crate) struct Options([u64; 18]);
+struct Options([u64; 18]);
 
 impl Options {
-    pub(crate) fn new() -> Self {
+    fn new() -> Self {
         Options([0; 18])
     }
 
-    pub(crate) fn arg(&mut self) -> u64 {
+    fn arg(&mut self) -> u64 {
         &raw mut self.0[1] as u64
     }
 }
@@ -106,7 +106,7 @@ pub struct Sounds {
 }
 
 /// A handle from a command's answer: below zero is none.
-pub(crate) fn handle(r: Option<[u64; 4]>) -> Option<u32> {
+fn handle(r: Option<[u64; 4]>) -> Option<u32> {
     r.map(|r| r[0] as u32).filter(|&h| h as i32 >= 0)
 }
 

@@ -70,7 +70,6 @@ fn main() {
         &game::SEASON_TABLE_READ,
         &game::RAIN_WRITE,
         &game::WEATHER_START_TIMED,
-        &game::HAIL_SOUNDS,
         &clouds::EDGE_READ,
         &clouds::LAYERS_READ,
         &clouds::SCHEDULE_READ,

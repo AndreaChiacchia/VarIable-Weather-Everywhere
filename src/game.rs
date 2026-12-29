@@ -385,8 +385,6 @@ pub mod id {
     pub const SOUND_SET_HAS_SOUND: u64 = 0xD983_99CE_B2DD_4D4B;
     /// `(i32 set, u32 name, options*) -> i32`: a sound of it, -1 without it.
     pub const SOUND_CREATE: u64 = 0xEA8B_DD2E_7DA9_31BA;
-    /// `(i32 sound) -> bool`.
-    pub const SOUND_IS_PLAYING: u64 = 0xCC76_678D_9B79_D22D;
     /// `(i32 sound)`.
     pub const SOUND_PREPARE: u64 = 0x7D02_B81E_75B5_4F63;
     /// `(i32 sound, options*)`.
@@ -396,15 +394,7 @@ pub mod id {
     /// `(i32 sound)`.
     pub const SOUND_CLEANUP: u64 = 0x0640_0395_7193_92FD;
 
-    /// `(u32 hash)`: lays a preset layer of the game's over the sky ([`crate::hail`]); there is room for one.
-    pub const SET_TIMECYCLE_MODIFIER: u64 = 0xDF6B_189F_EBC2_F881;
-    /// `(f32)`: how much of it.
-    pub const SET_TIMECYCLE_MODIFIER_STRENGTH: u64 = 0x3AB3_C0C8_0248_B363;
-    /// `() -> i32`: which one there is, negative for none.
-    pub const GET_TIMECYCLE_MODIFIER_INDEX: u64 = 0x6C1D_4C2C_58FA_C6BD;
-    pub const CLEAR_TIMECYCLE_MODIFIER: u64 = 0x29CB_6E04_F1C0_B50D;
-
-    pub const ALL: [(u64, &str); 46] = [
+    pub const ALL: [(u64, &str); 41] = [
         (PLAYER_PED_ID, "PLAYER_PED_ID"),
         (GET_GAME_TIMER, "GET_GAME_TIMER"),
         (GET_CLOCK_HOURS, "GET_CLOCK_HOURS"),
@@ -442,15 +432,10 @@ pub mod id {
         (SOUND_SET_LOAD, "SOUND_SET_LOAD"),
         (SOUND_SET_HAS_SOUND, "SOUND_SET_HAS_SOUND"),
         (SOUND_CREATE, "SOUND_CREATE"),
-        (SOUND_IS_PLAYING, "SOUND_IS_PLAYING"),
         (SOUND_PREPARE, "SOUND_PREPARE"),
         (SOUND_PLAY, "SOUND_PLAY"),
         (SOUND_STOP, "SOUND_STOP"),
         (SOUND_CLEANUP, "SOUND_CLEANUP"),
-        (SET_TIMECYCLE_MODIFIER, "SET_TIMECYCLE_MODIFIER"),
-        (SET_TIMECYCLE_MODIFIER_STRENGTH, "SET_TIMECYCLE_MODIFIER_STRENGTH"),
-        (GET_TIMECYCLE_MODIFIER_INDEX, "GET_TIMECYCLE_MODIFIER_INDEX"),
-        (CLEAR_TIMECYCLE_MODIFIER, "CLEAR_TIMECYCLE_MODIFIER"),
     ];
 }
 
@@ -625,25 +610,11 @@ pub const WEATHER_START_TIMED: Site = Site {
     ],
 };
 
-/// Where the sounds of the weather choose their set: `cmp byte [rip+X], 1`, X = a `u8`, 1 while they go by those for hail
-/// ([`crate::hail`]). Only read, for the log.
-pub const HAIL_SOUNDS: Site = Site {
-    name: "sounds of hail",
-    rva: 0x0485_E40A,
-    bytes: &[
-        0xc1, 0xe9, 0x17, 0x81, 0xca, 0x00, 0x00, 0x80, 0x3f, 0x83, 0xc1, 0x81, 0xc5, 0xf9, 0x6e, 0xca, 0x80, 0x3d, 0x2f,
-        0xa5, 0x1e, 0x06, 0x01,
-    ],
-};
-
 /// From that index on, the two types (`i32`, -1 none) that a script steps the state between, and before it,
 /// how far the schedule is moved (`i32` days, `f32` hours): 0xAB461E8 and 0xAB46140 on 1.0.2.1, in the same
 /// block as [`WEATHER_START_TIMED`]'s X.
 const SCRIPT_STEPS: usize = 0x38;
 const SCHEDULE_MOVED: usize = 0x70;
-/// And the state itself, what `GET_CURR_WEATHER_STATE` tells: the two types (`i32`) and how far it is from the one to
-/// the other (`f32`). 0xAB46190 on 1.0.2.1.
-const STATE: usize = 0x20;
 
 /// The RVA a `rip`-relative operand points at: its 32-bit displacement sits at `disp_at` (from the
 /// site's start) and the instruction ends at `end`.
@@ -685,8 +656,6 @@ pub struct Engine {
     pub rain: Option<usize>,
     /// `i32` index of the type a timed change is bringing in, -1 = none, and its `f32` weight.
     pub timed: Option<(usize, usize)>,
-    /// `u8`: 1 while the sounds of the weather are those for hail.
-    pub hail_sounds: Option<usize>,
 }
 
 pub const WEATHER_TYPE_SIZE: usize = 56;
@@ -736,11 +705,7 @@ impl Engine {
             let s = &WEATHER_START_TIMED;
             (b + rip_target(s.rva, s.bytes, 33, 37) as usize, b + rip_target(s.rva, s.bytes, 23, 31) as usize)
         });
-        let hail_sounds = verify(img, &HAIL_SOUNDS).then(|| {
-            let s = &HAIL_SOUNDS;
-            b + rip_target(s.rva, s.bytes, 18, 23) as usize
-        });
-        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed, hail_sounds }
+        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed }
     }
 
     /// The game's weather types, by name hash, in its order.
@@ -776,25 +741,6 @@ impl Engine {
         let [from, to] = [SCRIPT_STEPS, SCRIPT_STEPS + 4].map(|o| read::<i32>(index + o));
         let moved = (read::<i32>(index - SCHEDULE_MOVED)?, read::<f32>(index - SCHEDULE_MOVED + 4).filter(|h| h.is_finite())?);
         Some((from? >= 0 && to? >= 0, moved))
-    }
-
-    /// The state of the weather, by the numbers of the two types.
-    pub fn state(&self) -> Option<(i32, i32, f32)> {
-        let at = self.timed?.0 - STATE;
-        Some((read::<i32>(at)?, read::<i32>(at + 4)?, read::<f32>(at + 8)?))
-    }
-
-    /// Makes type `to` the second one of the state, with no share of it. The caller has checked that the state is where
-    /// [`Self::state`] reads it.
-    pub fn set_state_to(&self, to: i32) -> bool {
-        let Some(at) = self.timed.map(|t| t.0 - STATE) else { return false };
-        // The share first: never a moment with some of the new one in the sky.
-        write(at + 8, &0.0f32) && write(at + 4, &to)
-    }
-
-    /// Whether the sounds of the weather are those for hail now, if readable.
-    pub fn sounds_as_hail(&self) -> Option<bool> {
-        read::<u8>(self.hail_sounds?).map(|v| v == 1)
     }
 
     /// Rain at the camera now (0 dry), if readable.
@@ -971,12 +917,6 @@ mod tests {
     fn a_timed_change_is_read_where_the_games_code_keeps_it() {
         let s = &WEATHER_START_TIMED;
         assert_eq!([rip_target(s.rva, s.bytes, 33, 37), rip_target(s.rva, s.bytes, 23, 31)], [0x0AB4_61B0, 0x0AB4_61BC]);
-        assert_eq!(rip_target(s.rva, s.bytes, 33, 37) as usize - STATE, 0x0AB4_6190);
-    }
-
-    #[test]
-    fn the_sounds_of_hail_are_read_where_the_games_code_keeps_them() {
-        assert_eq!(rip_target(HAIL_SOUNDS.rva, HAIL_SOUNDS.bytes, 18, 23), 0x0AA4_8950);
     }
 
     #[test]
