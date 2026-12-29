@@ -104,6 +104,8 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   was taken for missing, and written over with the defaults (#21).
 - The schedule file tells what Weather+ showed and what then came. It had only the game's Weather app,
   which is hidden while Weather+ is in its place (#18).
+- When the game slowly goes back to its own schedule after a mission, the mod stops that and keeps the mission's sky.
+  From there it changes to the planned weather as slowly as at any other time (#26).
 - Weather+ no longer gives both weathers of a mix the same name, such as "Temporale 62%, Temporali 38%" for a
   thunderstorm with a tropical storm. Two that say the same to a reader (sunny and clear, two sorts of showers, thunder
   and thunder with lightning) are told as the stronger one. A mix also stays one row when its other weather becomes the

@@ -10,6 +10,10 @@
 //! Whether a mission is over can't be known at that moment. So it is done only where nothing else can
 //! be meant: with the mission flag off, in plain sight, after a weather of the mission's own, and with
 //! nothing that holds, lays over or sets a weather instead. As soon as something does, that one has it.
+//!
+//! A script can also let go of its weather slowly: the game then begins a change of its own to its schedule, over the
+//! seconds that the script gave. That one the game marks ([`crate::game::WEATHER_LET_GO`]), so it can't be taken for
+//! one that somebody wants. It is stopped as it begins, and the sky there is by then is kept in the same way.
 
 use crate::fade::{NOT_DONE, Sky, share_of, shown};
 
@@ -20,6 +24,8 @@ const ONE_LOOK_MS: u64 = 1_000;
 /// A script lets go of a weather step by step, over some frames: what it leaves is known by then (real ms).
 /// (Put back any later, the other sky in between is seen as a flash.)
 const LETS_GO_MS: u64 = 250;
+/// A change that has come no further than this isn't seen yet.
+const NOTHING_YET: f32 = 0.01;
 /// So often is a sky put back after one mission. Something that takes it off again and again wants it so.
 const MOST_PICKED: u32 = 5;
 
@@ -31,6 +37,8 @@ pub struct Seen {
     pub sky: Sky,
     /// The type laid over it, and its weight.
     pub over: Option<(u32, f32)>,
+    /// That is the game's own way back to its schedule, from a weather that a script has let go of.
+    pub back: bool,
     /// Something holds a weather, and it is somebody else's (not one that the mod has let go of just now).
     pub held: bool,
     pub theirs: bool,
@@ -49,6 +57,13 @@ impl Seen {
             None => (self.sky.0, self.sky.1, self.sky.2.min(NOT_DONE)),
             Some((over, weight)) => (shown(self.sky), over, weight.min(NOT_DONE)),
         }
+    }
+
+    /// The same with that way back stopped: without the type laid over it, as long as that is the smaller part.
+    fn stopped(&self) -> Sky {
+        let laid_over = self.over.map_or(0.0, |o| o.1);
+        let (least, state) = (self.sky.2.min(1.0 - self.sky.2), (self.sky.0, self.sky.1, self.sky.2.min(NOT_DONE)));
+        if laid_over <= least * (1.0 - laid_over) || laid_over < NOTHING_YET { state } else { self.shows() }
     }
 
     fn share(&self, w: u32) -> f32 {
@@ -82,6 +97,8 @@ pub enum Do {
     Nothing,
     /// Put this one back: the sky has just jumped away from it.
     PickUp(Sky),
+    /// Stop the game's way back to its schedule, and keep this one: the sky there is.
+    Stop(Sky),
     /// Give the one that is kept again.
     Keep(Sky),
     /// It is given up: something else has the weather. If the game still steps it, it has to be ended.
@@ -114,6 +131,11 @@ impl LeftSky {
     /// The sky that is kept, and since when (real ms).
     pub fn kept(&self) -> Option<(Sky, u64)> {
         self.kept
+    }
+
+    /// The game's way back couldn't be stopped: it isn't tried again after this mission.
+    pub fn not_stopped(&mut self) {
+        (self.kept, self.picked) = (None, MOST_PICKED);
     }
 
     /// Whether the sky is still the one the mission had, kept or by itself.
@@ -159,10 +181,20 @@ impl LeftSky {
         } else {
             (self.dark, self.before) = (true, None);
         }
-        let over = now.over.map(|o| o.0);
+        // (What the game itself lays over it on its way back isn't the mission's.)
+        let over = now.over.filter(|_| !now.back).map(|o| o.0);
         self.filler = self.filler.filter(|&f| over == Some(f));
         if now.theirs || over.is_some() && self.filler.is_none() {
             (self.theirs, self.lost) = (true, false);
+        }
+        if now.back && now.light && self.theirs && !self.lost && phase == Phase::Maybe && self.picked < MOST_PICKED {
+            let sky = now.stopped();
+            if settable(sky.0) && settable(sky.1) {
+                self.before = None;
+                self.picked += 1;
+                (self.last, self.kept, self.taken) = (Some(Seen { sky, over: None, ..now }), Some((sky, now.now_ms)), false);
+                return Do::Stop(sky);
+            }
         }
         self.before = self.before.filter(|before| now.now_ms.saturating_sub(before.now_ms) <= LETS_GO_MS);
         if let Some(before) = self.before.filter(|before| nobodys && !just_set && !self.was_set_after(before, &now)) {
@@ -201,7 +233,7 @@ mod tests {
 
     /// A mission's weather, held.
     fn held(now_ms: u64, w: u32) -> Seen {
-        Seen { now_ms, sky: (w, w, 0.0), over: None, held: true, theirs: true, stepped: false, moved: Some((0, 0.0)), light: true }
+        Seen { now_ms, sky: (w, w, 0.0), over: None, back: false, held: true, theirs: true, stepped: false, moved: Some((0, 0.0)), light: true }
     }
 
     fn nobodys(now_ms: u64, w: u32) -> Seen {
@@ -280,6 +312,60 @@ mod tests {
                 assert_eq!(s.look(set(1_060 + i * 30, RAIN), Phase::Maybe, |_| true), Do::Nothing);
             }
         }
+    }
+
+    /// The game's way back to its schedule from the clear sky it still holds, so far along.
+    fn going_back(now_ms: u64, weight: f32) -> Seen {
+        Seen { over: Some((HAZE, weight)), back: true, ..held(now_ms, CLEAR) }
+    }
+
+    #[test]
+    fn a_sky_that_is_let_go_of_slowly_is_kept_as_it_begins_to_go() {
+        let mut s = in_a_mission();
+        // Once more clear over 3 s, marked to go back then.
+        for i in 0..3 {
+            let last = Seen { over: Some((CLEAR, i as f32 / 3.0)), ..held(2_000 + i * 1_000, CLEAR) };
+            assert_eq!(s.look(last, Phase::Maybe, |_| true), Do::Nothing);
+        }
+        let clear = (CLEAR, CLEAR, 0.0);
+        assert_eq!(s.look(going_back(5_030, 0.0), Phase::Maybe, |_| true), Do::Stop(clear));
+        for i in 0..100 {
+            let now = Seen { stepped: true, ..nobodys(5_060 + i * 30, CLEAR) };
+            assert_eq!(s.look(now, Phase::Maybe, |_| true), Do::Keep(clear));
+            assert!(s.is_theirs() && s.kept() == Some((clear, 5_030)));
+        }
+        // The next weather of the mission has the sky, as ever.
+        assert_eq!(s.look(held(9_000, RAIN), Phase::Maybe, |_| true), Do::LetGo);
+        assert_eq!((s.look(held(9_030, RAIN), Phase::Maybe, |_| true), s.kept(), s.is_theirs()), (Do::Nothing, None, true));
+    }
+
+    #[test]
+    fn it_goes_back_while_the_mission_runs_or_nobody_sees_it() {
+        // The flag is on, or the screen dark: stopped where it is by the time that is over.
+        for (phase, light) in [(Phase::Mission, true), (Phase::Maybe, false)] {
+            let mut s = in_a_mission();
+            for i in 0..=20 {
+                let now = Seen { light, ..going_back(1_030 + i * 1_000, i as f32 / 100.0) };
+                assert_eq!(s.look(now, phase, |_| true), Do::Nothing);
+            }
+            assert_eq!(s.look(going_back(22_000, 0.21), Phase::Maybe, |_| true), Do::Stop((CLEAR, HAZE, 0.21)));
+        }
+        // Out of a mix, all of that stays as long as nothing is seen of what comes.
+        let mix = |weight| Seen { sky: (CLEAR, RAIN, 0.4), ..going_back(1_030, weight) };
+        assert_eq!([0.0, 0.2, 0.6].map(|w| mix(w).stopped()), [(CLEAR, RAIN, 0.4), (CLEAR, RAIN, 0.4), (CLEAR, HAZE, 0.6)]);
+        // One that was never the mission's goes its way, and one the state can't be set to.
+        assert_eq!(LeftSky::default().look(Seen { theirs: false, ..going_back(0, 0.0) }, Phase::Maybe, |_| true), Do::Nothing);
+        assert_eq!(in_a_mission().look(going_back(1_030, 0.0), Phase::Maybe, |w| w != CLEAR), Do::Nothing);
+        // Nor is it tried for ever, or again where it can't be done.
+        let (mut s, mut stopped) = (in_a_mission(), 0);
+        for i in 0..20 {
+            stopped += matches!(s.look(going_back(1_030 + i * 30, 0.0), Phase::Maybe, |_| true), Do::Stop(_)) as u32;
+        }
+        assert_eq!(stopped, MOST_PICKED);
+        let mut s = in_a_mission();
+        assert!(matches!(s.look(going_back(1_030, 0.0), Phase::Maybe, |_| true), Do::Stop(_)));
+        s.not_stopped();
+        assert_eq!((s.look(going_back(1_060, 0.0), Phase::Maybe, |_| true), s.kept()), (Do::Nothing, None));
     }
 
     #[test]

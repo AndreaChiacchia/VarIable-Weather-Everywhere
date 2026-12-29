@@ -319,7 +319,19 @@ its own change begins. It does so only in plain sight, with the mission flag off
 mission's own and within a quarter of a second. It lets go as soon as something else has the weather, or when
 something has taken that sky off five times. A script that sets a weather without holding it is told by the
 schedule, which the game moves to that weather (0xAB46140) a frame before the sky can show it: so where the
-schedule has just moved, the mod waits for the next look. If the mission isn't over after all, its next scene has
+schedule has just moved, the mod waits for the next look.
+
+A script can also let go of its weather slowly (command `0xB271E5BC174BBA1F`: a weather, the seconds to it, and the
+seconds from it back to the schedule). The game then sets a mark (0xAB461C6) and those seconds (0xAB461C0). Once the
+weather is there, its update (0x2371B40) picks what its schedule has by then, begins a timed change to it that isn't
+held, and takes the mark off again. In 1.0.2.1 only one place sets the mark (0x2372260), and whatever sets, holds or
+clears a weather puts both back to 0. So the mod knows the game's own way back from a script's change: no mark, the
+seconds still there, a change that isn't held and takes just as long. It clears that change as it begins (the game's
+`CLEAR_WEATHER_TYPE_PERSIST`), under the same conditions as above, and keeps the sky there is by then in the same way.
+While the mission flag is on or the screen is dark it lets it run, and stops it where it is after that. The first
+fade out of the mission's sky is then one like any other.
+
+If the mission isn't over after all, its next scene has
 the sky of the last one until it sets another. Where the mission's sky is gone all the same (it went behind a
 dark screen, say), the change to the plan takes 6 to 8 minutes of play, with `fades = even` 90 seconds.
 

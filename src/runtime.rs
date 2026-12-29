@@ -15,7 +15,7 @@ use crate::clock::{self, Follow, Hours, WeatherClock};
 use crate::clouds::Clouds;
 use crate::config::{Config, Tour as WhichTour};
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
-use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
+use crate::game::{self, Back, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::heat::{self, Heat};
 use crate::left_sky::{self, Do, LeftSky, Phase};
 use crate::moon;
@@ -196,6 +196,8 @@ pub struct Runtime {
     blends_broken_logged: u32,
     /// Something else's timed change (its type, how far) at the last look.
     timed_logged: Option<(u32, f32)>,
+    /// Whether a script has let go of the weather slowly, at the last look.
+    goes_back: Option<Back>,
     /// The sky a mission leaves.
     left_sky: LeftSky,
     /// The game's weather (from, to) and the index of the type it holds at the last look, and how many lines
@@ -412,6 +414,7 @@ impl Runtime {
             rain_problem_logged: false,
             blends_broken_logged: 0,
             timed_logged: None,
+            goes_back: None,
             left_sky: LeftSky::default(),
             sky_logged: (0, 0, -1),
             sky_lines: 0,
@@ -1644,6 +1647,7 @@ impl Runtime {
             now_ms: look.now_ms,
             sky: (from, to, look.blend.clamp(0.0, 1.0)),
             over: timed,
+            back: matches!(self.goes_back, Some(Back::Now(_))),
             held: self.eng.persisting() != Some(-1),
             theirs: matches!(look.holder, Holder::Other),
             stepped: state.is_none_or(|s| s.0),
@@ -1666,6 +1670,25 @@ impl Runtime {
                     self.game_name(sky.1),
                     sky.2 * 100.0
                 );
+            }
+            Do::Stop(sky) => {
+                let over = match self.goes_back {
+                    Some(Back::Now(seconds)) => seconds,
+                    _ => 0.0,
+                };
+                // Nothing is held or laid over it any more, and the schedule isn't moved.
+                if self.eng.clear() && self.eng.persisting() == Some(-1) && self.eng.timed_change().is_none() {
+                    self.set_sky(self.names.ours(sky));
+                    log!(
+                        "weather: the game began to go back to its own schedule from the mission's sky, over {over:.0} s: stopped, {} -> {} ({:.0}%) stays until the mod goes on from it",
+                        self.game_name(sky.0),
+                        self.game_name(sky.1),
+                        sky.2 * 100.0
+                    );
+                } else {
+                    self.left_sky.not_stopped();
+                    log!("weather: the game goes back to its own schedule from the mission's sky, over {over:.0} s, and couldn't be stopped");
+                }
             }
             Do::Keep(sky) => self.set_sky(self.names.ours(sky)),
             Do::LetGo => {
@@ -2303,6 +2326,13 @@ impl Runtime {
             }
         }
         self.timed_logged = timed;
+        let goes_back = self.eng.goes_back();
+        if goes_back != self.goes_back {
+            if let Some(Back::Next(seconds)) = goes_back {
+                log!("weather: a script lets go of the weather: once this timed change is done, the game goes back to its own schedule over {seconds:.0} s");
+            }
+        }
+        self.goes_back = goes_back;
         if w.blends_broken != self.blends_broken_logged {
             self.blends_broken_logged = w.blends_broken;
             self.fade_broken = !loaded;
