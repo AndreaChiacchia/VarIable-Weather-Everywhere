@@ -8204,4 +8204,87 @@ mod tests {
         let c = e.seasons_by_the_clock().unwrap();
         assert_eq!((c.start.rem_euclid(DAY), c.at(e.hours.game_min(5 * DAY_MIN + 100), DAY).season()), (0, Season::Spring));
     }
+
+    // --- Review of 3a51522 -----------------------------------------------------------------------------------------
+
+    /// What is planned from the clock on up to a minute, cut to it.
+    fn rv_told(e: &Engine, l: &Look, to: i64) -> Vec<(i64, i64, Weather, Option<Partner>)> {
+        let now = (l.clock_min.min(e.current_end_min), e.current_end_min, e.current.unwrap(), e.partner);
+        std::iter::once(now).chain(e.planned.iter().map(|p| (p.start_min, p.end_min, p.weather, p.partner)))
+            .filter(|p| p.1 > l.clock_min && p.0 < to).map(|p| (p.0.max(l.clock_min), p.1, p.2, p.3)).collect()
+    }
+
+    #[test]
+    fn rv_a_back_over_a_jump_in_a_mission_that_has_the_weather() {
+        let hours = |h: i64| h * DAY_MIN / 24;
+        for busy in [false, true] {
+            let (mut refused, mut moved, mut all) = (0, 0, 0);
+            for seed in 1..=120 {
+                let (mut e, mut l) = midway(seed);
+                play_days(&mut e, &mut l, DAY_MIN + hours(seed as i64 % 24), |_, _| ());
+                l.busy = busy;
+                if busy { l.holder = Holder::Other; }
+                e.tick(&l);
+                e.plan_days(&l);
+                let (min, saved) = (l.clock_min, e.saved());
+                l.clock_min += hours(20);
+                e.tick(&l);
+                e.plan_days(&l);
+                if !busy { shown_by(&e, &mut l); play_days(&mut e, &mut l, hours(3), |_, _| ()); } else {
+                    for _ in 0..hours(3) / 25 { l.clock_min += 25; l.now_ms += 50_000; e.tick(&l); e.plan_days(&l); }
+                }
+                let told = (rv_told(&e, &l, e.sure_min.unwrap()), e.sure_min);
+                let back = Look { clock_min: min + hours(16), ..l };
+                all += 1;
+                if !e.go_back(saved, min, &back, true) { refused += 1; continue; }
+                e.tick(&back);
+                e.plan_days(&back);
+                assert_eq!(e.sure_min, told.1);
+                // All that was told as sure after the jump, from an hour after it on.
+                let from = min + hours(24);
+                let of = |v: &[(i64, i64, Weather, Option<Partner>)]| Vec::from_iter(v.iter().filter(|p| p.0 > from).copied());
+                moved += (of(&told.0) != of(&rv_told(&e, &back, told.1.unwrap()))) as u32;
+            }
+            println!("RV_A busy {busy}: {all} missions, refused {refused}, sure weathers moved in {moved}");
+        }
+    }
+
+    #[test]
+    fn rv_b_back_to_close_by_over_a_midnight() {
+        // 22:30, on to 15:30 the next day (one more day is sure then), and back to 0:30 of that same day.
+        let hours = |h: f64| (h * DAY_MIN as f64 / 24.0) as i64;
+        for busy in [false, true] {
+            let (mut moved, mut all, mut newday, mut first) = (0, 0, 0, Vec::new());
+            for seed in 1..=120 {
+                let (mut e, mut l) = midway(seed);
+                play_days(&mut e, &mut l, DAY_MIN, |_, _| ());
+                let to = (l.clock_min.div_euclid(DAY_MIN) + 1) * DAY_MIN + hours(22.5) - l.clock_min;
+                play_days(&mut e, &mut l, to, |_, _| ());
+                l.busy = busy;
+                if busy { l.holder = Holder::Other; }
+                e.tick(&l);
+                e.plan_days(&l);
+                let (min, saved, sure) = (l.clock_min, e.saved(), e.sure_min.unwrap());
+                l.clock_min += hours(17.0);
+                e.tick(&l);
+                e.plan_days(&l);
+                let (told, sure2) = (rv_told(&e, &l, e.sure_min.unwrap()), e.sure_min.unwrap());
+                assert!(sure2 > sure);
+                if !busy { shown_by(&e, &mut l); }
+                let back = Look { clock_min: min + hours(2.0), ..l };
+                assert!(e.go_back(saved, min, &back, false));
+                e.tick(&back);
+                e.plan_days(&back);
+                all += 1;
+                assert_eq!(e.sure_min.unwrap(), sure2);
+                let from = min + hours(20.0);
+                let of = |v: &[(i64, i64, Weather, Option<Partner>)]| Vec::from_iter(v.iter().filter(|p| p.0 > from).copied());
+                let now = rv_told(&e, &back, sure2);
+                let day = |v: &[(i64, i64, Weather, Option<Partner>)]| Vec::from_iter(v.iter().filter(|p| p.0 > sure).copied());
+                if day(&told) != day(&now) { newday += 1; }
+                if of(&told) != of(&now) { moved += 1; first.push(seed); if first.len() < 5 { println!("  {seed}: told {:?}\n      now {:?}", of(&told).iter().take(3).map(|p| (p.0, p.1, p.2.name())).collect::<Vec<_>>(), of(&now).iter().take(3).map(|p| (p.0, p.1, p.2.name())).collect::<Vec<_>>()); } }
+            }
+            println!("RV_B busy {busy}: {all} missions, sure weathers moved in {moved}, on the new sure day in {newday} {first:?}");
+        }
+    }
 }
