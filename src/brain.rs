@@ -2631,10 +2631,25 @@ impl Engine {
     /// The game is back at about where it was before its clock jumped (a save from then was loaded, or a
     /// mission is tried again), and the plan with it: `s`, with the weather clock at `min`, and at
     /// `l.clock_min` now. `false`: it can't go back and stays as it is.
-    pub fn go_back(&mut self, s: Saved, min: i64, l: &Look) -> bool {
+    ///
+    /// `over`: to hours that a jump on went over since then. The plan there is goes on after them, so that nothing that is
+    /// sure moves. `false` too where it isn't the one of then any more.
+    pub fn go_back(&mut self, s: Saved, min: i64, l: &Look, over: bool) -> bool {
         let mut then = self.clone();
         if self.forced.is_some() || !then.restore(s, min) {
             return false;
+        }
+        if over {
+            // (Where it goes on from: the weather there is, or the next one.)
+            let now = |w, partner, end| Some((w, partner, end)) == self.current.map(|w| (w, self.partner, self.current_end_min));
+            let next = self.planned.front().filter(|next| next.start_min > l.clock_min).map(|p| (p.weather, p.partner, p.start_min));
+            let ends = then.planned.iter().position(|p| now(p.weather, p.partner, p.end_min)).map(|n| n + 1);
+            let ends = ends.or(then.current.filter(|&w| now(w, then.partner, then.current_end_min)).map(|_| 0));
+            let begins = || then.planned.iter().position(|p| Some((p.weather, p.partner, p.start_min)) == next);
+            let Some(n) = ends.or_else(begins).filter(|_| next.is_some()) else { return false };
+            then.planned.truncate(n);
+            then.planned.extend(self.planned.iter().copied());
+            (then.rng, then.unrest, then.sure_min, then.cycle) = (self.rng.clone(), self.unrest, self.sure_min, self.cycle);
         }
         then.wait_from(l.clock_min);
         then.catch_up(l.clock_min);
@@ -5402,7 +5417,7 @@ mod tests {
             found += mixes(&e);
             let left = e.saved();
             e.give_up_mixes();
-            assert!(e.go_back(left, l.clock_min, &l));
+            assert!(e.go_back(left, l.clock_min, &l, false));
             let slow = |p: &Planned| e.hours.play_ms(p.start_min, p.fade_ms) > e.tuning.blend_ms().1;
             assert!(mixes(&e) == 0 && !e.planned.iter().any(slow), "seed {seed}");
         }
@@ -6256,7 +6271,7 @@ mod tests {
             let back = Look { clock_min: min, ..l };
             let mut sight = e.clone();
             let shown = sight.held;
-            assert!(sight.go_back(saved.clone(), min, &back));
+            assert!(sight.go_back(saved.clone(), min, &back, false));
             assert_eq!(words(&sight), then, "seed {seed}");
             match sight.tick(&back) {
                 Act::Step { t, .. } => assert_eq!((t, sight.blend.unwrap().to), (0.0, then.0.unwrap()), "seed {seed}"),
@@ -6265,13 +6280,13 @@ mod tests {
             // Behind a dark screen, it is there at once.
             let mut dark = e.clone();
             dark.tick(&Look { quiet: true, ..l });
-            assert!(dark.go_back(saved.clone(), min, &back));
+            assert!(dark.go_back(saved.clone(), min, &back, false));
             dark.tick(&back);
             assert_eq!((dark.held, dark.blend.is_none(), words(&dark)), (then.0, true, then.clone()), "seed {seed}");
             // An hour before it the plan waits, some hours after it, it is on by as much.
             for (on, same) in [(-150, true), (450, false)] {
                 let mut e = e.clone();
-                assert!(e.go_back(saved.clone(), min, &Look { clock_min: min + on, ..l }));
+                assert!(e.go_back(saved.clone(), min, &Look { clock_min: min + on, ..l }, false));
                 assert_eq!(words(&e).3.last(), then.3.last());
                 assert!(e.current_end_min > min + on && (!same || words(&e) == then), "seed {seed}");
                 e.tick(&Look { clock_min: min + on, ..l });
@@ -6281,7 +6296,54 @@ mod tests {
         // Not with one weather all the time.
         let (mut e, l) = midway(6);
         e.forced = Some(Kind::Rain.into());
-        assert!(!e.go_back(e.saved(), l.clock_min, &l));
+        assert!(!e.go_back(e.saved(), l.clock_min, &l, false));
+    }
+
+    #[test]
+    fn back_to_hours_that_were_jumped_over_no_sure_day_moves() {
+        // A mission's clock goes on by a day but for some hours, runs on, and is then set back to that day's morning. The
+        // plan goes back there out of the one from before the first jump ([`Engine::go_back`]).
+        let hours = |h: i64| h * DAY_MIN / 24;
+        let words = |p: &Planned| (p.weather, p.partner, p.start_min, p.end_min, p.fade_ms);
+        let (mut new_days, mut longer, mut refused) = (0, 0, 0);
+        for seed in 1..=60 {
+            let (mut e, mut l) = midway(seed);
+            play_days(&mut e, &mut l, DAY_MIN + hours(seed as i64 % 24), |_, _| ());
+            e.plan_days(&l);
+            let (min, saved, sure) = (l.clock_min, e.saved(), e.sure_min);
+            l.clock_min += hours(20);
+            e.tick(&l);
+            e.plan_days(&l);
+            shown_by(&e, &mut l);
+            play_days(&mut e, &mut l, hours(3), |_, _| ());
+            e.plan_days(&l);
+            let plan = Vec::from_iter(e.planned.iter().map(words));
+            let back = Look { clock_min: min + hours(16), ..l };
+            let mut there = e.clone();
+            if !there.go_back(saved.clone(), min, &back, true) {
+                refused += 1; // (The sun burnt a fog off meanwhile, say.)
+                continue;
+            }
+            there.tick(&back);
+            there.plan_days(&back);
+            assert_eq!((there.cycle, there.sure_min), (e.cycle, e.sure_min));
+            new_days += (e.sure_min != sure) as u32;
+            // All that was planned is there, and before it what was planned for the hours jumped over.
+            let now = Vec::from_iter(there.planned.iter().map(words));
+            assert!(now.ends_with(&plan), "seed {seed}");
+            longer += (now.len() > plan.len()) as u32;
+            let mut then = versioned(e.tuning, 1);
+            assert!(then.restore(saved.clone(), min));
+            let of_then = |p: &&Planned| then.planned.iter().any(|q| (q.weather, q.start_min) == (p.weather, p.start_min));
+            assert_eq!(there.planned.iter().take(now.len() - plan.len()).filter(of_then).count(), now.len() - plan.len(), "seed {seed}");
+            // A plan drawn anew since then has nothing to do with it.
+            let mut other = Engine { planned: versioned(e.tuning, 99).planned, ..e.clone() };
+            other.plan(&l, PLANNED, |m| hour_at(l.clock_min + m));
+            other.current_end_min += 1;
+            other.planned[0].start_min += 1;
+            assert!(!other.go_back(saved, min, &back, true), "seed {seed}");
+        }
+        assert!(new_days > 30 && longer > 30 && refused <= 3, "{new_days} {longer} {refused}");
     }
 
     #[test]

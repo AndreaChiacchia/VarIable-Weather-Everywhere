@@ -317,6 +317,20 @@ fn remember(list: &mut VecDeque<Left>, one: Left, speed: u64) {
     }
 }
 
+/// Which of the plans kept has the weather of the time that the game's clock went to, by how many in-game minutes after
+/// each that is (`from`), with the clock so many `ahead` of the plan there is. And whether a jump on went over that time.
+fn plan_from(from: impl Iterator<Item = i64> + Clone, ahead: i64) -> Option<(usize, bool)> {
+    let nearest = |fits: &dyn Fn(i64) -> bool| from.clone().enumerate().filter(|&(_, m)| fits(m)).min_by_key(|&(_, m)| (m < 0, m.abs())).map(|(i, _)| i);
+    // (Rather from before that time: it has the weather that was there then, too.)
+    let close = nearest(&|m| m.abs() <= clock::MOST_BACK && m.abs() < ahead.abs());
+    close.map(|i| (i, false)).or_else(|| {
+        // Back to hours that the clock had jumped over: the plan from before that jump has them. (Without that, the
+        // plan would go on to the next day at that hour, and the season with it, on the same date.)
+        let before = nearest(&|m| (0..=clock::MOST_ON).contains(&m)).filter(|_| ahead < -clock::MOST_BACK);
+        before.map(|i| (i, true))
+    })
+}
+
 /// Game memory for the rain fix: guarded reads and an atomic swap.
 struct GameMem;
 
@@ -1120,9 +1134,11 @@ impl Runtime {
     fn go_back(&mut self, look: &Look, game_min: i64, ahead: i64) -> Option<(u64, Hours)> {
         let speed = self.speed();
         let from = |l: &Left| game_min - l.hours.game_clock(l.clock_ms, speed);
-        // (Rather from before that time: it has the weather that was there then, too.)
-        let near = self.left.iter().filter(|l| from(l).abs() <= clock::MOST_BACK && from(l).abs() < ahead.abs());
-        let left = near.min_by_key(|l| (from(l) < 0, from(l).abs()))?;
+        let (place, over) = plan_from(self.left.iter().map(from), ahead)?;
+        let left = &self.left[place];
+        if over && left.hours.game_clock(0, speed) != self.hours.game_clock(0, speed) {
+            return None; // (its plan has other hours)
+        }
         let on = from(left);
         let mut clock = self.clock;
         clock.ms = left.clock_ms;
@@ -1135,7 +1151,7 @@ impl Runtime {
         let (hours, saved) = (left.hours, left.saved.clone());
         // (The one it leaves may be loaded again, too.)
         self.leave();
-        self.weather.as_mut()?.go_back(saved, min, &there).then_some((clock.ms, hours))
+        self.weather.as_mut()?.go_back(saved, min, &there, over).then_some((clock.ms, hours))
     }
 
     /// Plans the days ahead.
@@ -1183,8 +1199,12 @@ impl Runtime {
         // SAFETY: no arguments.
         let unseen = quiet && unsafe { self.n.bool(id::IS_SCREEN_FADED_OUT) == Some(true) || self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) == Some(true) };
         let mission = self.mission_busy || self.mission == Mission::Yes;
-        let seasons = self.weather.as_ref().filter(|_| self.cfg.sun_times && !mission).and_then(brain::Engine::seasons_by_the_clock);
-        let want = seasons.map(|s| s.sun_on(game_min, clock::DAY));
+        let seasons = self.weather.as_ref().filter(|_| self.cfg.sun_times).and_then(brain::Engine::seasons_by_the_clock);
+        let want = match seasons {
+            Some(_) if mission => sun::Want::Mission { held: self.eng.persisting() != Some(-1) },
+            Some(s) => sun::Want::Times(s.sun_on(game_min, clock::DAY)),
+            None => sun::Want::Own,
+        };
         let (n, eng) = (&mut self.n, &self.eng);
         let lines = self.sun.tick(sun::Now { ms: now, game_min, unseen }, want, || eng.season_days(), || season_of(n));
         for line in lines {
@@ -2570,6 +2590,18 @@ mod tests {
         // None in both of those that show versions.
         assert!(!TOUR_OF_THE_NEWEST.iter().any(|name| TOUR_OF_VERSIONS.contains(name)));
         assert!(TOUR_OF_THE_NEWEST.iter().all(|name| Weather::versions().any(|w| w.hash == brain::joaat(name))));
+    }
+
+    #[test]
+    fn the_plan_goes_back_to_hours_that_were_jumped_over() {
+        let from = |all: &[i64], ahead| plan_from(all.iter().copied(), ahead);
+        // As on 29 December 2026: from 15:00 to 11:16 the next day, by and by to 20:30, and back to 7:00 on that date.
+        let left = [17 * 60, 16 * 60, -(4 * 60 + 16), -5 * 60, -13 * 60];
+        assert_eq!(from(&left, -810), Some((1, true)));
+        // One from close by has it, from before that time first.
+        assert_eq!((from(&[960, -100, 20], -810), from(&[960, -100], -810)), (Some((2, false)), Some((1, false))));
+        // Not from days before, nor for a small step back or one on.
+        assert_eq!([from(&[3_000, -300], -810), from(&[960], -170), from(&[960], 400), from(&[], -810)], [None; 4]);
     }
 
     #[test]

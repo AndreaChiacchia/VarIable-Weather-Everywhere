@@ -135,6 +135,9 @@ by it for two seconds and the screen is light. Then the plan stays at its hours:
   the game is closed). After a jump back, or on by over two days, it goes back to the one nearest to that
   time, if there is one within three hours and nearer than where it was: a save loaded, or a mission tried
   again, has the weathers it had.
+* If a jump back of over three hours goes to hours that an earlier jump on had gone over, the plan from before that
+  one has them, up to two days on. It joins the plan there is now, so the season stays on the game's date and no sure
+  weather moves. (Where the two don't join, the last rule holds.)
 * Else, up to two days on, the mod's clock goes along. Up to three hours back it goes back too, and the
   weather there is lasts so much longer.
 * After any other jump the plan goes on at the next such time of day, whatever the date.
@@ -243,7 +246,14 @@ sunrise, noon and sunset as worked out too. If it never does, all of it is left 
 
 A new day comes once each in-game day, in the night: when the sun is more than 23° under the ground by the old day and
 by the new one, and the sky's clock (0 at midnight, a half at noon) hardly moves. Or it comes at once on a dark screen.
-In a mission, with the mod off or with `sun_times = 0`, the game's own day goes back in the same way. If the game has put
+With the mod off or with `sun_times = 0`, the game's own day goes back in the same way.
+
+A mission can put the game on another part of its season, which has another day, and the game goes by that day as soon as
+no weather is held: the sun would jump. So in a mission all parts have the day that is seen. The game's own day for the
+part it is on comes when nobody sees it, and only while no weather is held. After the mission the mod's day comes the same way. For
+three seconds after a jump of the game's clock the mod doesn't check the sun, since the sky follows a little later.
+
+If the game has put
 its own there again, as while a save loads, the mod puts its back at once. If that happens in sight six times in a minute
 or twelve in half an hour, or if the sun turns out not to go by the mod's day, the game keeps its own until the next
 start.

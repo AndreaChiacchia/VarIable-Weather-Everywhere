@@ -6,6 +6,10 @@
 //! of the year comes from the part of the story's season that the game is in, so all parts get the mod's day, and
 //! the list gets the mod's noon for that day ([`Sun::put`]). What was there is kept, and given back for missions.
 //!
+//! In a mission the parts all have the game's day that there is, not each its own: a script can put the game on another
+//! part, and as it lets go of the weather the game takes that part's day, in plain sight. The same comes the other way
+//! round when the season of the story is put back. So the day of another part waits until nobody sees it, too.
+//!
 //! This file works the same sun out as the game does. So it can find the day and the noon with which the sun is seen
 //! to rise and set at two given times ([`Day::of`]), it knows when that is on the game's own days, and it can tell
 //! whether the game's sun really stands where it should. Until it has once, nothing is written.
@@ -277,6 +281,17 @@ pub struct Now {
     pub unseen: bool,
 }
 
+/// What sun there should be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Want {
+    /// The mod's, with this sunrise and sunset (minutes of the day).
+    Times((i64, i64)),
+    /// The game's, in a mission, which leaves the day alone while a weather is held.
+    Mission { held: bool },
+    /// The game's, with nothing left of the mod's.
+    Own,
+}
+
 /// So deep under the ground, and with so little of a jump of the sky's clock, a new day isn't seen.
 const DEEP: f32 = -0.4;
 const JUMP: f32 = 0.006;
@@ -303,6 +318,10 @@ const MANY_LINES: u32 = 60;
 const LINES_MS: u64 = 60_000;
 /// So long after a change the game's sky has it for sure.
 const SETTLED_MS: u64 = 1_000;
+/// So long after the clock has skipped time, as missions make it do, the sky has followed it for sure.
+const FOLLOWS_MS: u64 = 3_000;
+/// So often the parts of the seasons are looked at in a mission.
+const PARTS_MS: u64 = 1_000;
 /// Further than this (degrees) from one tick to the next is no way of the sun's by the clock. It is a jump, unless the
 /// clock skips time (sleep) within [`SETTLED_MS`] before or after it: the game may set the two on different ticks.
 const LEAP: f32 = 2.0;
@@ -326,6 +345,8 @@ pub struct Sun {
     /// The days that the parts of the game's seasons have by themselves, while the mod's is there, and that one.
     own: Vec<((u32, u32), i32)>,
     wrote: i32,
+    /// In a mission: the day that all of the parts have, and when that was last looked at.
+    evened: Option<(i32, u64)>,
     /// What the game's list of noons has itself on the days that the mod has written.
     noons: Vec<(i32, u8)>,
     /// The last day that was looked for, by sunrise and sunset.
@@ -376,9 +397,8 @@ impl Sun {
         self.ours.map(|(_, times)| times).or(self.there.map(|day| day.seen()))
     }
 
-    /// One tick: the game's day is made one with this sunrise and sunset (`want`, in minutes of the day), or its own
-    /// for `None`. `days`: the parts of the game's seasons; `story`: the one it is in. Gives lines for the log.
-    pub fn tick(&mut self, now: Now, want: Option<(i64, i64)>, days: impl Fn() -> Vec<SeasonDay>, story: impl FnOnce() -> (u32, u32)) -> Vec<String> {
+    /// One tick: the game's day is made the one that there should be (`want`). `days`: the parts of the game's seasons; `story`: the one it is in. Gives lines for the log.
+    pub fn tick(&mut self, now: Now, want: Want, days: impl Fn() -> Vec<SeasonDay>, story: impl FnOnce() -> (u32, u32)) -> Vec<String> {
         let Some(at) = self.at else { return Vec::new() };
         // (While a save loads there may be nothing sensible.)
         let Some((of_year, noon)) = at.day() else { return Vec::new() };
@@ -387,7 +407,7 @@ impl Sun {
         }
         if self.there.is_some() && (self.known || self.get_to_know(at, now)) {
             self.follow(at, now, want, days, story);
-            self.look(at, now);
+            self.look(at, now, want);
         }
         std::mem::take(&mut self.said)
     }
@@ -437,7 +457,7 @@ impl Sun {
     }
 
     /// Sees who wrote what is there, and writes what should be.
-    fn follow(&mut self, at: At, now: Now, want: Option<(i64, i64)>, days: impl Fn() -> Vec<SeasonDay>, story: impl FnOnce() -> (u32, u32)) {
+    fn follow(&mut self, at: At, now: Now, want: Want, days: impl Fn() -> Vec<SeasonDay>, story: impl FnOnce() -> (u32, u32)) {
         let Some(there) = self.there else { return };
         let gone = self.ours.is_some_and(|(day, _)| day != there);
         if gone {
@@ -447,22 +467,53 @@ impl Sun {
             let times = std::mem::take(&mut self.unseen);
             self.say(now, format!("while the screen was dark, the game put its own day back {times} times"));
         }
-        let want = want.filter(|_| !self.given_up).and_then(|times| Some((self.find_day(times)?, times)));
-        if want.is_none() && self.own.is_empty() || want.is_some() && self.ours == want {
+        let mission = match want {
+            Want::Mission { held } if !self.given_up => Some(held),
+            _ => None,
+        };
+        let want = match want {
+            Want::Times(times) if !self.given_up => self.find_day(times).map(|day| (day, times)),
+            _ => None,
+        };
+        if mission.is_none() {
+            self.evened = None;
+        }
+        if mission.is_none() && (want.is_none() && self.own.is_empty() || want.is_some() && self.ours == want) {
             self.waits = None;
             return;
         }
-        let days = days();
+        let looked = |(day, ms): (i32, u64)| day == there.of_year && now.ms.wrapping_sub(ms) < PARTS_MS;
+        if mission.is_some() && !now.unseen && self.evened.is_some_and(looked) {
+            return;
+        }
+        let all = days;
+        let days = all();
         if days.is_empty() {
             return; // (while a save loads)
         }
         let to = match want {
             Some((day, _)) => day,
+            // (Not the mod's any more: with a weather held, the game leaves the day as it is.)
+            None if mission == Some(true) && self.ours.is_none() => there,
             None => {
                 let Some(own) = self.own_day(at, &days, story()) else { return };
                 own
             }
         };
+        if mission.is_some() {
+            self.evened = Some((there.of_year, now.ms));
+            let even = days.iter().all(|day| day.of_year == there.of_year);
+            if !even && self.ours.is_none() && !self.put(at, there, &days, false) {
+                self.failed += 1;
+                self.given_up |= self.failed >= MOST_FAILED;
+                return;
+            }
+            if to == there && self.ours.is_none() {
+                self.waits = None;
+                return;
+            }
+        }
+        let gone = gone && mission.is_none();
         let deep = |day: Day| day.way(now.game_min)[2] <= DEEP;
         // (Around midnight that clock goes from one to zero.)
         let jump = (there.sky(now.game_min) - to.sky(now.game_min)).abs();
@@ -475,7 +526,8 @@ impl Sun {
             return;
         }
         self.waits = None;
-        if !self.put(at, to, &days, want.is_none()) {
+        // (What was just written into the parts is read anew.)
+        if !self.put(at, to, &all(), want.is_none() && mission.is_none()) {
             self.failed += 1;
             self.given_up |= self.failed >= MOST_FAILED;
             self.say(now, format!("its day could not be written{}", if self.given_up { ": it stays the game's" } else { "" }));
@@ -582,13 +634,13 @@ impl Sun {
     }
 
     /// Whether the game's sun is where it should be, and how it goes, for the log.
-    fn look(&mut self, at: At, now: Now) {
+    fn look(&mut self, at: At, now: Now, want: Want) {
         let (Some((way, sky)), Some(day)) = (at.made().filter(|_| !now.unseen), self.day(now.ms)) else {
             (self.last, self.leapt) = (None, None);
             return;
         };
         self.went(way, now);
-        if self.ours.is_none() {
+        if self.ours.is_none() || self.skipped.is_some_and(|ms| now.ms.wrapping_sub(ms) < FOLLOWS_MS) {
             return;
         }
         let hour = now.game_min.div_euclid(60);
@@ -615,7 +667,8 @@ impl Sun {
                 day.sky(now.game_min)
             ),
         );
-        self.astray = if off > OFF { self.astray + 1 } else { 0 };
+        // (Scenes of missions have skies of their own.)
+        self.astray = if off <= OFF { 0 } else { self.astray + matches!(want, Want::Times(_)) as u32 };
         if self.astray >= MOST_ASTRAY && !self.given_up {
             self.given_up = true;
             self.say(now, "the game's sun doesn't go by the mod's day: it gets its own back".into());
@@ -653,6 +706,8 @@ mod tests {
         sun: Sun,
         ms: u64,
         min: i64,
+        /// Which part of the seasons it is on.
+        part: usize,
         /// A weather is held: the game leaves the day of the year alone.
         held: bool,
         /// Its sky goes by something else.
@@ -681,7 +736,7 @@ mod tests {
                 }
             };
             let sun = Sun { at: Some(at), ..Sun::default() };
-            Game { memory, sun, ms: 1_000, min: 750_000 * 1_440 + hour * 60, held: true, other: false, log: Vec::new() }
+            Game { memory, sun, ms: 1_000, min: 750_000 * 1_440 + hour * 60, part: 2, held: true, other: false, log: Vec::new() }
         }
 
         /// What the game's sky goes by.
@@ -693,7 +748,7 @@ mod tests {
         /// A frame of the game's, somewhere north of Vice City.
         fn frame(&mut self) {
             if !self.held {
-                self.memory.of_year = self.memory.parts[2];
+                self.memory.of_year = self.memory.parts[self.part];
             }
             self.memory.worked_out = 1;
             let day = if self.other { OWN } else { self.day() };
@@ -704,11 +759,15 @@ mod tests {
 
         /// One frame and one tick; the lines it brings.
         fn tick(&mut self, unseen: bool, want: Option<(i64, i64)>) -> Vec<String> {
+            self.tick_for(unseen, want.map_or(Want::Own, Want::Times))
+        }
+
+        fn tick_for(&mut self, unseen: bool, want: Want) -> Vec<String> {
             self.frame();
             let place = (&raw mut self.memory.parts) as usize;
             let parts = self.memory.parts;
             let days = || (0..4).map(|i| SeasonDay { part: PARTS[i].0, at: place + 4 * i, of_year: parts[i] }).collect();
-            let lines = self.sun.tick(Now { ms: self.ms, game_min: self.min, unseen }, want, days, || STORY);
+            let lines = self.sun.tick(Now { ms: self.ms, game_min: self.min, unseen }, want, days, || PARTS[self.part].0);
             self.log.extend(lines.iter().cloned());
             self.ms += 100;
             lines
@@ -809,6 +868,75 @@ mod tests {
     }
 
     #[test]
+    fn a_mission_that_changes_the_season_makes_no_jump() {
+        // As on 29 December 2026: the script puts the game on the other part of the summer, and lets go of the weather.
+        let mut g = Game::at(16);
+        g.tick(true, Some(WINTER));
+        let mission = |g: &mut Game, unseen: bool| {
+            let want = Want::Mission { held: g.held };
+            for _ in 0..20 {
+                g.tick_for(unseen, want);
+            }
+            (g.memory.of_year, g.memory.parts.iter().all(|&day| day == g.memory.of_year))
+        };
+        let ours = g.memory.of_year;
+        assert_eq!(mission(&mut g, false), (ours, true));
+        assert_eq!(mission(&mut g, true), (119, true));
+        g.part = 3;
+        assert_eq!((mission(&mut g, false), mission(&mut g, true)), ((119, true), (119, true)));
+        g.held = false;
+        assert_eq!(mission(&mut g, false), (119, true));
+        assert!(g.log.last().unwrap().contains("day 180") && g.log.last().unwrap().contains("to come"), "{:?}", g.log);
+        // It is over, and the mod puts the game on the story's part again.
+        let over = |g: &mut Game| {
+            for part in [3, 2, 2] {
+                g.part = part;
+                g.tick(false, Some(WINTER));
+                assert_eq!(g.memory.of_year, 119);
+            }
+            g.tick(true, Some(WINTER));
+            assert!(g.has(WINTER) && g.sun.taken.is_empty() && !g.sun.given_up);
+        };
+        over(&mut g);
+        // Where nobody sees it, the mission gets the day of its part; also one that the mod's day was never there before.
+        for mut g in [g, Game::at(16)] {
+            g.held = true;
+            assert!(mission(&mut g, true).1);
+            (g.part, g.held) = (3, false);
+            assert_eq!((mission(&mut g, false), mission(&mut g, true)), ((119, true), (180, true)));
+            assert_eq!(g.day().noon, 804);
+            g.part = 2;
+            assert_eq!((mission(&mut g, false), mission(&mut g, true)), ((180, true), (119, true)));
+            // A load in the mission has the parts anew.
+            g.memory.parts = PARTS.map(|p| p.1);
+            assert_eq!(mission(&mut g, false), (119, true));
+            // And with the mod off, all is the game's again.
+            g.tick(true, None);
+            assert!(g.is_the_games(), "{:?}", g.memory.parts);
+        }
+    }
+
+    #[test]
+    fn a_sky_that_follows_the_clock_later_is_no_other_one() {
+        // Missions set the clock again and again, and the sky is there a second later.
+        let mut g = Game::at(10);
+        g.tick(true, Some(WINTER));
+        g.go(5, Some(WINTER));
+        for i in 0..40 {
+            let (from, to) = (g.min, g.min + if i % 2 == 0 { 300 } else { -240 });
+            for tick in 0..60 {
+                g.min = if tick < 10 { from } else { to };
+                g.frame();
+                g.min = to;
+                g.log.extend(g.sun.tick(Now { ms: g.ms, game_min: to, unseen: false }, Want::Times(WINTER), Vec::new, || STORY));
+                g.ms += 100;
+            }
+        }
+        assert!(g.sun.holds() && g.sun.astray == 0, "{:?}", g.log);
+        assert!(g.log.iter().filter(|l| l.contains("worked out (0.")).count() > 5, "{:?}", g.log);
+    }
+
+    #[test]
     fn it_never_jumps_in_sight() {
         // A year of 20 days, each with up to 14 minutes more or less of the sun than the one before.
         let mut g = Game::at(9);
@@ -857,7 +985,7 @@ mod tests {
                 g.min = if i >= sun { to } else { from };
                 g.frame();
                 let min = if i >= clock { to } else { from };
-                g.sun.tick(Now { ms: g.ms, game_min: min, unseen: false }, Some(WINTER), Vec::new, || STORY);
+                g.sun.tick(Now { ms: g.ms, game_min: min, unseen: false }, Want::Times(WINTER), Vec::new, || STORY);
                 g.ms += 100;
             }
             assert!(g.sun.furthest < 1.0 && g.sun.leapt.is_none(), "{sun} {clock}: {}", g.sun.furthest);
@@ -951,7 +1079,7 @@ mod tests {
         g.memory.of_year = 0;
         g.go(100, Some(WINTER));
         assert_eq!((g.memory.of_year, g.log.len()), (0, 0));
-        assert_eq!(Sun::default().tick(Now { ms: 0, game_min: 0, unseen: true }, Some(WINTER), Vec::new, || STORY), [""; 0]);
+        assert_eq!(Sun::default().tick(Now { ms: 0, game_min: 0, unseen: true }, Want::Times(WINTER), Vec::new, || STORY), [""; 0]);
     }
 
     #[test]

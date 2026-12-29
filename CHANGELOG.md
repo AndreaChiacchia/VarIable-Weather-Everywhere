@@ -108,6 +108,9 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   From there it changes to the planned weather as slowly as at any other time (#26).
 - Alerts wait while the game is paused. One that came in the pause menu was a card, and after a second one all were
   cards until the next start of the game (#26).
+- The sun no longer jumps when a mission puts the game on another part of its season. The new day of the sun waits for
+  the night or a dark screen (#26).
+- When a mission sets the clock forward and then back on the same date, the season no longer runs a day ahead (#26).
 - Weather+ no longer gives both weathers of a mix the same name, such as "Temporale 62%, Temporali 38%" for a
   thunderstorm with a tropical storm. Two that say the same to a reader (sunny and clear, two sorts of showers, thunder
   and thunder with lightning) are told as the stronger one. A mix also stays one row when its other weather becomes the
