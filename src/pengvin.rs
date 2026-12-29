@@ -85,7 +85,7 @@ pub struct HostApi {
     pub memory: MemoryApi,
     _hooks: [u8; 64],
     pub input: InputApi,
-    _audio_events_world: [u8; 264],
+    _audio_events_world: [u8; 264], // the first of them is [`AudioApi`]
     mod_dir: Utf8,
 }
 
@@ -139,6 +139,32 @@ pub struct MemoryExtApi {
     _output_size: usize,
 }
 
+/// Streams of sound (in each host).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AudioApi {
+    pub ctx: usize,
+    _clips: [usize; 5],
+    /// `(ctx, samples a second, channels, how loud)`: 0 for none.
+    pub stream_open: unsafe extern "C" fn(ctx: usize, rate: u32, channels: u16, gain: f32) -> u32,
+    pub stream_write: unsafe extern "C" fn(ctx: usize, stream: u32, samples: *const f32, count: usize) -> usize,
+    /// How many are still to be played, those of all channels as one.
+    pub stream_queued: unsafe extern "C" fn(ctx: usize, stream: u32) -> usize,
+    _volume_paused_flush: [usize; 3],
+    pub stream_close: unsafe extern "C" fn(ctx: usize, stream: u32),
+}
+
+/// Where the host's table has it.
+const AUDIO: usize = 440;
+
+/// PengVIn's streams, `None` if one of the functions isn't there.
+pub fn audio() -> Option<AudioApi> {
+    // (As whole numbers first: a function can't be zero.)
+    let raw = table::<[usize; size_of::<AudioApi>() / size_of::<usize>()]>(host()?, AUDIO)?;
+    // SAFETY: the same size, and the functions in it are there.
+    [6, 7, 8, 12].iter().all(|&i| raw[i] != 0).then(|| unsafe { std::mem::transmute(raw) })
+}
+
 /// Where the host's table has it.
 const MEMORY_EXT: usize = 752;
 
@@ -175,6 +201,8 @@ const _: () = {
     assert!(size_of::<NativeWatchDesc>() == 40);
     assert!(size_of::<NativeWatchApi>() == 24);
     assert!(size_of::<InputExtApi>() == 56);
+    assert!(offset_of!(HostApi, _audio_events_world) == AUDIO);
+    assert!(offset_of!(AudioApi, stream_open) == 48 && offset_of!(AudioApi, stream_close) == 96);
     assert!(offset_of!(MemoryExtApi, patch_live) == 40);
     assert!(size_of::<MemoryExtApi>() == 56);
 };
@@ -462,6 +490,7 @@ unsafe extern "C" fn on_key(_user: usize, vk: u8, down: bool, repeats: u16, modi
 }
 
 unsafe extern "C" fn shutdown(_user: usize) {
+    let _ = catch_unwind(crate::hail_sound::end);
     let _ = catch_unwind(app::host::end);
 }
 

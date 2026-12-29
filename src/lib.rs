@@ -20,6 +20,7 @@ pub mod fade;
 pub mod flow;
 pub mod game;
 pub mod hail;
+pub mod hail_sound;
 pub mod heat;
 pub mod hook;
 pub mod left_sky;

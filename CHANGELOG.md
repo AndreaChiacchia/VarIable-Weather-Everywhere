@@ -91,8 +91,8 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   development mode shows them, with hail and a sandstorm at its end, which the mod doesn't bring, and Page Up and Page
   Down go on and back in any tour (#26).
 - Hail to try: with `hail = 1`, `force = Hail` brings it, by an effect of the game's that it doesn't use itself. The
-  spells have none, and without that setting there is none at all. Some rain falls with it, and the game plays its own
-  sounds for hail (#26).
+  spells have none, and without that setting there is none at all. Some rain falls with it, and two sounds of
+  hail take turns, to compare them: the game's own, if it has one that plays, and one made by the mod (#26).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather

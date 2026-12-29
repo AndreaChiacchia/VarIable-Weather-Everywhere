@@ -9,6 +9,10 @@
 //! Andrea heard. So a part of the rain stays ([`MOST`]). The game has sounds for hail, [`SOUND_SET`], which take the
 //! place of the rain's while one of the two weathers of its state is its old type `hail`. No weather that hails is, so
 //! that type is put there with no share of the sky at all ([`Trace`]).
+//!
+//! Andrea heard only rain with that. The game keeps other sounds of rain beside those that it changes, and whether its
+//! set has any recording can't be read in its files. So there are two sounds to compare, in turns ([`Turns`]): the
+//! game's, played by the mod too ([`Player`]), and the mod's own ([`crate::hail_sound`]).
 
 use crate::log;
 
@@ -16,17 +20,31 @@ use crate::log;
 pub const LAYER: u32 = 0xEA72_B4DB;
 /// From none to all of it.
 const GROW_MS: u64 = 15_000;
+/// The same after another layer took its place, such as the phone's: it was hailing before.
+const BACK_MS: u64 = 3_000;
 const EVERY_MS: u64 = 100;
 const LINE_MS: u64 = 5_000;
+const LINES: u64 = 60;
 /// How much of what falls is hail, at the most: the rest is the rain that the sounds go by.
 pub const MOST: f32 = 0.85;
 /// From here on it sounds as hail does.
-const SOUNDS_FROM: f32 = 0.5;
+const SOUNDS_FROM: f32 = 0.3;
 /// The game's old type for hail, which its sounds go by. (Its name leads to another type, which the game hasn't got.)
 pub const TYPE: u32 = 0x75A9_E268;
-/// `hail_soundset`, and what the game plays of it, by where the hail is to be heard from: `north`, and so on.
+/// `hail_soundset`, and what the game plays of it, by where the hail is to be heard from: `north`, `east`, `south` and
+/// `west`.
 pub const SOUND_SET: u32 = 0x1F87_D4EF;
-pub const SOUND: u32 = 0x7244_0E09;
+pub const SOUNDS: [u32; 4] = [0x7244_0E09, 0xBFA7_B516, 0xF48C_3090, 0x2232_68B4];
+/// Less rain than this at the camera: no hail falls there either.
+const FALLS: f32 = 0.05;
+/// As much as this, and it is as loud as it gets.
+const FALLS_HARD: f32 = 0.35;
+/// How long each of the two sounds is to be heard at a time.
+const TURN_MS: u64 = 20_000;
+/// After so long without any, the player is told again which one is on.
+const TOLD_AFTER_MS: u64 = 3_000;
+/// The game's must be playing by then, or there is none.
+const STARTS_MS: u64 = 4_000;
 /// The game may still be loading it.
 const LOADS_MS: u64 = 10_000;
 /// The game didn't take it: tried again after this long.
@@ -46,6 +64,8 @@ pub struct Hail {
     /// The number of the layer, while it is there.
     ours: Option<i32>,
     strength: f32,
+    /// It was there before and only comes back.
+    is_back: bool,
     /// Since when it should hail, and then since when the layer is there (ms).
     since: Option<u64>,
     last: u64,
@@ -71,7 +91,7 @@ impl Hail {
         let Some(there) = place.layer() else { return want.then(|| self.once("the game doesn't tell what lies over its sky, so there is none".into())).flatten() };
         let lost = self.ours.is_some_and(|ours| ours != there);
         if lost {
-            self.ours = None;
+            (self.ours, self.is_back) = (None, true);
         }
         if !want {
             if !lost {
@@ -81,7 +101,7 @@ impl Hail {
             return Some("it stops".into());
         }
         if self.ours.is_some() {
-            let grown = now.wrapping_sub(self.since.unwrap_or(now)) as f32 / GROW_MS as f32;
+            let grown = now.wrapping_sub(self.since.unwrap_or(now)) as f32 / if self.is_back { BACK_MS } else { GROW_MS } as f32;
             let strength = (grown * MOST).clamp(0.01, MOST);
             if strength != self.strength {
                 self.strength = strength;
@@ -96,7 +116,7 @@ impl Hail {
         if now < self.again {
             return None;
         }
-        // It grows from here, after another layer too.
+        // It grows from here, after another layer too, but faster.
         self.since = Some(now);
         let strength = 0.01;
         place.put(LAYER);
@@ -113,11 +133,16 @@ impl Hail {
         }
     }
 
-    /// The share of the hail in what falls, for the log: now and then, in the first two minutes of it.
+    /// The share of the hail in what falls, for the log: now and then, in the first five minutes of it.
     pub fn to_log(&mut self, now: u64) -> Option<f32> {
         let since = self.since.filter(|_| self.ours.is_some())?;
         let line = now.wrapping_sub(since) / LINE_MS;
-        (line > 0 && line <= 24 && self.line.replace((since, line)) != Some((since, line))).then_some(self.strength)
+        (line > 0 && line <= LINES && self.line.replace((since, line)) != Some((since, line))).then_some(self.strength)
+    }
+
+    /// Its share in what falls.
+    pub fn share(&self) -> f32 {
+        self.ours.map_or(0.0, |_| self.strength)
     }
 
     /// Whether so much hail falls that it is to be heard.
@@ -147,11 +172,16 @@ impl Sounds {
             self.known = if ask() { Some(true) } else { (now.wrapping_sub(since) >= LOADS_MS).then_some(false) };
             match self.known {
                 Some(true) => log!("hail: the game has its own sounds for it"),
-                Some(false) => log!("hail: the game doesn't have its own sounds for it, so only the rain is heard"),
+                Some(false) => log!("hail: the game doesn't have its own sounds for it"),
                 None => {}
             }
         }
         self.known == Some(true)
+    }
+
+    /// Whether it has them, once that is clear.
+    pub fn known(&self) -> Option<bool> {
+        self.known
     }
 }
 
@@ -172,6 +202,8 @@ pub struct Trace {
     /// Its number, while it is there.
     on: Option<i32>,
     refused: bool,
+    /// How often it was put there: more than once if something sets the weather anew.
+    pub times: u32,
 }
 
 impl Trace {
@@ -192,6 +224,7 @@ impl Trace {
         }
         if to == held || far != 0.0 {
             self.refused = !sky.set_to(hail);
+            self.times += 1;
             if self.refused {
                 return Some("the game's state of the weather can't be written, so only the rain is heard");
             }
@@ -201,6 +234,140 @@ impl Trace {
 
     pub fn is_on(&self) -> bool {
         self.on.is_some()
+    }
+}
+
+/// The two sounds there are for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Voice {
+    Games,
+    Mods,
+}
+
+/// How loud the hail is to be heard (0 to 1), by its share and the rain at the camera, which falls from the same clouds.
+pub fn loudness(share: f32, rain: Option<f32>) -> f32 {
+    let falls = rain.map_or(1.0, |r| if r < FALLS { 0.0 } else { r / FALLS_HARD });
+    share / MOST * falls.clamp(0.0, 1.0)
+}
+
+/// Which of the two is on: each for a while, so that they can be told apart, or the one there is.
+#[derive(Default)]
+pub struct Turns {
+    now: Option<Voice>,
+    /// For how long it was heard (ms).
+    heard: u64,
+    last: u64,
+    /// For how long nothing was heard (ms).
+    quiet: u64,
+    /// The game's was playing once, or it is known not to.
+    plays: Option<bool>,
+}
+
+impl Turns {
+    /// `is_heard`: hail falls here. `game`: whether the game has a set for it, once that is known; `plays`: whether
+    /// something of it is playing; `mods`: whether the mod's can be had. What is on, and what to tell the player as it
+    /// starts.
+    pub fn tick(&mut self, now: u64, is_heard: bool, game: Option<bool>, plays: bool, mods: bool) -> (Option<Voice>, Option<&'static str>) {
+        let step = now.wrapping_sub(self.last).min(1_000);
+        self.last = now;
+        let Some(game) = game.filter(|_| is_heard) else {
+            self.quiet += step;
+            return (None, None);
+        };
+        let is_back = std::mem::take(&mut self.quiet) >= TOLD_AFTER_MS;
+        self.heard += step;
+        if !game {
+            self.plays = Some(false);
+        } else if plays {
+            self.plays = Some(true);
+        } else if self.plays.is_none() && self.now == Some(Voice::Games) && self.heard >= STARTS_MS {
+            self.plays = Some(false);
+        }
+        let next = match (self.plays != Some(false), mods) {
+            (false, false) => None,
+            (false, true) => Some(Voice::Mods),
+            (true, false) => Some(Voice::Games),
+            (true, true) => Some(match self.now {
+                None => Voice::Games,
+                Some(v) if self.heard < TURN_MS => v,
+                Some(Voice::Games) => Voice::Mods,
+                Some(Voice::Mods) => Voice::Games,
+            }),
+        };
+        if next != self.now {
+            (self.now, self.heard) = (next, 0);
+        } else if !is_back {
+            return (next, None);
+        }
+        let told = match next {
+            Some(Voice::Mods) if self.plays == Some(false) => Some("Hail sound: the mod's own (the game's doesn't play)"),
+            Some(Voice::Mods) => Some("Hail sound 2 of 2: the mod's own"),
+            Some(Voice::Games) if mods => Some("Hail sound 1 of 2: the game's own"),
+            _ => None,
+        };
+        (next, told)
+    }
+
+    /// Whether the game's was heard to play, once that is clear.
+    pub fn game_plays(&self) -> Option<bool> {
+        self.plays
+    }
+}
+
+/// The game's commands for a sound of its set.
+pub trait Speaker {
+    /// Starts one, by its name. Its number.
+    fn start(&mut self, sound: u32) -> Option<u32>;
+    fn is_playing(&mut self, sound: u32) -> bool;
+    fn stop(&mut self, sound: u32);
+}
+
+/// Plays the four sounds of the game's set, as long as they are wanted.
+#[derive(Default)]
+pub struct Player {
+    made: [Option<u32>; 4],
+    playing: [bool; 4],
+    /// When they were looked at last, and when started.
+    looked: u64,
+    started: u64,
+}
+
+impl Player {
+    /// Whether any of it is playing.
+    pub fn tick(&mut self, want: bool, now: u64, speaker: &mut impl Speaker) -> bool {
+        const LOOK_MS: u64 = 250;
+        const AGAIN_MS: u64 = 2_000;
+        if !want {
+            self.made.iter_mut().filter_map(Option::take).for_each(|s| speaker.stop(s));
+            *self = Player::default();
+            return false;
+        }
+        if self.looked != 0 && now.wrapping_sub(self.looked) < LOOK_MS {
+            return self.playing.contains(&true);
+        }
+        self.looked = now.max(1);
+        self.playing = self.made.map(|s| s.is_some_and(|s| speaker.is_playing(s)));
+        // Those that don't go round and round are started anew.
+        if self.playing.contains(&false) && (self.started == 0 || now.wrapping_sub(self.started) >= AGAIN_MS) {
+            self.started = now.max(1);
+            for ((made, playing), name) in self.made.iter_mut().zip(self.playing).zip(SOUNDS) {
+                if !playing {
+                    made.take().into_iter().for_each(|old| speaker.stop(old));
+                    *made = speaker.start(name);
+                }
+            }
+        }
+        self.playing.contains(&true)
+    }
+
+    /// The game has cleared its sounds away (a load): their numbers may be others' by now.
+    pub fn forget(&mut self) {
+        *self = Player::default();
+    }
+
+    /// How many of the four are playing.
+    pub fn count(&self) -> usize {
+        self.playing.iter().filter(|p| **p).count()
     }
 }
 
@@ -238,7 +405,8 @@ mod tests {
     #[test]
     fn the_layer_is_the_one_for_hail() {
         assert_eq!(crate::brain::joaat("W_MOD_misc_Hail"), LAYER);
-        assert_eq!(["hail", "hail_soundset", "north"].map(crate::brain::joaat), [TYPE, SOUND_SET, SOUND]);
+        assert_eq!(["hail", "hail_soundset"].map(crate::brain::joaat), [TYPE, SOUND_SET]);
+        assert_eq!(["north", "east", "south", "west"].map(crate::brain::joaat), SOUNDS);
     }
 
     /// Some rain stays under it, or the game would play no sound, and it is heard only once there is a good part of it.
@@ -258,13 +426,13 @@ mod tests {
     }
 
     #[test]
-    fn the_log_tells_of_the_rain_under_it_for_two_minutes() {
+    fn the_log_tells_of_the_rain_under_it_for_five_minutes() {
         let (mut h, mut g) = (Hail::default(), Game::default());
-        let lines = (0..3_000).filter(|t| {
+        let lines = (0..6_000).filter(|t| {
             h.tick(true, t * 100, &mut g);
             h.to_log(t * 100).is_some()
         });
-        assert_eq!(lines.count(), 24);
+        assert_eq!(lines.count() as u64, LINES);
     }
 
     #[test]
@@ -308,7 +476,7 @@ mod tests {
         for _ in 0..50 {
             assert_eq!(t.tick(Some(13), &mut w), None);
         }
-        assert_eq!((w.state, w.sets), ((5, 13, 0.0), 1));
+        assert_eq!((w.state, w.sets, t.times), ((5, 13, 0.0), 1, 1));
         // Something moves on in it: back at once.
         w.state.2 = 0.1;
         t.tick(Some(13), &mut w);
@@ -334,6 +502,113 @@ mod tests {
         let (mut t, mut w) = (Trace::default(), Weather { held: 5, state: (5, 5, 0.0), refuses: true, sets: 0 });
         (0..9).for_each(|_| _ = t.tick(Some(13), &mut w));
         assert_eq!((t.is_on(), w.sets), (false, 1));
+    }
+
+    /// What is on in each second, for so many seconds, and what the player is told.
+    fn turns(seconds: u64, game: Option<bool>, plays: bool, mods: bool) -> (Vec<Option<Voice>>, Vec<&'static str>, Turns) {
+        let (mut t, mut told, mut on) = (Turns::default(), Vec::new(), Vec::new());
+        for tenth in 0..seconds * 10 {
+            let (v, say) = t.tick(tenth * 100, true, game, plays && on.last() == Some(&Some(Voice::Games)), mods);
+            told.extend(say);
+            on.push(v);
+        }
+        (on.into_iter().step_by(10).collect(), told, t)
+    }
+
+    #[test]
+    fn the_two_sounds_take_turns_and_the_player_is_told() {
+        let (on, told, t) = turns(45, Some(true), true, true);
+        assert_eq!([1, 18, 22, 38, 42].map(|s| on[s]), [Voice::Games, Voice::Games, Voice::Mods, Voice::Mods, Voice::Games].map(Some));
+        assert_eq!((told.len(), t.game_plays()), (3, Some(true)));
+        assert!(told[0].contains("1 of 2") && told[1].contains("2 of 2") && told[2] == told[0]);
+    }
+
+    #[test]
+    fn a_silent_sound_of_the_games_gives_way_to_the_mods() {
+        let (on, told, t) = turns(60, Some(true), false, true);
+        assert_eq!((on[2], on[5], on[59]), (Some(Voice::Games), Some(Voice::Mods), Some(Voice::Mods)));
+        assert_eq!((told.len(), t.game_plays()), (2, Some(false)));
+        // No set of it: the mod's at once. None of the mod's either: only the rain.
+        assert!(turns(9, Some(false), false, true).0.iter().all(|&v| v == Some(Voice::Mods)));
+        assert!(turns(9, Some(false), false, false).0.iter().all(|&v| v.is_none()));
+        // The game's alone, without a word about two.
+        let (on, told, _) = turns(60, Some(true), true, false);
+        assert!(on.iter().all(|&v| v == Some(Voice::Games)) && told.is_empty());
+        // Not clear yet whether there is one.
+        assert!(turns(9, None, false, true).0.iter().all(|&v| v.is_none()));
+    }
+
+    #[test]
+    fn a_turn_lasts_as_long_as_it_is_heard() {
+        let mut t = Turns::default();
+        for tenth in 0..100 {
+            t.tick(tenth * 100, true, Some(true), true, true);
+        }
+        // No cloud above for a minute.
+        assert!((100..700).all(|tenth| t.tick(tenth * 100, false, Some(true), false, true) == (None, None)));
+        let (on, told) = t.tick(70_000, true, Some(true), true, true);
+        assert!(on == Some(Voice::Games) && told.unwrap().contains("1 of 2"));
+        // A moment without is no news.
+        t.tick(70_010, false, Some(true), true, true);
+        assert_eq!(t.tick(70_020, true, Some(true), true, true).1, None);
+        assert!((701..780).all(|tenth| t.tick(tenth * 100, true, Some(true), true, true).0 == Some(Voice::Games)));
+        assert_eq!((781..900).filter_map(|tenth| t.tick(tenth * 100, true, Some(true), true, true).1).count(), 1);
+    }
+
+    #[test]
+    fn it_is_as_loud_as_it_falls_here() {
+        assert_eq!([loudness(MOST, Some(0.0)), loudness(MOST, Some(0.5)), loudness(MOST, None), loudness(0.0, Some(0.5))], [0.0, 1.0, 1.0, 0.0]);
+        assert!(loudness(MOST, Some(0.1)) < loudness(MOST, Some(0.2)));
+    }
+
+    #[derive(Default)]
+    struct Sounding {
+        /// Number, name and until when.
+        live: Vec<(u32, u32, u64)>,
+        lasts: u64,
+        now: u64,
+        made: u32,
+    }
+
+    impl Speaker for Sounding {
+        fn start(&mut self, sound: u32) -> Option<u32> {
+            self.made += 1;
+            self.live.push((self.made, sound, self.now + self.lasts));
+            Some(self.made)
+        }
+        fn is_playing(&mut self, sound: u32) -> bool {
+            self.live.iter().any(|&(n, _, until)| n == sound && self.now < until)
+        }
+        fn stop(&mut self, sound: u32) {
+            let at = self.live.iter().position(|l| l.0 == sound).expect("only its own");
+            self.live.remove(at);
+        }
+    }
+
+    #[test]
+    fn the_games_sounds_go_on_and_leave_none_behind() {
+        for (lasts, made) in [(u64::MAX / 2, 4), (5_000, 4 * 12), (0, 4 * 30)] {
+            let (mut p, mut s) = (Player::default(), Sounding { lasts, ..Default::default() });
+            for tick in 0..600 {
+                s.now = 1_000 + tick * 100;
+                let plays = p.tick(true, s.now, &mut s);
+                assert!(s.live.len() <= 4 && (lasts != 0 || !plays));
+            }
+            assert!(s.made.abs_diff(made) <= 4, "{lasts}: {}", s.made);
+            let mut names: Vec<u32> = s.live.iter().map(|l| l.1).collect();
+            names.sort();
+            let mut all = SOUNDS;
+            all.sort();
+            assert_eq!(names, all);
+            assert_eq!(p.count(), if lasts == 0 { 0 } else { p.count().max(1) });
+            assert!(!p.tick(false, s.now, &mut s) && s.live.is_empty());
+        }
+        // After a load the numbers aren't its own any more.
+        let (mut p, mut s) = (Player::default(), Sounding { lasts: 9, ..Default::default() });
+        p.tick(true, 5, &mut s);
+        p.forget();
+        p.tick(false, 6, &mut s);
+        assert_eq!(s.live.len(), 4);
     }
 
     #[test]
@@ -371,8 +646,18 @@ mod tests {
         g.layer = Some(9);
         run(&mut h, &mut g, 600);
         assert_eq!(g.layer, Some(9));
+        // It is soon back when that has gone, and doesn't jump.
+        g.layer = None;
+        let soon = (900..=930).map(|t| {
+            h.tick(true, t * 100, &mut g);
+            g.strength
+        });
+        let soon: Vec<f32> = soon.collect();
+        assert!(soon[0] == 0.01 && soon[30] == MOST && soon.windows(2).all(|w| (0.0..0.05).contains(&(w[1] - w[0]))), "{soon:?}");
+        g.layer = Some(9);
+        h.tick(true, 93_100, &mut g);
         // Nothing of it is cleared when the hail ends just then.
-        h.tick(false, 90_050, &mut g);
+        h.tick(false, 93_150, &mut g);
         assert_eq!(g.layer, Some(9));
     }
 

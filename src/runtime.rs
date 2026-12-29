@@ -17,7 +17,7 @@ use crate::config::{Config, Tour as WhichTour};
 use crate::fade::{Fade, Goal, Kept, Sky, shown};
 use crate::game::{self, Natives, bool_arg, f32_arg, id, u32_arg};
 use crate::heat::{self, Heat};
-use crate::hail::{self, Hail};
+use crate::hail::{self, Hail, Voice};
 use crate::left_sky::{self, Do, LeftSky, Phase};
 use crate::moon;
 use crate::names::Names;
@@ -126,6 +126,10 @@ pub struct Runtime {
     /// The game's set of them.
     hail_set: Option<u32>,
     hail_trace: hail::Trace,
+    hail_turns: hail::Turns,
+    /// The sound that is on.
+    hail_voice: Option<Voice>,
+    hail_player: hail::Player,
     last_clouds: u64,
     seed: u64,
     possible: bool,
@@ -341,6 +345,36 @@ impl hail::Place for Layers<'_> {
     }
 }
 
+/// The game's set of sounds for hail, once it is made.
+struct HailSet<'a> {
+    n: &'a mut game::Natives,
+    set: Option<u32>,
+}
+
+impl hail::Speaker for HailSet<'_> {
+    fn start(&mut self, sound: u32) -> Option<u32> {
+        let mut options = crate::app::sound::Options::new();
+        let set = u32_arg(self.set?);
+        // SAFETY: as in `app::sound`, whose sounds are made so too: on the tick (a game script thread), with options
+        // that are longer than what the game reads of them. So too below, with a sound of ours.
+        unsafe {
+            let made = crate::app::sound::handle(self.n.ask(id::SOUND_CREATE, &[set, u32_arg(sound), options.arg()]))?;
+            self.n.ask(id::SOUND_PREPARE, &[u32_arg(made)]);
+            self.n.ask(id::SOUND_PLAY, &[u32_arg(made), options.arg()]);
+            Some(made)
+        }
+    }
+    fn is_playing(&mut self, sound: u32) -> bool {
+        unsafe { self.n.ask(id::SOUND_IS_PLAYING, &[u32_arg(sound)]) }.is_some_and(|r| r[0] & 0xFF != 0)
+    }
+    fn stop(&mut self, sound: u32) {
+        unsafe {
+            self.n.ask(id::SOUND_STOP, &[u32_arg(sound), 0]);
+            self.n.ask(id::SOUND_CLEANUP, &[u32_arg(sound)]);
+        }
+    }
+}
+
 /// The state of the weather in the game's memory, as long as it is what the game's command tells (`told`, by the names).
 struct Trusted<'a> {
     eng: &'a game::Engine,
@@ -410,6 +444,9 @@ impl Runtime {
             hail_sounds: Default::default(),
             hail_set: None,
             hail_trace: Default::default(),
+            hail_turns: Default::default(),
+            hail_voice: None,
+            hail_player: Default::default(),
             last_clouds: 0,
             possible: false,
             weather: None,
@@ -1250,6 +1287,16 @@ impl Runtime {
         let up = self.weather.as_ref().is_some_and(|w| w.on && w.forced.is_some() && w.holding());
         let want = self.cfg.hail && self.cfg.force_hail && self.data_ready && up && !mission && self.tour.is_none();
         if want && quiet {
+            // A load may be next, and the game's sounds go with it, if they haven't yet.
+            if let Some(set) = self.hail_set {
+                if Self::has_hail_sound(&mut self.n, set) {
+                    self.hail_player.tick(false, now, &mut HailSet { n: &mut self.n, set: self.hail_set });
+                } else {
+                    self.hail_player.forget();
+                    self.hail_set = None;
+                }
+            }
+            crate::hail_sound::play(0.0);
             return;
         }
         if let Some(line) = self.hail.tick(want, now, &mut Layers(&mut self.n)) {
@@ -1257,20 +1304,45 @@ impl Runtime {
             log!("hail: {line}{rain}");
         }
         if let Some(share) = self.hail.to_log(now) {
-            let (rain, sounds) = (self.eng.rain_now(), if self.hail_trace.is_on() { "hail" } else { "rain" });
-            log!("hail: {:.0}% of what falls, rain at the camera {}, sounding as {sounds}", share * 100.0, rain.map_or("-".into(), |r| format!("{r:.2}")));
+            let rain = self.eng.rain_now().map_or("-".into(), |r| format!("{r:.2}"));
+            let goes_by = match self.eng.sounds_as_hail() {
+                Some(true) => "hail",
+                Some(false) => "rain",
+                None => "- (not readable)",
+            };
+            let times = self.hail_trace.times;
+            let on = match self.hail_voice {
+                Some(Voice::Games) => format!("the game's own ({} of 4 play)", self.hail_player.count()),
+                Some(Voice::Mods) => "the mod's own".into(),
+                None => "neither of the two".into(),
+            };
+            log!("hail: {:.0}% of what falls, rain at the camera {rain}; the game's sounds go by {goes_by} (asked for {times} times), on now: {on}", share * 100.0);
         }
         // Its sounds, where the game has them.
         let heard = want && self.hail.is_heard();
-        if !heard && !self.hail_trace.is_on() {
+        if !heard && !self.hail_trace.is_on() && self.hail_voice.is_none() {
             return;
         }
-        let heard = heard && {
+        let there = heard && {
             let (n, set) = (&mut self.n, &mut self.hail_set);
             self.hail_sounds.there(now, || Self::has_hail_sounds(n, set))
         };
         let number = || self.eng.weather_types().iter().position(|&t| t == hail::TYPE).map(|i| i as i32);
-        let number = if heard { number() } else { None };
+        // How loud here, and which of the two sounds. The game's goes on until the mod's turn, if it has one that plays.
+        let loud = if heard { hail::loudness(self.hail.share(), self.eng.rain_now()) } else { 0.0 };
+        let mods = crate::hail_sound::play(if self.hail_voice == Some(Voice::Mods) { loud } else { 0.0 });
+        let (voice, told) = self.hail_turns.tick(now, loud > 0.0, self.hail_sounds.known(), self.hail_player.count() > 0, mods);
+        self.hail_voice = voice;
+        if voice == Some(Voice::Games) && self.hail_set.is_none() {
+            Self::has_hail_sounds(&mut self.n, &mut self.hail_set);
+        }
+        self.hail_player.tick(voice == Some(Voice::Games), now, &mut HailSet { n: &mut self.n, set: self.hail_set });
+        if let Some(told) = told {
+            log!("hail: {told}");
+            crate::os::say(told, 6_000);
+        }
+        let asked = there && !(voice == Some(Voice::Mods) && self.hail_turns.game_plays() == Some(true));
+        let number = if asked { number() } else { None };
         let told = self.raw_weather_state();
         if let Some(line) = self.hail_trace.tick(number, &mut Trusted { eng: &self.eng, told }) {
             log!("hail: {line}");
@@ -1287,8 +1359,13 @@ impl Runtime {
                     n.ask(id::SOUND_SET_LOAD, &[u32_arg(set)]);
                 }
             }
-            set.and_then(|set| n.ask(id::SOUND_SET_HAS_SOUND, &[u32_arg(set), u32_arg(hail::SOUND)])).is_some_and(|r| r[0] & 0xFF != 0)
         }
+        set.is_some_and(|set| Self::has_hail_sound(n, set))
+    }
+
+    fn has_hail_sound(n: &mut game::Natives, set: u32) -> bool {
+        // SAFETY: as above.
+        unsafe { n.ask(id::SOUND_SET_HAS_SOUND, &[u32_arg(set), u32_arg(hail::SOUNDS[0])]) }.is_some_and(|r| r[0] & 0xFF != 0)
     }
 
     /// How likely what is on the days that aren't sure, for the app.

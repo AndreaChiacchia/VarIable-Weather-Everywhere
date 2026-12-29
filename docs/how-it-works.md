@@ -303,10 +303,19 @@ its own, and lets go of it in missions. The log has lines that begin with "hail:
 Hail alone is silent. The game splits what falls into hail (the share `gpu_fx_hail`) and rain, and its rain level, which
 the sounds of the rain go by, counts only the rain. So the layer stops at 85%, and some rain is left. The game does have
 sounds for hail, the set `hail_soundset`, which it plays instead of the rain's while the from or the to weather of its
-state is its old type `HAIL`. So once half of what falls is hail, and if the game has that set, the mod makes `HAIL` the
+state is its old type `HAIL`. So once 30% of what falls is hail, and if the game has that set, the mod makes `HAIL` the
 "to" of the held weather, 0% of the way there: nothing of it shows. It writes that in the game's memory, since the
 script command looks names up and doesn't get to `HAIL`, and only while what is there matches what the game's own command
 tells. It is taken out again as soon as the hail stops. All this was read in the game's code (1.0.2.1).
+
+In the game only rain was heard with that (2026-12-29). The code changes the set for two of its beds of rain, and other
+sounds of the rain stay beside them; whether the set has any recording can't be read in the files. So for now there are
+two sounds, in turns of 20 seconds, with a line on the screen as each begins: the game's four (`north`, `east`, `south`,
+`west`), which the mod plays itself with the script commands for sounds, and one of the mod's own (`src/hail_sound.rs`),
+worked out as it plays and played by PengVIn as a stream. If the game says after 4 seconds that none of its four plays,
+only the mod's is left. Both are heard only where hail falls: the rain at the camera tells that. The log says every 5
+seconds, for five minutes, which set the game's sounds go by and what is on. `cargo run --release --example hail_sound --
+hail.wav` writes the mod's own to a file.
 
 ## Missions
 

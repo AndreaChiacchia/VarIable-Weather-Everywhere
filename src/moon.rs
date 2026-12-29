@@ -497,7 +497,7 @@ pub mod tests {
         let mut watch = Watch { at: Some(at), ..Watch::default() };
         let start = clock_minutes(2019, 7, 28, 9, 0);
         let lit = |min: i64| REAL.face(start + min).lit;
-        let at = |min: i64| Now { ms: 1_000_000 + min as u64 * 5_000, game_min: start + min, seen: true, sun: Some(SUN) };
+        let at = |min: i64| Now { ms: (1_000_000 + min * 5_000) as u64, game_min: start + min, seen: true, sun: Some(SUN) };
         // While the save loads nothing is lit, and for a moment after it: that isn't looked at.
         assert_eq!(watch.look(Now { seen: false, ..at(-20) }), (None, None));
         assert_eq!(watch.look(at(-1)), (None, None));
