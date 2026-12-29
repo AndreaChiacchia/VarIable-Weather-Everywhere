@@ -556,9 +556,13 @@ impl Alerts {
     }
 
     /// Weather at least as rough as this that comes then is one the player doesn't know of.
-    fn is_news(&self, grade: Grade, from: i64) -> bool {
+    fn is_news(&self, r: &Report, grade: Grade, from: i64) -> bool {
+        // (What is on now is known to its end: a tropical storm is told hours before, and may come back before that.)
+        let on = r.until(r.end).filter(|(_, to, ..)| *to > r.now).take_while(|(.., s)| Grade::of(s) >= Some(grade));
+        let end = on.last().map(|(_, to, ..)| to).filter(|_| r.at(r.now).is_some());
+        let was = self.was[grade as usize].max(end);
         let told = |&(of, start, end): &(Grade, i64, i64)| of == grade && (start - WORSE_SOON..=end + AGAIN).contains(&from);
-        is_new(self.was[grade as usize], from) && !self.told.iter().any(told)
+        is_new(was, from) && !self.told.iter().any(told)
     }
 
     /// The first span ahead of which `is` is so, that comes within so many minutes and was not there
@@ -604,7 +608,7 @@ impl Alerts {
         let next = |a: &Alerts, grade: Grade, within: i64| {
             let there = a.next(r, within, |s| Grade::of(s) >= Some(grade))?;
             // (Its start is no rougher: that would be another's.)
-            (Grade::of(there.2) == Some(grade) && a.is_news(grade, there.0)).then_some(there)
+            (Grade::of(there.2) == Some(grade) && a.is_news(r, grade, there.0)).then_some(there)
         };
         let (grade, (from, to, sky)) = Grade::ALL.into_iter().rev().filter(|&g| of(g) && g.topic().wanted(&self.settings)).find_map(|grade| {
             let before = if grade.topic().is_danger() { LONG_BEFORE } else { BEFORE };
@@ -1164,6 +1168,18 @@ mod tests {
         let plan = [(0, Thunderstorm), (30, Hurricane), (200, Clouds)];
         assert_eq!(told(&plan, 0..200), [said(2, "Hurricane", "From 18:30 to 21:20")]);
         assert_eq!(told(&[(0, Hurricane), (200, Clouds)], 0..90), []);
+    }
+
+    #[test]
+    fn a_storm_that_is_on_and_comes_back_soon_after_it_is_no_news() {
+        // As Andrea had it, with a game started in the storm: 14:09, the storm until 20:00, and again at 21:52 for a while.
+        let on = |back: i64, storm| [(0, storm), (351, Thunderstorm), (back, storm), (back + 160, ThunderLightning), (back + 300, Clouds)];
+        for (storm, name) in [(TropicalStorm, "Tropical storm"), (Hurricane, "Hurricane")] {
+            let titles = |back| told(&on(back, storm), 0..350).into_iter().filter(|t| t.1 == name).count();
+            assert_eq!((titles(463), titles(351 + 119)), (0, 0), "{name}");
+            // Hours after it, it is.
+            assert_eq!(titles(351 + 180), 1, "{name}");
+        }
     }
 
     #[test]
