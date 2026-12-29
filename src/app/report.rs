@@ -438,6 +438,10 @@ impl Sort {
         }
     }
 
+    const fn is_wet(self) -> bool {
+        matches!(self, Sort::Drizzle | Sort::Rain | Sort::Storms | Sort::Hurricane)
+    }
+
     pub const fn icon(self) -> Icon {
         match self {
             Sort::Sun => Icon::Sun,
@@ -798,10 +802,18 @@ impl Report {
         sorts.into_iter().map(|(sort, ..)| sort).collect()
     }
 
-    /// The weather between these minutes in a few words: "Drizzle, then sunny". Empty where none is known.
+    /// The weather between these minutes in a few words: "Drizzle, then sunny". Empty where none is known. Where neither
+    /// of the two brings the rain there is, such as that beside the sun, it takes the place of one: "Sunny, some rain".
     pub fn short_words(&self, from: i64, to: i64) -> String {
         let l = self.language;
-        capital(&self.sorts(from, to).iter().map(|s| s.short_words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi ")))
+        let sorts = self.sorts(from, to);
+        let (mut rains, mut storms) = (false, false);
+        self.within(from, to).for_each(|(.., sky)| (rains, storms) = (rains || sky.rains(), storms || sky.rains() && sky.is_stormy()));
+        let most = Sort::most_of(self.within(from, to)).filter(|_| rains && !sorts.iter().any(|s| s.is_wet()));
+        capital(&match most {
+            Some((sort, _)) => format!("{}, {}", sort.short_words(l), if storms { l.say("some storms", "temporali") } else { l.say("some rain", "piogge sparse") }),
+            None => sorts.iter().map(|s| s.short_words(l)).collect::<Vec<_>>().join(l.say(", then ", ", poi ")),
+        })
     }
 
     /// Tomorrow in a few words, and when it rains then.
@@ -1156,6 +1168,36 @@ pub mod tests {
 
         let (words, rain) = Report { language: Language::Italian, ..stormy() }.tomorrow_words();
         assert_eq!((words.as_str(), rain.as_str()), ("Pioviggine, poi soleggiato", "Pioggia dalle 10:14 alle 12:55"));
+    }
+
+    #[test]
+    fn a_day_in_short_has_its_rain() {
+        use Kind::*;
+        // Tomorrow is from minute 357 on, and told from 6:00 (717) to 22:00 (1,677).
+        let day = |list: &[(i64, Kind)], n: usize, mix| {
+            let mut r = with(list);
+            r.spans[n].sky.as_mut().unwrap().mix = mix;
+            let up = (r.tomorrow() + UP.0, r.tomorrow() + UP.1);
+            let it = Report { language: Language::Italian, ..r.clone() };
+            [r.short_words(up.0, up.1), it.short_words(up.0, up.1)]
+        };
+        // As in Andrea's game on 29 December 2026: sunny with 28% heavy rain in the afternoon.
+        let plan = [(0, Clouds), (1_203, Sunny), (1_438, Sunny)];
+        assert_eq!(day(&plan, 1, Some((HeavyRain, 28))), ["Cloudy, some rain", "Nuvoloso, piogge sparse"]);
+        assert_eq!(day(&plan, 1, Some((Thunderstorm, 40))), ["Cloudy, some storms", "Nuvoloso, temporali"]);
+        // Too little to count, and none.
+        assert_eq!(day(&plan, 1, Some((HeavyRain, 20))), ["Cloudy, then sunny", "Nuvoloso, poi sole"]);
+        assert_eq!(day(&plan, 1, None), ["Cloudy, then sunny", "Nuvoloso, poi sole"]);
+        // A short rain that is neither of the two there is most of; one by night isn't told.
+        assert_eq!(day(&[(0, Clouds), (1_000, Rain), (1_030, Sunny)], 0, None), ["Sunny, some rain", "Sole, piogge sparse"]);
+        assert_eq!(day(&[(0, Rain), (600, Clouds), (1_203, Sunny)], 0, None), ["Cloudy, then sunny", "Nuvoloso, poi sole"]);
+        // Rain that is told already.
+        assert_eq!(day(&[(0, Rain), (1_100, Sunny)], 1, Some((HeavyRain, 28))), ["Rain, then sunny", "Pioggia, poi sole"]);
+        // All of them have room in an alert.
+        for l in [Language::English, Language::Italian] {
+            let most = Sort::ALL.into_iter().filter(|s| !s.is_wet()).map(|s| s.short_words(l).chars().count()).max().unwrap();
+            assert!(most + 2 + l.say("some storms", "piogge sparse").chars().count() <= 24);
+        }
     }
 
     #[test]

@@ -398,7 +398,7 @@ of the rain and clearing skies are one or two of the seven.
 | `alert_rain_ending` | yes | The end of rain | 45 in-game minutes before |
 | `alert_clearing` | yes | Open sky after at least five in-game hours without | 45 in-game minutes before |
 | `alert_long_spells` | yes | A long spell | An in-game hour before |
-| `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather | From 20:00 |
+| `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather from 6:00 to 22:00, with the rain there is ("Cloudy, some rain") | From 20:00 |
 | `alert_storm_ahead` | yes | A thunderstorm that has become likely (55% or more) on one of the days that aren't sure yet, or a hurricane that is possible (25% or more) | From 8:00, once for a day |
 | `alert_forecast_changed` | yes | One of the next four days that was told as fine and is rainy now, or the other way round | From 8:00 |
 | `alert_season` | yes | A new season, and what it is mostly like. The summary of the last one ("Summer has ended"). The first cold front of a winter | On its first day, from 5:00, and from 10:00 the summary. Up to eight in-game hours before the front, by day |
