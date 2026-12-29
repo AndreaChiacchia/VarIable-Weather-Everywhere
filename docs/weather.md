@@ -411,7 +411,7 @@ of the rain and clearing skies are one or two of the seven.
   best moment that begins with it are one alert. A day that you were told a storm is likely on isn't told as a changed
   forecast as well, and there is one alert a day at most of the days ahead.
   A restart of the game doesn't tell again what it told of a day.
-* **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
+* **They wait** while a mission runs, while you look at the phone and while the game is paused. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
 * **They go by today and tomorrow**, which are sure, so they come true unless a mission takes the sky or
   something sets the clock. Only two of them are about the days that may still change, and say so: a storm that

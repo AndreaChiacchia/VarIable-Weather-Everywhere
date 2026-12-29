@@ -482,10 +482,54 @@ fn mark(on: bool) {
     }
 }
 
+/// The game's timer has stood for so long (real ms): the game is paused. (Its code, 0x22264D0, moves the timer in every
+/// frame but in a pause. Slowed down it can stand for some ticks.)
+const PAUSED_MS: u64 = 300;
+/// About how long it is from one tick to the next.
+const TICK_MS: u64 = 30;
+/// Before it has gone on for so long, no alert comes: the player may only go from one menu to the next.
+const GOES_ON_MS: u64 = 2_000;
+
+/// Whether the game goes on or is paused. In a pause the mod still ticks, but the phone shows nothing.
+#[derive(Debug, Default)]
+struct Going {
+    /// The game's timer, when it last moved, when the game was last paused, and the last look (real ms).
+    timer: Option<u64>,
+    moved: u64,
+    paused: Option<u64>,
+    looked: Option<u64>,
+    /// For how long the game has gone on, all in all (ms).
+    ms: u64,
+}
+
+impl Going {
+    /// Each tick. (`None`: the timer couldn't be read now.)
+    fn look(&mut self, timer: Option<u64>, now: u64) {
+        if timer.is_some() && timer != self.timer {
+            (self.timer, self.moved) = (timer, now);
+        }
+        let since = now.wrapping_sub(self.looked.replace(now).unwrap_or(now));
+        if self.timer.is_some() && now.wrapping_sub(self.moved) >= PAUSED_MS {
+            self.paused = Some(now);
+        } else {
+            self.ms += since.min(PAUSED_MS);
+        }
+    }
+
+    /// Whether an alert can come now. (Not if the timer has just stopped either: that may be a pause.)
+    fn is_on(&self) -> bool {
+        let Some(now) = self.looked else { return false };
+        let stands = self.timer.is_some() && now.wrapping_sub(self.moved) > 2 * TICK_MS;
+        !stands && self.paused.is_none_or(|paused| now.wrapping_sub(paused) >= GOES_ON_MS)
+    }
+}
+
 /// The alerts, how they are shown, and when they last looked at the weather (real ms).
 struct Watch {
     alerts: Alerts,
     notices: Notices,
+    /// The notices go by the time it goes on.
+    going: Going,
     looked: Option<u64>,
     past: Past,
     /// What it has told that is to last over a restart, as the file has it.
@@ -510,7 +554,7 @@ impl Watch {
         if kept != Kept::default() {
             alerts.recall(kept.clone());
         }
-        Watch { alerts, notices, looked: None, past: Past::default(), kept, file, written: diary.clone(), diary, wrote: None, unwritten: false, samples: 0 }
+        Watch { alerts, notices, going: Going::default(), looked: None, past: Past::default(), kept, file, written: diary.clone(), diary, wrote: None, unwritten: false, samples: 0 }
     }
 
     /// Writes down what was told, if there is anything new.
@@ -538,10 +582,11 @@ impl Watch {
 
     /// Each tick.
     fn turn(&mut self, now: u64) {
-        if self.notices.turn(now) {
+        self.going.look(runtime::timer(), now);
+        if self.notices.turn(self.going.ms) {
             came_up();
         }
-        let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy() && self.alerts.on();
+        let sample = SAMPLE.load(Ordering::Relaxed) && !self.notices.busy() && self.alerts.on() && self.going.is_on();
         if !sample && self.looked.is_some_and(|t| now.wrapping_sub(t) < ALERTS_LOOK_MS) {
             return;
         }
@@ -570,8 +615,8 @@ impl Watch {
             self.samples += 1;
             Some(all.swap_remove(at))
         } else {
-            // (Not in a mission: what is still to come once it is over is told then.)
-            let free = !self.notices.busy() && !phone_is_out() && !runtime::in_mission();
+            // (Not in a mission or a pause: what is still to come once it is over is told then.)
+            let free = self.going.is_on() && !self.notices.busy() && !phone_is_out() && !runtime::in_mission();
             let alert = self.alerts.look(&report, now, free);
             self.keep();
             alert
@@ -581,7 +626,7 @@ impl Watch {
         log!("alert at {}: {} | {}", report.time(report.now), alert.title, alert.words);
         self.past.add(report.now, alert.clone());
         let notice = Notice { picture: picture(&alert).unwrap_or_default(), side: ICON, title: alert.title, words: alert.words };
-        if self.notices.show(notice, now) {
+        if self.notices.show(notice, self.going.ms) {
             came_up();
         }
     }
@@ -663,6 +708,36 @@ fn log_tiles() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_alert_comes_in_a_pause_and_the_pause_does_not_count() {
+        let mut going = Going::default();
+        let (mut now, mut timer) = (1_000, 50);
+        let mut look = |going: &mut Going, ms: u64, runs: bool| {
+            for _ in 0..ms / 50 {
+                now += 50;
+                timer += if runs { 50 } else { 0 };
+                going.look(Some(timer), now);
+            }
+            (going.is_on(), going.ms)
+        };
+        assert_eq!(look(&mut going, 1_000, true), (true, 950));
+        // (On 29 December 2026 Andrea's menu was up for 101 s.)
+        assert!(look(&mut going, 50, false).0 && !look(&mut going, 50, false).0);
+        let (on, before) = look(&mut going, 101_000, false);
+        assert!(!on && before <= 950 + PAUSED_MS);
+        // Only for a moment out of the menu, and then out of it for good.
+        assert!(!look(&mut going, 1_000, true).0 && !look(&mut going, 5_000, false).0);
+        assert!(!look(&mut going, GOES_ON_MS - 100, true).0);
+        assert!(look(&mut going, 200, true).0);
+        // The timer stands for some ticks as the game is slowed down, or can't be read.
+        for _ in 0..20 {
+            assert!(!look(&mut going, 200, false).0 && look(&mut going, 50, true).0);
+        }
+        let mut unknown = Going::default();
+        (0..100).for_each(|i| unknown.look(None, i * 50));
+        assert!(unknown.is_on() && unknown.ms == 99 * 50);
+    }
 
     #[test]
     fn a_pad_and_a_keyboard_turn_the_tabs() {

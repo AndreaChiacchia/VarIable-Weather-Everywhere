@@ -420,7 +420,11 @@ Every ten seconds the mod looks at the plan as Weather+ has it, and works out if
 told (`src/app/alerts.rs`). It keeps from when to when it has told of weather that is at least so rough, so
 that a weather moved by a few minutes, or one that goes on from another, isn't told again. The best moments
 and their words are the page's own (`src/app/moments.rs`), so both say the same. In a mission, by
-the game's flag for it, and while the phone is out, it only takes note of what the weather is.
+the game's flag for it, while the phone is out, and while the game is paused, it only takes note of what the weather is.
+
+In a pause the mod still ticks, but the phone's script stands still and shows nothing. The mod tells a pause by the
+game's timer (`GET_GAME_TIMER`): the game's code (0x22264D0 in 1.0.2.1) moves it in every frame but in a pause. An alert
+comes once the timer has run for two seconds again, and the phone's 15 seconds (below) go by the time the game goes on.
 
 Of the days ahead it keeps what each was like when the player last knew of it: fine (sunny or cloudy) or bad
 (rain or worse). Overcast and misty days are neither, and no change. After a midnight, once the chances are worked
@@ -438,7 +442,7 @@ How one is shown is in `src/app/notice.rs`. There are three ways, each where the
 1. **A notification of the phone.** PengVIn-fixes has the phone's own script show one, as it does for a call
    of an unknown number, and puts the title, the words and the picture in. It is asked for with a flag on
    `start` of PengVIn's `calls` table, which any other PengVIn refuses. If the phone hasn't shown one after 15
-   seconds it is taken back, and after two of those the mod doesn't ask again. Nothing of it is in the save.
+   seconds of play it is taken back, and after two of those the mod doesn't ask again. Nothing of it is in the save.
 2. **A card of the game's**, as it has for its tips, made with the game's own functions as VISE does it.
    Their first bytes are checked before, so with another version of the game there is none.
 3. **A line of PengVIn's** at the top.

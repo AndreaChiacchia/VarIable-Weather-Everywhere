@@ -2479,6 +2479,13 @@ pub fn in_mission() -> bool {
     look_at(&RT, |rt| rt.as_ref().is_some_and(|rt| rt.mission == Mission::Yes)).unwrap_or(false)
 }
 
+/// The game's timer at the last tick (ms), which stands still while the game is paused. (`None` while a tick has
+/// the mod.)
+#[cfg(target_os = "linux")]
+pub fn timer() -> Option<u64> {
+    look_at(&RT, |rt| rt.as_ref().and_then(|rt| rt.last_timer)).flatten()
+}
+
 /// The mod's own app has opened, on a script's thread: the schedule file keeps what it tells for the
 /// hours that the game's own app has. `None` as for [`report`].
 #[cfg(target_os = "linux")]
