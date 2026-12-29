@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
+  LB and RB, and how to share the mod's log without your user name in it (#28).
+- The ZIP of a release is built from exactly the versions in `Cargo.lock`, and GitHub's key is only there for the step
+  that uploads it (#28).
+
 ## 1.2.0 (29 December 2026)
 
 **The mod is called Weather Evolved now**, and its folder and files have that name. PengVIn takes it for a new mod:
@@ -46,15 +55,15 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   the best moments, a full moon, sudden changes of temperature, rain that stops, clearing skies and long spells.
   Of the days that aren't sure yet, they tell when a storm or a hurricane has become likely, and when a fine day
   has turned into a rainy one, or the other way round. In English and Italian, with a switch for each (`[alerts]`
-  in the settings file). The notifications need PengVIn-fixes 0.3.3-f2; without it they are cards on the
-  right (#18, #22).
+  in the settings file). The notifications need a PengVIn that lets mods show them; with any other they are cards on
+  the right (#18, #22).
 - Weather+ has a red dot after an alert until you open it, and a page with the alerts of today and
   yesterday (#18).
 - Weather+ has tabs at the bottom, changed with LB and RB (L1 and R1 on a PlayStation pad), or Q and E on a
   keyboard, which the game doesn't get while the app is open: the weather, the temperature of the next 24 hours
   as a line, the sun and moon on their ways over the sky with the game's date, the best moments of today and
   tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon. With
-  PengVIn-fixes the game's help of buttons names the two while the app is open (#19, #22, #26).
+  a PengVIn that can do that, the game's help of buttons names the two while the app is open (#19, #22, #26).
 - The best moments are of 21 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
   sunset, mist at dawn, sun between showers, a cool evening after a hot day, a perfect day, the calm before a
   storm, fog in the city, moonrise, the sky after a storm, a full moon, and four rare ones: big clouds at sunset,

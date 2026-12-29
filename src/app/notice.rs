@@ -1,6 +1,6 @@
 //! How an alert is shown. There are three ways, each for where the one before it can't be had:
 //!
-//! - the notification of the game's phone at the bottom right, which PengVIn-fixes (0.3.3-f2) has the
+//! - the notification of the game's phone at the bottom right, which a PengVIn that can do it has the
 //!   phone's own script make: `start` of its `calls` table with [`NOTE`], which any other PengVIn refuses;
 //! - a card of the game's, as it has for its tips, made with the game's own functions as VISE does it
 //!   (MIT, `docs/ui/hud.md`), for game 1.0.2.1 alone;
@@ -136,7 +136,7 @@ impl Notices {
                 self.asked = Some(Asked { id, notice, since: now, up: false });
                 return false;
             }
-            log!("alerts: this PengVIn can't show notifications of the phone's (PengVIn-fixes 0.3.3-f2 or newer can): they are cards");
+            log!("alerts: this PengVIn can't show notifications of the phone's: they are cards");
             self.way = Way::Card;
         }
         self.show_otherwise(&notice);

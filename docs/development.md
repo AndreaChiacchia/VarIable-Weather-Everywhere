@@ -150,6 +150,6 @@ Set `dev = 0` again for normal play.
 
 1. Set the version in `Cargo.toml` and `mod.toml`, run a build so that `Cargo.lock` follows, and add
    the version to `CHANGELOG.md`.
-2. Run `scripts/package.sh`.
+2. Run `scripts/package.sh`. It uses exactly the versions in `Cargo.lock`, and stops if that doesn't match `Cargo.toml`.
 3. Tag the commit `v<version>`, and add the ZIP and its `.sha256` from `dist/` to the release on
    GitHub. Where GitHub Actions runs, `.github/workflows/pengvin.yml` builds and adds them by itself.

@@ -63,8 +63,8 @@ struct PhoneApp {
 
 /// [`PhoneApp::flags`]: the mark of something new on its tile.
 const MARK: u32 = 2;
-/// The same: it has [`PhoneApp::tab_before`] and [`PhoneApp::tab_after`]. Only of PengVIn-fixes, from
-/// 0.3.3-f2; any other refuses the app with it.
+/// The same: it has [`PhoneApp::tab_before`] and [`PhoneApp::tab_after`]. Only for a PengVIn
+/// that knows this flag; any other refuses the app with it.
 const TABS: u32 = 0x4000_0000;
 /// The size of the app for a PengVIn without them.
 const BEFORE_TABS: usize = offset_of!(PhoneApp, on_rotated);

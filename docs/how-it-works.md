@@ -418,8 +418,8 @@ place, so there is never half of one. The log has a line for each change.
 **LB and RB** aren't among the presses the phone gives an app, and left and right are for what is on a page. So
 the mod asks PengVIn for the keys and a pad's buttons as well (`set_pad_keys`, `on_key`), which come before the
 phone and the game get them. While the app is open it takes those two, and Q and E. What the two do it tells
-PengVIn as well (`tab_before`, `tab_after`), which puts them in the game's help of buttons: PengVIn-fixes from
-0.3.3-f2, others leave that out. PengVIn keeps a press that a
+PengVIn as well (`tab_before`, `tab_after`), which puts them in the game's help of buttons if it knows these two.
+With any other the help leaves them out. PengVIn keeps a press that a
 mod has taken from the game until the button is up again. Whether the app is open it asks the phone, for each
 press: a menu that comes up closes the app there at once, while the app is only told on the script's next tick,
 and there is none in a pause. All others, and these while the app is closed, go on to the game as ever.
@@ -453,8 +453,8 @@ was, and a winter's first cold front. The season goes on over any save, so each 
 
 How one is shown is in `src/app/notice.rs`. There are three ways, each where the one before can't be had:
 
-1. **A notification of the phone.** PengVIn-fixes has the phone's own script show one, as it does for a call
-   of an unknown number, and puts the title, the words and the picture in. It is asked for with a flag on
+1. **A notification of the phone.** A PengVIn that can do it has the phone's own script show one, as it does for
+   a call of an unknown number, and puts the title, the words and the picture in. It is asked for with a flag on
    `start` of PengVIn's `calls` table, which any other PengVIn refuses. If the phone hasn't shown one after 15
    seconds of play it is taken back, and after two of those the mod doesn't ask again. Nothing of it is in the save.
 2. **A card of the game's**, as it has for its tips, made with the game's own functions as VISE does it.
@@ -469,7 +469,7 @@ which way it was shown.
 
 Sleeping makes the game's clock jump, and so do loaded saves and missions. They are told apart by who
 moves the clock: scripts do it with a few commands (`SET_CLOCK_TIME`, `ADD_TO_CLOCK_TIME` and others),
-and a load, as far as the decompiled scripts show, without them. The mod watches those calls too and
+and a load, as far as is known, without them. The mod watches those calls too and
 adds up how far each one moved the clock. Once it has rested for half a second and the screen is light
 again (or for three seconds in plain sight), and no mission flag and no loading screen, that time was
 skipped: the mod's clock goes on by as much at once, and the weather is the one the plan has there. On a dark
