@@ -17,6 +17,7 @@ pub const LAYER: u32 = 0xEA72_B4DB;
 /// From none to all of it.
 const GROW_MS: u64 = 15_000;
 const EVERY_MS: u64 = 100;
+const LINE_MS: u64 = 5_000;
 /// How much of what falls is hail, at the most: the rest is the rain that the sounds go by.
 pub const MOST: f32 = 0.85;
 /// From here on it sounds as hail does.
@@ -45,12 +46,14 @@ pub struct Hail {
     /// The number of the layer, while it is there.
     ours: Option<i32>,
     strength: f32,
-    /// Since when it should hail (ms).
+    /// Since when it should hail, and then since when the layer is there (ms).
     since: Option<u64>,
     last: u64,
     again: u64,
     /// The last thing that kept it away, once in the log.
     logged: Option<String>,
+    /// The last one of [`Self::to_log`].
+    line: Option<(u64, u64)>,
 }
 
 impl Hail {
@@ -64,7 +67,7 @@ impl Hail {
             return None;
         }
         self.last = now;
-        let since = *self.since.get_or_insert(now);
+        self.since.get_or_insert(now);
         let Some(there) = place.layer() else { return want.then(|| self.once("the game doesn't tell what lies over its sky, so there is none".into())).flatten() };
         let lost = self.ours.is_some_and(|ours| ours != there);
         if lost {
@@ -77,8 +80,9 @@ impl Hail {
             *self = Hail::default();
             return Some("it stops".into());
         }
-        let strength = (now.wrapping_sub(since) as f32 / GROW_MS as f32 * MOST).clamp(0.01, MOST);
         if self.ours.is_some() {
+            let grown = now.wrapping_sub(self.since.unwrap_or(now)) as f32 / GROW_MS as f32;
+            let strength = (grown * MOST).clamp(0.01, MOST);
             if strength != self.strength {
                 self.strength = strength;
                 place.strength(strength);
@@ -92,6 +96,9 @@ impl Hail {
         if now < self.again {
             return None;
         }
+        // It grows from here, after another layer too.
+        self.since = Some(now);
+        let strength = 0.01;
         place.put(LAYER);
         place.strength(strength);
         match place.layer().filter(|&n| n >= 0) {
@@ -104,6 +111,13 @@ impl Hail {
                 self.once("the game doesn't take its layer for it".into())
             }
         }
+    }
+
+    /// The share of the hail in what falls, for the log: now and then, in the first two minutes of it.
+    pub fn to_log(&mut self, now: u64) -> Option<f32> {
+        let since = self.since.filter(|_| self.ours.is_some())?;
+        let line = now.wrapping_sub(since) / LINE_MS;
+        (line > 0 && line <= 24 && self.line.replace((since, line)) != Some((since, line))).then_some(self.strength)
     }
 
     /// Whether so much hail falls that it is to be heard.
@@ -244,6 +258,16 @@ mod tests {
     }
 
     #[test]
+    fn the_log_tells_of_the_rain_under_it_for_two_minutes() {
+        let (mut h, mut g) = (Hail::default(), Game::default());
+        let lines = (0..3_000).filter(|t| {
+            h.tick(true, t * 100, &mut g);
+            h.to_log(t * 100).is_some()
+        });
+        assert_eq!(lines.count(), 24);
+    }
+
+    #[test]
     fn the_games_sounds_are_asked_for_until_they_are_there() {
         let mut s = Sounds::default();
         assert!(!s.there(0, || false) && !s.there(5_000, || false) && s.there(5_100, || true));
@@ -338,8 +362,11 @@ mod tests {
         assert_eq!(run(&mut h, &mut g, 0), 1);
         assert_eq!(g.layer, Some(5));
         g.layer = None;
-        run(&mut h, &mut g, 300);
-        assert_eq!(g.layer, Some(77));
+        // It grows then, however long it waited.
+        h.tick(true, 30_000, &mut g);
+        assert_eq!((g.layer, g.strength), (Some(77), 0.01));
+        run(&mut h, &mut g, 301);
+        assert_eq!((g.layer, g.strength), (Some(77), MOST));
         // The phone comes up and has its own.
         g.layer = Some(9);
         run(&mut h, &mut g, 600);

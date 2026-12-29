@@ -1256,6 +1256,10 @@ impl Runtime {
             let rain = self.eng.rain_now().map_or(String::new(), |r| format!(" (rain at the camera: {r:.2})"));
             log!("hail: {line}{rain}");
         }
+        if let Some(share) = self.hail.to_log(now) {
+            let (rain, sounds) = (self.eng.rain_now(), if self.hail_trace.is_on() { "hail" } else { "rain" });
+            log!("hail: {:.0}% of what falls, rain at the camera {}, sounding as {sounds}", share * 100.0, rain.map_or("-".into(), |r| format!("{r:.2}")));
+        }
         // Its sounds, where the game has them.
         let heard = want && self.hail.is_heard();
         if !heard && !self.hail_trace.is_on() {
