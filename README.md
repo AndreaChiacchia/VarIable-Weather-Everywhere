@@ -1,29 +1,39 @@
 # Weather Evolved
 
-Seasons, storms that build up and pass, and a weather app on the phone whose forecast comes true.
+**Seasons with moods of their own, storms that build up and pass, and a weather app on the phone whose forecast
+comes true.**
 
 ![Weather+ on the phone: a thunderstorm now, the next seven days, the best moments of today, and the moon](docs/readme-weather-plus.jpg)
 
-Left alone, the game barely changes its weather: it goes by the story chapter you are in, and most
-playthroughs see sun, sun and more sun. **Weather Evolved** makes all the weather in free roam, from the first
-chapter on, for the game on Linux under **PengVIn**. Missions keep their own.
+You check the phone: a storm at six, and a clear sunset after it. So you take the convertible out now, and are back
+under a roof when the first thunder rolls in. At six.
 
-It is built on [VarIable Weather Everywhere][original] by **Adstar123**, and has been changed since
-24 December 2026: [what is from there, and what is new](#the-original-mod).
+Left alone, the game goes by the story chapter you are in, and most playthroughs see sun, sun and more sun.
+**Weather Evolved** runs a climate of its own in free roam instead, from the first chapter on. It draws the weather days
+ahead, by season, hour and the sky before it, and everything on your phone reads from that same plan.
+
+**[Download][download]** · [Install](#install) · [Settings](#settings) · [The mod in short][overview]
+
+For the game on **Linux**, under [PengVIn][pengvin] 0.3.2 or newer. In English and Italian. Story mode only.
+
+Built on [VarIable Weather Everywhere][original] by **Adstar123**, and changed since 24 December 2026:
+[what is from there, and what is new](#the-original-mod). On Windows, use the original.
 
 ## Main features
 
-* **[Seasons](#seasons).** Winter, spring, summer and autumn follow each other, each with its own weather, warmth
-  and length of the day, and with a mood that changes from year to year.
-* **All 139 weathers the game has for free roam, and its sandstorm**, of 24 kinds, from high pressure to sea fog and
-  hurricanes. About one in three is a mix of two, such as 60% clouds and 40% overcast, or a storm with the sun beside it.
-* **One sky grows out of the other.** Clouds mostly come before rain, and storms build up slowly, or now and then
-  straight out of a blue sky. The whole sky fades, and a typical change takes about 6 minutes of play.
-* **A forecast you can go by.** The weather is planned ahead. Today and tomorrow are sure, hour by hour. The six
-  days after them may still change, and tell honestly how likely rain and storms are.
-* **[Weather+](#weather-the-app-on-the-phone)**, an app of its own on the phone. In Italian it is Meteo+.
-* **Alerts** on the phone before rain, storms, heat and fog, hours before a hurricane, and just before a good
-  sunset or a night for the stars.
+* **[A forecast you can plan by](#how-it-works).** Today and tomorrow are sure, hour by hour. The six days after them may
+  still change, and the app tells honestly how sure each one is.
+* **[Four seasons](#seasons)**, each with its own weather, warmth and length of the day.
+* **[Moods](#the-mood-of-a-season).** One autumn is foggy and grey, the next one sunny and late. No two years are alike.
+* **[Weather+](#weather-the-app-on-the-phone)**, a full weather app on the phone: rain by the hour, seven days, temperature,
+  sun and moon, alerts and settings.
+* **[Best moments](#best-moments).** The app looks through the plan and picks what is worth being outside for, from beach
+  weather to a night full of stars.
+* **[Alerts](#alerts)** before rain, storms, heat and fog, hours before a hurricane, and just before a good sunset.
+* **One sky grows out of the other.** Clouds mostly come before rain, and storms build up slowly, or now and then straight
+  out of a blue sky. The whole sky fades, and a typical change takes about 6 minutes of play.
+* **All 139 weathers the game has for free roam, and its sandstorm**, of 24 kinds. About one in three is a mix of two,
+  such as a storm with the sun beside it.
 * **It fits into the game.** The weather moves on while you sleep, carries on where it was when you load a save or
   restart, and steps aside for missions.
 
@@ -45,9 +55,6 @@ The figures are from 4,000 simulated years. A stormy day has a storm or heavy ra
 
 * **Odds, not rules.** Rain, storms and sun can come at any time of the year. A season only makes them likelier or
   rarer, and one goes over into the next within a few days.
-* **No two years are alike.** Each season has [a mood of its own][moods]: stormy or calm, sunny or grey, foggy, showery,
-  hazy, early or late, and more, also two at once. The app tells what stands out, such as "High cloud cover" and
-  "Frequent fog". Some years are busier with hurricanes than others.
 * **A time of hurricanes**, from late summer to the middle of autumn. Over a year there is one about every 85 hours
   of play. Sandstorms are a bit rarer, and come mostly in summer.
 * **The days get longer and shorter.** The sun rises at 7:10 and sets at 17:45 in the middle of winter, and at 6:40
@@ -55,20 +62,52 @@ The figures are from 4,000 simulated years. A stormy day has a storm or heavy ra
 
 You can change how long they are and which one is first, or turn them off.
 
+### The mood of a season
+
+No two winters are the same, and no two summers. Each season gets a mood of its own, out of eleven ways to differ from
+the others of its name, and they combine: an autumn can be foggy, a bit stormy and late, all at once. The season's page in
+Weather+ tells what stands out. For example:
+
+| In the app | What you get |
+|---|---|
+| **High tropical activity** | A year with about two hurricanes, and more tropical storms |
+| **Frequent lightning** | More thunder and lightning, and less rain |
+| **Frequent fog** | Misty mornings and foggy nights, twice as many as usual |
+| **Frequent cold fronts** | A winter of rain bands, with clear, cool days behind them |
+| **Persistent heat haze** | A summer of heavy, hazy heat, and more sandstorms |
+| **Towering clouds** | Big, broken clouds, half as much again as usual |
+| **Abundant sunshine**, **High cloud cover** | A sunny season, or a grey one |
+| **Early onset**, **Late onset** | Its weather comes days before the calendar says so, or after |
+
+About four seasons in ten stand out for one thing and three for two. The rest are like most, so that the odd ones feel
+special. [All of the moods][moods].
+
+This is one year, played by the mod's own engine without the game, with a sign for each day:
+
+| Season | In the app | Days 1 to 14 |
+|---|---|---|
+| **Winter** | | 🌦️ ☀️ ☀️ ☀️ ⛅ 🌦️ ☀️ ⛈️ 🌦️ ⛈️ 🌦️ 🌦️ 🌦️ ⛈️ |
+| **Spring** | Late onset | 🌦️ 🌦️ 🌦️ 🌦️ ⛅ ☀️ 🌧️ ☀️ 🌦️ 🌦️ ⛅ ⛈️ ⛈️ ⛅ |
+| **Summer** | High tropical activity, early onset | 🌦️ ⛈️ ⛈️ ☀️ ⛅ ⛈️ ⛈️ 🌀 🌧️ ☀️ 🌧️ ☀️ ⛈️ ⛈️ |
+| **Autumn** | Abundant sunshine, high tropical activity | ☁️ ☀️ 🌦️ ⛅ ☀️ ☀️ ⛈️ ⛈️ ⛈️ 🌧️ ⛈️ ⛈️ 🌦️ ⛈️ |
+
+🌀 is a hurricane and ⛈️ a storm or heavy rain at some time of the day, 🌧️ rain for most of the daytime, and 🌦️ an hour of
+rain or more. A day gets the sign of its strongest weather, so one with a storm may well have sun in it too.
+
 ## Weather+, the app on the phone
 
 ![A hurricane warning, the temperature of the next 24 hours, the alerts and the settings](docs/readme-tabs.jpg)
 
-The app is on the phone in place of the game's own Weather app, or beside it if your PengVIn can't swap them. LB and
-RB turn its tabs (L1 and R1 on a PlayStation pad, Q and E on a keyboard).
+The app is on the phone beside the game's own Weather app, or in its place with a PengVIn that can swap them. LB and RB
+turn its tabs (L1 and R1 on a PlayStation pad, Q and E on a keyboard).
 
 | Tab | What it has |
 |---|---|
 | **Weather** | The weather now and what it is a mix of, when the rain stops or the next one starts, the next 24 hours, the next seven days, the season, and a warning a day ahead of a hurricane |
 | **Temperature** | The next 24 hours as a line, with the highest and the lowest |
 | **Sun and moon** | Where they are on their ways over the sky, sunrise and sunset, how long the day is, and how the moon looks through the night |
-| **Best moments** | The best of today and tomorrow, of 21 kinds: a perfect day, beach weather, a clear sunset, stars, the calm before a storm, and rare ones such as sea fog at dawn |
-| **Alerts** | Those of today and yesterday |
+| **Best moments** | The best of today and tomorrow, of 21 kinds ([below](#best-moments)) |
+| **Alerts** | Those of today and yesterday ([below](#alerts)) |
 | **Settings** | How the weather plays, and a switch for each kind of alert |
 
 In the seven days, a line by each day tells how sure it is: straight for one that is sure, and the wavier it is, the
@@ -76,9 +115,31 @@ more it may still change. When a season is over, a summary tells how it was, day
 
 The pictures here are drawn by the app's own code, with example weather.
 
+### Best moments
+
+A plan that comes true can tell you what not to miss. The app picks the best of today and tomorrow, about four a day, with
+the time to be there:
+
+* **For the day:** a perfect day, beach weather, a top-down drive, sun between showers, cosy rain, a cool evening walk.
+* **For the sky:** a clear or colourful sunrise or sunset, a moonrise, stargazing, a full moon night, mist at dawn.
+* **For the drama:** a lightning show, the calm before the storm, the sky after it, neon on wet streets, a moody city in the
+  fog.
+* **Rare ones:** big clouds at sunset, about once in 35 in-game days. A sunset after a sandstorm, once in 125. A night lost
+  in the fog, once in 130. Sea fog at dawn, once in 160.
+
+[When there is one of each][moments].
+
+### Alerts
+
+You don't have to open the app to know. A short alert tells of rain and storms before they come, a hurricane hours ahead,
+heat, fog, the end of the rain and a sky that clears, what tomorrow will be like, a new season, and the two most special
+moments of a day. The likely storms of the days ahead come with their chance: "Friday, 60% chance".
+
+They wait while you are in a mission, and each kind has [a switch of its own][alerts].
+
 ## How it works
 
-The weather comes in **spells** of 20 minutes to 3 hours of play. A spell sets which weathers are likely:
+Nothing here is a fixed preset or a playlist. The weather comes in **spells** of 20 minutes to 3 hours of play. A spell sets which weathers are likely:
 
 | Spell | Share of the time | What it is like |
 |---|---|---|
@@ -105,17 +166,19 @@ how it plays, and [how it works][how] what the mod does inside the game.
 
 ## Install
 
-You need PengVIn 0.3.2 or newer. An older one with native mods runs the mod too, but without Weather+,
-and before 0.3.1 also without the phone's forecast and the sleep. The alerts look like the phone's own
-notifications with PengVIn-fixes 0.3.3-f2 or newer, and are cards on the right without it.
+You need Linux and [PengVIn][pengvin] 0.3.2 or newer. (An older one with native mods runs the weather too, but without
+Weather+ and its alerts.)
 
-1. Unpack `WeatherEvolved-<version>-pengvin.zip` and copy the `WeatherEvolved` folder into your mods
+1. [Download][download] `WeatherEvolved-<version>-pengvin.zip`, unpack it and copy the `WeatherEvolved` folder into your mods
    folder.
 2. Turn the mod on in **PengVIn Launcher → Mods** (new mods start off).
 3. If your PengVIn has a stuck weather watchdog, turn it off (`weather_watchdog = false` under
    `[title]` in PengVIn's config). It lets go of any weather held for two minutes, which is what this
    mod does.
-4. Start the game.
+4. Start the game, and open Weather+ on the phone.
+
+The alerts are cards at the right of the screen. With a PengVIn that lets mods show notifications on the phone, they are
+the phone's own.
 
 **To update**, replace the files in that folder, but keep your own `WeatherEvolved.ini` if you
 changed it: the one in the ZIP has the default settings. A setting your file doesn't have yet gets its
@@ -257,10 +320,13 @@ GPL-3.0-or-later, as the original (see [LICENSE][licence]).
 Offline story mode only. This contains no game files or game code.
 
 [original]: https://github.com/Adstar123/VarIable-Weather-Everywhere
+[download]: https://github.com/AndreaChiacchia/weather-evolved/releases/latest
+[pengvin]: https://radicle.network/nodes/oak.radicle.garden/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b
 [overview]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/overview.md
 [weather]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md
 [seasons]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-seasons
 [moods]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-mood-of-a-season
+[moments]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#best-moments
 [alerts]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#alerts
 [names]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#names-of-the-weathers
 [schedule]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-schedule
