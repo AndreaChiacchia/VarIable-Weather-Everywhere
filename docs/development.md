@@ -1,5 +1,7 @@
 # Development
 
+[overview.md](overview.md) has the mod in short: how it works, the rules that must hold, and where to change what.
+
 ## Building
 
 On Linux it needs only Rust:

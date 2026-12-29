@@ -1,64 +1,107 @@
-# VarIable Weather Everywhere
+# Weather Evolved
 
-![A forced hurricane: flooded street, debris in the wind, dark storm sky](docs/hurricane.jpg)
+Seasons, storms that build up and pass, and a weather app on the phone whose forecast comes true.
 
-More weather, and more varied weather, for a game running on Linux under **PengVIn**. Left alone, the
-game barely changes its weather: it picks each day's from the season of the story chapter you are in,
-and most playthroughs see sun, sun and more sun. This mod brings its own weather to free roam, from
-the first chapter on, and leaves missions alone.
+![Weather+ on the phone: a thunderstorm now, the next seven days, the best moments of today, and the moon](docs/readme-weather-plus.jpg)
 
-This is a modified version of [VarIable Weather
-Everywhere](https://github.com/Adstar123/VarIable-Weather-Everywhere) by **Adstar123**, changed since
-24 December 2026. It starts from the original's version 0.2.3 and has its own version numbers from
-1.0.0 on. [What is different](#what-is-different-from-the-original) and [who made what](#credits) are
-below.
+Left alone, the game barely changes its weather: it goes by the story chapter you are in, and most
+playthroughs see sun, sun and more sun. **Weather Evolved** makes all the weather in free roam, from the first
+chapter on, for the game on Linux under **PengVIn**. Missions keep their own.
 
-## What you get
+It is built on [VarIable Weather Everywhere][original] by **Adstar123**, and has been changed since
+24 December 2026: [what is from there, and what is new](#the-original-mod).
 
-The weather comes in **spells** of 20 minutes to 3 hours of play:
+## Main features
+
+* **[Seasons](#seasons).** Winter, spring, summer and autumn follow each other, each with its own weather, warmth
+  and length of the day, and with a mood that changes from year to year.
+* **All 139 weathers the game has for free roam**, of 24 kinds, from high pressure to sea fog and hurricanes. About one
+  in three is a mix of two, such as 60% clouds and 40% overcast, or a storm with the sun beside it.
+* **One sky grows out of the other.** Clouds mostly come before rain, and storms build up slowly, or now and then
+  straight out of a blue sky. The whole sky fades, and a typical change takes about 6 minutes of play.
+* **A forecast you can go by.** The weather is planned ahead. Today and tomorrow are sure, hour by hour. The six
+  days after them may still change, and tell honestly how likely rain and storms are.
+* **[Weather+](#weather-the-app-on-the-phone)**, an app of its own on the phone. In Italian it is Meteo+.
+* **Alerts** on the phone before rain, storms, heat and fog, hours before a hurricane, and just before a good
+  sunset or a night for the stars.
+* **It fits into the game.** The weather moves on while you sleep, carries on where it was when you load a save or
+  restart, and steps aside for missions.
+
+## Seasons
+
+![A winter, a summer and an autumn in Weather+, and the summary of a summer](docs/readme-seasons.jpg)
+
+A season lasts two in-game weeks, which is about 28 hours of play. The first is that of your story chapter, and from
+there they go on by themselves.
+
+| Season | What it is like | Time with open sky | Stormy days of 14 | Daytime highs |
+|---|---|---|---|---|
+| **Winter** | Mostly fair, and easy to foretell. Now and then a cold front: a band of rain, then clear, cool days | 43% | 2 | 25 to 28 °C |
+| **Spring** | Mild and changeable: showers, and sun in between | 34% | 4 | 28 to 29 °C |
+| **Summer** | Hot, with sudden storms straight out of the sun, and a heat wave in some years | 36% | 7 | 32 to 34 °C |
+| **Autumn** | The wettest, often grey and hard to foretell, with late, warm days in some years | 26% | 6 | 29 to 32 °C |
+
+The figures are from 4,000 simulated years. A stormy day has a storm or heavy rain at some time.
+
+* **Odds, not rules.** Rain, storms and sun can come at any time of the year. A season only makes them likelier or
+  rarer, and one goes over into the next within a few days.
+* **No two years are alike.** Each season has [a mood of its own][moods]: stormy or calm, sunny or grey, foggy, showery,
+  hazy, early or late, and more, also two at once. The app tells what stands out, such as "High cloud cover" and
+  "Frequent fog". Some years are busier with hurricanes than others.
+* **A time of hurricanes**, from late summer to the middle of autumn. Over a year there is one about every 85 hours
+  of play.
+* **The days get longer and shorter.** The sun rises at 7:10 and sets at 17:45 in the middle of winter, and at 6:40
+  and 20:10 in the middle of summer.
+
+You can change how long they are and which one is first, or turn them off.
+
+## Weather+, the app on the phone
+
+![A hurricane warning, the temperature of the next 24 hours, the alerts and the settings](docs/readme-tabs.jpg)
+
+The app is on the phone in place of the game's own Weather app, or beside it if your PengVIn can't swap them. LB and
+RB turn its tabs (L1 and R1 on a PlayStation pad, Q and E on a keyboard).
+
+| Tab | What it has |
+|---|---|
+| **Weather** | The weather now and what it is a mix of, when the rain stops or the next one starts, the next 24 hours, the next seven days, the season, and a warning a day ahead of a hurricane |
+| **Temperature** | The next 24 hours as a line, with the highest and the lowest |
+| **Sun and moon** | Where they are on their ways over the sky, sunrise and sunset, how long the day is, and how the moon looks through the night |
+| **Best moments** | The best of today and tomorrow, of 20 kinds: a perfect day, beach weather, a clear sunset, stars, the calm before a storm, and rare ones such as sea fog at dawn |
+| **Alerts** | Those of today and yesterday |
+| **Settings** | How the weather plays, and a switch for each kind of alert |
+
+In the seven days, a line by each day tells how sure it is: straight for one that is sure, and the wavier it is, the
+more it may still change. When a season is over, a summary tells how it was, day by day.
+
+The pictures here are drawn by the app's own code, with example weather.
+
+## How it works
+
+The weather comes in **spells** of 20 minutes to 3 hours of play. A spell sets which weathers are likely:
 
 | Spell | Share of the time | What it is like |
 |---|---|---|
-| **Fair** | about 23% | Settled: long sunny or clear stretches, with a few clouds or some haze passing through |
+| **Fair** | about 23% | Long sunny or clear stretches, with a few clouds or some haze passing through |
 | **Light** | about 18% | Sun and clouds by turns |
 | **Changeable** | about 34% | Anything from sunny breaks to thunderstorms |
 | **Storm system** | about 17% | Overcast, rain, thunder, storms, now and then a hurricane |
-| **Long spell** | about 8% | Rare: rain, grey skies or sun that settles in for half an in-game day to two |
+| **Long spell** | about 8% | Rare: rain, grey skies or sun for half an in-game day to two |
 
-* **Seasons of its own.** Winter, spring, summer and autumn follow each other, two in-game weeks each. They only shift
-  the odds: winter has the most sun and now and then a cold front, summer sudden storms and some heat waves, autumn
-  long rain and a forecast that is hard to trust. Rain, storms and sun stay possible at any time, one season goes over into the next,
-  and no two years are alike. The sun rises and sets by them too, from 17:45 in the middle of winter to 20:29 in the
-  middle of summer.
+1. **It draws.** Each next weather is drawn by the odds of the spell, the season, the hour of the day and the sky
+   before it: mist towards dawn, haze at midday, thunderstorms in the afternoon.
+2. **It plans.** What it draws becomes a plan, days ahead, by the game's clock. The app, the alerts and a night's
+   sleep all read that plan, so what they tell is what comes, unless a mission takes the sky.
+3. **It moves the sky.** Frame by frame, the mod moves the game's own weather along the plan. When a mission sets its
+   weather, it lets go, and fades back to the plan afterwards.
 
-* **No two spells are the same.** Each next weather is drawn, not taken from a list. The time of day counts:
-  mist towards dawn, haze at midday, thunderstorms in the afternoon.
-* **One sky grows out of the other.** Clouds mostly come before rain, and rain mostly eases off before the sun is
-  back. Storms build up slowly, or now and then grow straight out of a blue sky.
-* **Slow, smooth changes.** The whole sky fades, over 2.5 to 24 minutes, mostly about 6.
-* **Mixes.** About one weather in three is two at once, such as 60% clouds and 40% overcast, and the
-  shares wander while it lasts. A storm is mostly seen over a part of the sky, with the sun beside it.
-* **Every version the game has of a weather**: those for a season come in it, and the general, cool, thin and thick
-  ones all year, whatever the chapter.
-* **The phone's Weather app forecasts it**, for the next five hours and for tomorrow. The mod plans
-  its weather ahead and keeps to the plan.
-* **An app of its own, Weather+**, on the phone instead of the game's or beside it: what the weather is
-  a mix of, when it rains and how much, the next 24 hours, the next seven days, and a warning a day ahead of a
-  hurricane. Tomorrow is sure, hour by hour. The six days after it may still change, each more than the one
-  before, much in some weeks and hardly in others: a line by each day is calm or wavy for how sure it is. They
-  have a chance of rain and storms that holds. It has tabs for the temperature, the sun and moon, the best
-  moments of the day (a perfect day, a sunset, the calm before a storm), the alerts and the settings, and a page
-  for the season: how far along it is, what it is like, and how the days get longer or shorter. In English,
-  and in Italian as Meteo+.
-* **Alerts** on the phone about an hour of the game's before rain, storms, heat or fog, hours before a
-  hurricane, and just before a good sunset or a night for the stars. In the evening they tell tomorrow's weather,
-  and in the days before when a storm has become likely or the forecast has changed. Each kind has a switch.
-* **It moves on while you sleep.** You wake up in the weather the forecast had for that hour.
-* **It carries on** where it was when you load a save or restart the game.
-* **Missions keep their own weather.** The mod steps aside for it, and comes back after the mission.
+One summer day of a simulation, 34 °C hot, with the hours at which the sky begins to turn:
 
-More about each of these, and how often each weather comes:
-[docs/weather.md](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md).
+> Thunder and rain → 02:10 Thunder → 05:20 Dark overcast → 07:30 Clouds → 10:50 High pressure and clouds → 15:40 Clouds →
+> 17:00 Sunny → 18:30 Sunny, and a thunderstorm that grows out of it → 22:20 Thunderstorm
+
+[The mod in short][overview] has more such days, and the figures of each season. [The weather][weather] tells all of
+how it plays, and [how it works][how] what the mod does inside the game.
 
 ## Install
 
@@ -66,7 +109,7 @@ You need PengVIn 0.3.2 or newer. An older one with native mods runs the mod too,
 and before 0.3.1 also without the phone's forecast and the sleep. The alerts look like the phone's own
 notifications with PengVIn-fixes 0.3.3-f2 or newer, and are cards on the right without it.
 
-1. Unpack `VarIableWeather-<version>-pengvin.zip` and copy the `VarIableWeather` folder into your mods
+1. Unpack `WeatherEvolved-<version>-pengvin.zip` and copy the `WeatherEvolved` folder into your mods
    folder.
 2. Turn the mod on in **PengVIn Launcher → Mods** (new mods start off).
 3. If your PengVIn has a stuck weather watchdog, turn it off (`weather_watchdog = false` under
@@ -74,28 +117,34 @@ notifications with PengVIn-fixes 0.3.3-f2 or newer, and are cards on the right w
    mod does.
 4. Start the game.
 
-**To update**, replace the files in that folder, but keep your own `VarIableWeather.ini` if you
+**To update**, replace the files in that folder, but keep your own `WeatherEvolved.ini` if you
 changed it: the one in the ZIP has the default settings. A setting your file doesn't have yet gets its
 default. The weather planned stays as it was ([when it doesn't](#settings)).
 
-**To uninstall**, delete the `VarIableWeather` folder, and `.pengvin/data/VarIableWeather/` in the
+**From VarIable Weather Everywhere**, or a version of this mod up to 1.1.0, which had that name: to keep your
+settings, copy your `VarIableWeather.ini` into the `WeatherEvolved` folder as `WeatherEvolved.ini`. Then delete the
+`VarIableWeather` folder, or the new mod stays off, and turn the new one on as in step 2. The weather planned starts
+afresh, this once.
+
+**To uninstall**, delete the `WeatherEvolved` folder, and `.pengvin/data/WeatherEvolved/` in the
 mods folder.
 
-On Windows, use [the original mod](https://github.com/Adstar123/VarIable-Weather-Everywhere). The code
-for it is still here, but this version hasn't been built or tried there:
-[docs/windows.md](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/windows.md).
+On Windows, use [the original mod][original]. The code for it is still here, but this version
+[hasn't been built or tried there][windows].
 
 ## Settings
 
-The last tab of Weather+ has those that change how it plays, and they count without a restart
-([more](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#settings-on-the-phone)).
-All of them are in `VarIableWeather.ini`, in the mod's folder, with a note on each. Change a value there, save,
-and restart the game.
+The last tab of Weather+ has those that change how it plays, and they count without a restart ([more][phone-settings]).
+All of them are in `WeatherEvolved.ini`, in the mod's folder, with a note on each. Change a value there, save, and
+restart the game.
 
 Today and tomorrow in the game are planned for sure, and that plan stays when you change the settings or
 update the mod. New spell, weather and mix settings count for the days after it, also those that turn something
 off (hurricanes, sunny breaks, a kind of spell, mixes, the seasons). To have all of it drawn anew at once, choose New forecast
-in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#files)) while the game is closed.
+in the settings of Weather+, or delete `WeatherEvolved.state` ([where it is](#files)) while the game is closed.
+
+<details>
+<summary><b>All settings</b></summary>
 
 | Setting | Default | |
 |---|---|---|
@@ -109,7 +158,7 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, a typical one about 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | Now and then a hurricane in a storm system: with the seasons about one in 85 hours of play. |
-| `seasons` | `1` | The mod's own [seasons](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-seasons). `0`: the same odds all year. |
+| `seasons` | `1` | The mod's own [seasons][seasons]. `0`: the same odds all year. |
 | `season_days` | `14` | How many in-game days a season lasts, 4 to 120. |
 | `first_season` | `chapter` | The one it begins with: that of your `chapter`, `winter`, `spring`, `summer`, `autumn` or `random`. Changing it begins the year anew. |
 | `sun_times` | `1` | Sunrise and sunset by the seasons. `0`: the game's own times. |
@@ -117,24 +166,31 @@ in the settings of Weather+, or delete `VarIableWeather.state` ([where it is](#f
 | `rain_fix` | `0` | `1`: for a game where rain weathers bring clouds but no rain. Under PengVIn it rains without it. |
 | `phone_forecast` | `1` | The phone's Weather app forecasts the mod's weather. `0`: the game's own forecast. |
 | `phone_app` | `1` | The mod's own app on the phone, Weather+. `0`: no such app. |
-| `alerts` | `1` | Alerts of the weather to come, with Weather+. `0`: none. The settings under it have a switch for each kind, from how many degrees on heat is told, and how they look ([the alerts](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#alerts)). |
+| `alerts` | `1` | Alerts of the weather to come, with Weather+. `0`: none. The settings under it have a switch for each kind, from how many degrees on heat is told, and how they look ([the alerts][alerts]). |
 | `sleep` | `1` | The weather moves on while you sleep or skip time. `0`: it waits for you. |
 | `schedule` | `1` | Keep a readable [schedule](#files) of the weather. `0`: no such file. |
-| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Shower (thin, summer)` ([all names](docs/weather.md#names-of-the-weathers)), or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |
-| `dev` | `0` | [Development mode](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md): keys to change the weather, and a detailed log. |
+| `force` | `none` | One weather all the time, such as `Thunderstorm` or `Shower (thin, summer)` ([all names][names]), or one mix, such as `Clouds 60% + Overcast 40%`. The plan waits until it is `none` again. |
+| `dev` | `0` | [Development mode][development]: keys to change the weather, and a detailed log. |
+
+</details>
 
 ## Files
+
+<details>
+<summary><b>The mod's files, its log and the weather it keeps</b></summary>
 
 All of these are in the mods folder:
 
 | File | |
 |---|---|
-| `VarIableWeather/VarIableWeather.ini` | The settings. |
+| `WeatherEvolved/WeatherEvolved.ini` | The settings. |
 | `.pengvin/logs/` | The mod's log. Look there first if something seems off. |
-| `.pengvin/data/VarIableWeather/VarIableWeather.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/weather.md#the-schedule)). |
-| `.pengvin/data/VarIableWeather/VarIableWeather.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
-| `.pengvin/data/VarIableWeather/VarIableWeather.alerts` | Which alerts were told for whole days, so that a restart doesn't tell them again. |
-| `.pengvin/data/VarIableWeather/VarIableWeather.days` | What the weather was like in this season and the last one, for Weather+'s page on how it was. |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it][schedule]). |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.alerts` | Which alerts were told for whole days, so that a restart doesn't tell them again. |
+| `.pengvin/data/WeatherEvolved/WeatherEvolved.days` | What the weather was like in this season and the last one, for the summary of a season in Weather+. |
+
+</details>
 
 ## Known limits
 
@@ -145,35 +201,30 @@ All of these are in the mods folder:
 * An older save loaded, from another day than any the mod has been in since the game was started, has the
   planned weathers at their times of day, but not on their dates.
 
-## What is different from the original
+## The original mod
 
-The original's fair spells hand the weather back to the game, and its changes use the game's own timed
-transition. On top of its version 0.2.3, this one has:
+Weather Evolved wouldn't be there without [VarIable Weather Everywhere][original] by **Adstar123**. From it come weather in
+spells, storm systems, stepping aside for missions, carrying on after a restart, and the groundwork inside the game.
+This version starts from its 0.2.3, and has version numbers of its own from 1.0.0 on. New in it are:
 
-* fair spells of its own, so that it controls all the weather in free roam, and light and long spells
-* seasons of its own, with moving sunrises and sunsets
+* seasons, with moving sunrises and sunsets
+* fair, light and long spells of its own, so that it makes all the weather in free roam (the original's fair spells
+  hand it back to the game)
 * ten more kinds of weather, all their versions, and mixes of two
-* fades that move the whole sky, each with its own length
-* a plan for the days ahead, with the phone's forecast, sleep and the schedule file following it
-* free roam told apart from missions by the game's mission flag
+* slow fades that move the whole sky, each with its own length
+* a plan for the days ahead, which the phone's forecast and the sleep go by
+* Weather+ and the alerts
 
-The [changelog](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/CHANGELOG.md)
-has the details.
+The [changelog][changelog] has the details.
 
-## Building and how it works
+## Building
 
-On Linux you need only Rust. `scripts/package.sh` runs the tests, builds the library and puts the
-mod's folder and its ZIP in `dist/`.
-[docs/development.md](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/development.md)
-has the rest, and
-[docs/how-it-works.md](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/docs/how-it-works.md)
-says what the mod does inside the game.
+On Linux you need only Rust. `scripts/package.sh` runs the tests, builds the library and puts the mod's folder and
+its ZIP in `dist/`. [Development][development] has the rest.
 
 ## Credits
 
-* **Adstar123** made [VarIable Weather
-  Everywhere](https://github.com/Adstar123/VarIable-Weather-Everywhere) (GPL-3.0-or-later), which this
-  is built on. The screenshot is from there too.
+* **Adstar123** made [VarIable Weather Everywhere][original] (GPL-3.0-or-later), which this is built on.
 * **hlriffel** wrote its Linux library for PengVIn, and **Coalmeow** the more realistic weather inside
   the spells (the original's pull request 7).
 * **AndreaChiacchia** made this version, with Claude Code.
@@ -201,7 +252,21 @@ Weather+ is drawn with **tiny-skia** (BSD-3-Clause), **ttf-parser** and **zune-j
 
 ## Licence
 
-GPL-3.0-or-later, as the original (see
-[LICENSE](https://github.com/AndreaChiacchia/VarIable-Weather-Everywhere/blob/main/LICENSE)).
+GPL-3.0-or-later, as the original (see [LICENSE][licence]).
 
 Offline story mode only. This contains no game files or game code.
+
+[original]: https://github.com/Adstar123/VarIable-Weather-Everywhere
+[overview]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/overview.md
+[weather]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md
+[seasons]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-seasons
+[moods]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-mood-of-a-season
+[alerts]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#alerts
+[names]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#names-of-the-weathers
+[schedule]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#the-schedule
+[phone-settings]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/weather.md#settings-on-the-phone
+[how]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/how-it-works.md
+[development]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/development.md
+[windows]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/windows.md
+[changelog]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/CHANGELOG.md
+[licence]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/LICENSE
