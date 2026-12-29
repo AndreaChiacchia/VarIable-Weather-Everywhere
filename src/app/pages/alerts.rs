@@ -28,7 +28,7 @@ pub(super) fn alerts_page(r: &Report) -> Layout<'_> {
     if page.blocks.is_empty() {
         let (title, words) = match r.alerts {
             Some(_) => (l.say("No alerts yet", "Ancora nessun avviso"), l.say("The next ones will be here.", "I prossimi saranno qui.")),
-            None => (l.say("Alerts are off", "Avvisi disattivati"), l.say("The mod's settings turn them on.", "Si attivano dalle impostazioni della mod.")),
+            None => (l.say("Alerts are off", "Avvisi disattivati"), l.say("They are turned on in the settings.", "Si attivano nelle impostazioni.")),
         };
         page.add(16.0, 150.0, None, move |c, y| {
             panel(c, y, 150.0, Some((title, HEAD)));
@@ -44,6 +44,9 @@ fn one(c: &mut Canvas, y: f32, r: &Report, told: &Told, today: bool) {
     let alert = &told.alert;
     if alert.topic.is_danger() {
         c.card(LEFT + 12.0, y + 12.0, 66.0, 66.0, ROUND, RED);
+    }
+    if let Icon::Season(season) = alert.icon {
+        c.card(LEFT + 12.0, y + 12.0, 66.0, 66.0, ROUND, (season_ink(season).0, 0.22));
     }
     c.icon(alert.icon, LEFT + 16.0, y + 16.0, 58.0);
     let at = r.time(told.at);

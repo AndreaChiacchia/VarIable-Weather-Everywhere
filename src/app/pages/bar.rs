@@ -1,20 +1,18 @@
-//! The bar at the bottom with the tabs: the one the player is on has its name, and left and right go on.
+//! The bar at the bottom with the tabs: the one the player is on has its name.
 
 use super::*;
 
 /// How high it is.
 pub(super) const TALL: f32 = 88.0;
 /// A tab without its name, and the ground of the one with it.
-const EACH: f32 = 52.0;
+const EACH: f32 = 42.0;
 const HIGH: f32 = 56.0;
-/// The arrows at both ends.
-const ARROW: f32 = 26.0;
 const GROUND: Ink = ([0x0A, 0x1C, 0x33], 1.0);
 /// The game's own red dot.
 const DOT: Ink = ([0xE6, 0x1F, 0x29], 1.0);
-const NAME: f32 = 24.0;
+const NAME: f32 = 22.0;
 /// The sign beside the name, and what is free around both.
-const BESIDE: f32 = 14.0 + 34.0 + 9.0 + 18.0;
+const BESIDE: f32 = 12.0 + 34.0 + 8.0 + 16.0;
 
 const fn sign(tab: Tab) -> Sign {
     match tab {
@@ -23,6 +21,7 @@ const fn sign(tab: Tab) -> Sign {
         Tab::Sky => Sign::Sunrise,
         Tab::Moments => Sign::Star,
         Tab::Alerts => Sign::Bell,
+        Tab::Settings => Sign::Gear,
     }
 }
 
@@ -33,6 +32,7 @@ const fn name(tab: Tab, l: Language) -> &'static str {
         Tab::Sky => l.say("Sun and moon", "Sole e luna"),
         Tab::Moments => l.say("Best moments", "Momenti"),
         Tab::Alerts => l.say("Alerts", "Avvisi"),
+        Tab::Settings => l.say("Settings", "Impostazioni"),
     }
 }
 
@@ -41,21 +41,18 @@ pub(super) fn paint(c: &mut Canvas, r: &Report, on: Tab) {
     c.rect(0.0, top, wide, TALL, GROUND);
     c.rect(0.0, top, wide, 2.0, glass(0.12));
     let middle = top + TALL / 2.0;
-    for (x, tip) in [(22.0, 14.0), (wide - 22.0, wide - 14.0)] {
-        c.line(&[(x, middle - 8.0), (tip, middle), (x, middle + 8.0)], glass(0.6), 3.0);
-    }
     let name = name(on, r.language);
     let long = c.font.width(name, NAME, Weight::Bold) + BESIDE;
-    // What is left goes between the tabs, and between them and the arrows.
+    // What is left goes between the tabs, and beside the first and the last.
     let n = Tab::ALL.len() as f32;
-    let gap = (wide - 2.0 * ARROW - (n - 1.0) * EACH - long) / (n + 1.0);
-    let mut x = ARROW + gap;
+    let gap = (wide - (n - 1.0) * EACH - long) / (n + 1.0);
+    let mut x = gap;
     for tab in Tab::ALL {
         let here = tab == on;
-        let (left, y) = (x + if here { 14.0 } else { 9.0 }, middle - 17.0);
+        let (left, y) = (x + if here { 12.0 } else { 4.0 }, middle - 17.0);
         if here {
             c.card(x, middle - HIGH / 2.0, long, HIGH, HIGH / 2.0, glass(0.2));
-            c.text(name, left + 43.0, middle - HIGH / 2.0, HIGH, NAME, Weight::Bold, Align::Left);
+            c.text(name, left + 42.0, middle - HIGH / 2.0, HIGH, NAME, Weight::Bold, Align::Left);
         }
         c.line_sign(sign(tab), left, y, glass(if here { 1.0 } else { 0.72 }));
         if tab == Tab::Alerts && !here && r.alerts.as_ref().is_some_and(|past| past.unseen) {
@@ -78,7 +75,8 @@ mod tests {
         for l in [Language::English, Language::Italian] {
             for tab in Tab::ALL {
                 assert!(art.font.has(name(tab, l)));
-                let (width, room) = (art.font.width(name(tab, l), NAME, Weight::Bold), WIDTH as f32 - 2.0 * ARROW - 4.0 * EACH - BESIDE);
+                // (With something free beside each of them.)
+                let (width, room) = (art.font.width(name(tab, l), NAME, Weight::Bold), WIDTH as f32 - 7.0 * 6.0 - 5.0 * EACH - BESIDE);
                 assert!(width <= room, "{}: {width} of {room}", name(tab, l));
             }
         }

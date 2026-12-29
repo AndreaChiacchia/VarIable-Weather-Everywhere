@@ -3,9 +3,11 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::report::{Change, Time};
+use super::outlook::Chances;
+use super::report::{Change, Sort, Time};
 use crate::brain::{Kind, joaat};
 use crate::moon::Phase;
+use crate::season::{Mood, Season};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Language {
@@ -65,11 +67,24 @@ impl Language {
         }
     }
 
+    pub const fn sandstorm(self) -> &'static str {
+        self.say("Sandstorm", "Tempesta di sabbia")
+    }
+
     /// A weather as part of a sentence, in a word or two: "drizzle".
     pub const fn noun(self, k: Kind) -> &'static str {
         match self {
             English => noun(k),
             Italian => italian(k)[1],
+        }
+    }
+
+    /// A weather's name where there is little room.
+    pub fn short_name(self, k: Kind) -> String {
+        match (self, k) {
+            // ("Tempesta" alone is the same as "Temporale" to a reader.)
+            (Italian, Kind::TropicalStorm) => "Tempesta trop.".into(),
+            _ => capital(self.noun(k)),
         }
     }
 
@@ -216,13 +231,46 @@ impl Language {
         }
     }
 
+    /// "From 20:30".
+    pub fn from(self, t: &Time) -> String {
+        match self {
+            English => format!("From {t}"),
+            Italian => capital(&How::From.with(t)),
+        }
+    }
+
     /// "Today, 24° to 31°".
     pub fn today(self, degrees: Option<(i32, i32)>) -> String {
-        let today = self.say("Today", "Oggi");
+        self.day_of(self.say("Today", "Oggi"), degrees)
+    }
+
+    pub fn tomorrow(self, degrees: Option<(i32, i32)>) -> String {
+        self.day_of(self.say("Tomorrow", "Domani"), degrees)
+    }
+
+    fn day_of(self, day: &str, degrees: Option<(i32, i32)>) -> String {
         match degrees {
-            None => today.into(),
-            Some((low, high)) if low == high => format!("{today}, {low}°"),
-            Some((low, high)) => format!("{today}, {low}° {} {high}°", self.say("to", "a")),
+            None => day.into(),
+            Some((low, high)) if low == high => format!("{day}, {low}°"),
+            Some((low, high)) => format!("{day}, {low}° {} {high}°", self.say("to", "a")),
+        }
+    }
+
+    /// How likely something is on a day: "Friday, 60% chance".
+    pub fn likely(self, day: &str, chance: f32) -> String {
+        match (self, self.percent(chance)) {
+            (English, percent) => format!("{day}, {percent} chance"),
+            (Italian, percent) if percent.starts_with('>') => format!("{day}, oltre il {}", &percent[1..]),
+            (Italian, percent) => format!("{day}, al {percent}"),
+        }
+    }
+
+    /// What a day is to be like, for a forecast that has changed: "Friday: rain". (Without "now", which reads as
+    /// if it were so already.)
+    pub fn day_is(self, day: &str, sort: Sort) -> String {
+        match (self, sort) {
+            (Italian, Sort::Sun) => format!("{day}: soleggiato"),
+            _ => format!("{day}: {}", sort.short_words(self)),
         }
     }
 
@@ -268,6 +316,178 @@ impl Language {
         format!("{} {day} {}", capital(self.weekday(weekday)), self.month(month))
     }
 
+    pub const fn season(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("Winter", "Inverno"),
+            Season::Spring => self.say("Spring", "Primavera"),
+            Season::Summer => self.say("Summer", "Estate"),
+            Season::Autumn => self.say("Autumn", "Autunno"),
+        }
+    }
+
+    pub const fn this_season(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("This winter", "Quest'inverno"),
+            Season::Spring => self.say("This spring", "Questa primavera"),
+            Season::Summer => self.say("This summer", "Quest'estate"),
+            Season::Autumn => self.say("This autumn", "Quest'autunno"),
+        }
+    }
+
+    pub const fn season_begins(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("Winter begins", "Inizia l'inverno"),
+            Season::Spring => self.say("Spring begins", "Inizia la primavera"),
+            Season::Summer => self.say("Summer begins", "Inizia l'estate"),
+            Season::Autumn => self.say("Autumn begins", "Inizia l'autunno"),
+        }
+    }
+
+    /// When a season comes that is `days` off, on that day: "Autumn from Sunday", or "Autumn in 8 days".
+    pub fn season_comes(self, season: Season, days: i64, weekday: &str) -> String {
+        let name = self.season(season);
+        match (self, days) {
+            (English, ..=1) => format!("{name} from tomorrow"),
+            (Italian, ..=1) => format!("{name} da domani"),
+            (English, 2..=6) => format!("{name} from {weekday}"),
+            (Italian, 2..=6) => format!("{name} da {}", weekday.to_lowercase()),
+            (English, _) => format!("{name} in {days} days"),
+            (Italian, _) => format!("{name} tra {days} giorni"),
+        }
+    }
+
+    /// What a season is known for, as a forecast puts it: "Frequent fog".
+    pub const fn mood(self, mood: Mood) -> &'static str {
+        match mood {
+            Mood::Stormy => self.say("High storm activity", "Temporali frequenti"),
+            Mood::Calm => self.say("Low storm activity", "Pochi temporali"),
+            Mood::Sunny => self.say("Abundant sunshine", "Ampio soleggiamento"),
+            Mood::Grey => self.say("High cloud cover", "Alta nuvolosità"),
+            Mood::Foggy => self.say("Frequent fog", "Nebbie frequenti"),
+            Mood::Showery => self.say("Frequent showers", "Rovesci frequenti"),
+            Mood::Hazy => self.say("Persistent heat haze", "Afa persistente"),
+            Mood::Tropical => self.say("High tropical activity", "Alta attività tropicale"),
+            Mood::Electric => self.say("Frequent lightning", "Alta attività elettrica"),
+            Mood::Crisp => self.say("Frequent cold fronts", "Fronti freddi frequenti"),
+            Mood::Mild => self.say("Few cold fronts", "Pochi fronti freddi"),
+            Mood::Dramatic => self.say("Towering clouds", "Nubi cumuliformi"),
+            Mood::Early => self.say("Early onset", "Inizio anticipato"),
+            Mood::Late => self.say("Late onset", "Inizio ritardato"),
+            Mood::Drizzly => self.say("Frequent drizzle", "Pioviggini frequenti"),
+        }
+    }
+
+    /// The page of a season that is over.
+    pub const fn season_summary(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("Winter summary", "Riepilogo inverno"),
+            Season::Spring => self.say("Spring summary", "Riepilogo primavera"),
+            Season::Summer => self.say("Summer summary", "Riepilogo estate"),
+            Season::Autumn => self.say("Autumn summary", "Riepilogo autunno"),
+        }
+    }
+
+    /// "Summer summary available".
+    pub fn season_summary_there(self, season: Season) -> String {
+        format!("{} {}", self.season_summary(season), self.say("available", "disponibile"))
+    }
+
+    pub const fn season_is_over(self, season: Season) -> &'static str {
+        match season {
+            Season::Winter => self.say("Winter has ended", "Inverno terminato"),
+            Season::Spring => self.say("Spring has ended", "Primavera terminata"),
+            Season::Summer => self.say("Summer has ended", "Estate terminata"),
+            Season::Autumn => self.say("Autumn has ended", "Autunno terminato"),
+        }
+    }
+
+    /// The sorts of days a season is counted in: sunny, cloudy, rainy, stormy.
+    const fn sort_of_day(self, sort: usize) -> &'static str {
+        match sort {
+            0 => self.say("sunny", "sole"),
+            1 => self.say("cloudy", "nuvole"),
+            2 => self.say("rainy", "pioggia"),
+            _ => self.say("stormy", "temporali"),
+        }
+    }
+
+    /// So many days of a sort: "7 sunny days", or "4 stormy" after others.
+    pub fn days_of(self, sort: usize, days: usize, first: bool) -> String {
+        let sort = self.sort_of_day(sort);
+        match (self, first, days) {
+            (English, true, 1) => format!("1 {sort} day"),
+            (English, true, _) => format!("{days} {sort} days"),
+            (English, false, _) => format!("{days} {sort}"),
+            (Italian, true, 1) => format!("1 giorno di {sort}"),
+            (Italian, true, _) => format!("{days} giorni di {sort}"),
+            (Italian, false, _) => format!("{days} di {sort}"),
+        }
+    }
+
+    /// Two sorts of days in few letters: "7 sunny days, 4 stormy".
+    pub fn few_days_of(self, (a, many): (usize, usize), (b, more): (usize, usize)) -> String {
+        match self {
+            English => format!("{}, {more} {}", self.days_of(a, many, true), self.sort_of_day(b)),
+            Italian => format!("{} {many}, {} {more}", capital(self.sort_of_day(a)), self.sort_of_day(b)),
+        }
+    }
+
+    /// Which day of so many it is: "day 10 of 14".
+    pub fn season_day(self, day: u32, days: u32) -> String {
+        format!("{} {day} {} {days}", self.say("day", "giorno"), self.say("of", "di"))
+    }
+
+    /// How much longer tomorrow is, or shorter: "4 min less tomorrow".
+    pub fn longer_tomorrow(self, minutes: i64) -> String {
+        let much = minutes.abs();
+        match (self, minutes) {
+            (_, 0) => self.say("The same tomorrow", "Domani uguale").into(),
+            (English, 1..) => format!("{much} min more tomorrow"),
+            (English, _) => format!("{much} min less tomorrow"),
+            (Italian, 1..) => format!("Domani {much} min in più"),
+            (Italian, _) => format!("Domani {much} min in meno"),
+        }
+    }
+
+    /// How a day is that has most of a sort of weather.
+    pub const fn mostly(self, sort: Sort) -> &'static str {
+        match sort {
+            Sort::Sun => self.say("Mostly sunny", "Per lo più soleggiato"),
+            Sort::Clouds => self.say("Mostly cloudy", "Per lo più nuvoloso"),
+            Sort::Overcast => self.say("Mostly overcast", "Per lo più coperto"),
+            Sort::Mist => self.say("Mist or fog", "Foschia o nebbia"),
+            Sort::Sandstorm => self.sandstorm(),
+            Sort::Drizzle => self.say("Drizzle at times", "Pioviggine a tratti"),
+            Sort::Rain => self.say("Rain at times", "Pioggia a tratti"),
+            Sort::Storms => self.say("Storms at times", "Temporali a tratti"),
+            Sort::Hurricane => self.say("Hurricane", "Uragano"),
+        }
+    }
+
+    /// A chance (0 to 1), in tens: they are worked out no finer than that.
+    pub fn percent(self, chance: f32) -> String {
+        match (chance * 10.0).round() as u32 {
+            0 => "<5%".into(),
+            10 => ">95%".into(),
+            tens => format!("{tens}0%"),
+        }
+    }
+
+    /// How likely rain is, and a storm or a hurricane if one may come: "Rain 60%, storms 20%". And in fewer
+    /// letters.
+    pub fn chances(self, c: &Chances) -> [String; 2] {
+        const MAY_COME: f32 = 0.05;
+        let rain = format!("{} {}", self.say("Rain", "Pioggia"), self.percent(c.rain));
+        let (more, less, chance) = if c.hurricane >= MAY_COME {
+            (self.say("hurricane", "uragano"), self.say("hurricane", "uragano"), c.hurricane)
+        } else if c.storm >= MAY_COME {
+            (self.say("storms", "temporali"), self.say("storms", "temp."), c.storm)
+        } else {
+            return [rain.clone(), rain];
+        };
+        [more, less].map(|word| format!("{rain}, {word} {}", self.percent(chance)))
+    }
+
     pub fn weekday(self, i: usize) -> &'static str {
         const ENGLISH: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
         const ITALIAN: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
@@ -285,16 +505,19 @@ impl Language {
     }
 
     /// What the moon of a night is called: `more` of it is lit each night.
-    pub const fn moon(self, phase: Phase, more: bool) -> &'static str {
+    pub const fn moon(self, phase: Phase, more: Option<bool>) -> &'static str {
         match (phase, more) {
             (Phase::New, _) => self.say("New moon", "Luna nuova"),
-            (Phase::Crescent, true) => self.say("Waxing crescent", "Falce crescente"),
-            (Phase::Quarter, true) => self.say("First quarter", "Primo quarto"),
-            (Phase::Gibbous, true) => self.say("Waxing moon", "Luna crescente"),
+            (Phase::Crescent, Some(true)) => self.say("Waxing crescent", "Falce crescente"),
+            (Phase::Quarter, Some(true)) => self.say("First quarter", "Primo quarto"),
+            (Phase::Gibbous, Some(true)) => self.say("Waxing moon", "Luna crescente"),
             (Phase::Full, _) => self.say("Full moon", "Luna piena"),
-            (Phase::Gibbous, false) => self.say("Waning moon", "Luna calante"),
-            (Phase::Quarter, false) => self.say("Last quarter", "Ultimo quarto"),
-            (Phase::Crescent, false) => self.say("Waning crescent", "Falce calante"),
+            (Phase::Gibbous, Some(false)) => self.say("Waning moon", "Luna calante"),
+            (Phase::Quarter, Some(false)) => self.say("Last quarter", "Ultimo quarto"),
+            (Phase::Crescent, Some(false)) => self.say("Waning crescent", "Falce calante"),
+            (Phase::Crescent, None) => self.say("Crescent moon", "Falce di luna"),
+            (Phase::Quarter, None) => self.say("Half moon", "Mezza luna"),
+            (Phase::Gibbous, None) => self.say("Gibbous moon", "Luna gibbosa"),
         }
     }
 
@@ -309,9 +532,17 @@ impl Language {
         }
     }
 
+    /// "Fullest at 5:30, 88%": of a moon that is the same every night.
+    pub fn moon_most(self, at: &Time, percent: i64) -> String {
+        match self {
+            English => format!("Fullest at {at}, {percent}%"),
+            Italian => format!("Più piena {}, {percent}%", How::At.with(at)),
+        }
+    }
+
     /// "Full moon on Friday", or on a date further off.
     pub fn moon_on(self, phase: Phase, soon: bool, (month, day, weekday): (usize, i64, usize)) -> String {
-        let moon = self.moon(phase, true);
+        let moon = self.moon(phase, None);
         match (self, soon) {
             (English, true) => format!("{moon} on {}", self.weekday(weekday)),
             (Italian, true) => format!("{moon} {}", self.weekday(weekday)),
@@ -323,6 +554,11 @@ impl Language {
                 _ => format!("{moon} il {day} {}", self.month(month)),
             },
         }
+    }
+
+    /// "Full moon in 12 days".
+    pub fn moon_in(self, phase: Phase, days: i64) -> String {
+        format!("{} {} {days} {}", self.moon(phase, None), self.say("in", "tra"), self.say("days", "giorni"))
     }
 
     /// The moon comes up then, or goes down.
@@ -350,6 +586,14 @@ impl Language {
         match self {
             English => format!("{what} from {t}"),
             Italian => format!("{what} {}", How::From.with(t)),
+        }
+    }
+
+    /// The evening's degrees, and the day's: "26° after a day of 34°".
+    pub fn cooler(self, now: i32, day: i32) -> String {
+        match self {
+            English => format!("{now}° after a day of {day}°"),
+            Italian => format!("{now}° dopo un giorno a {day}°"),
         }
     }
 
@@ -435,7 +679,8 @@ const fn noun(k: Kind) -> &'static str {
         Kind::HeavyRain => "heavy rain",
         Kind::Thunder => "thunder",
         Kind::ThunderLightning => "lightning",
-        Kind::Thunderstorm | Kind::TropicalStorm => "storms",
+        Kind::Thunderstorm => "storms",
+        Kind::TropicalStorm => "tropical storms",
         Kind::Hurricane => "hurricane",
     }
 }
@@ -467,7 +712,7 @@ const fn italian(k: Kind) -> [&'static str; 4] {
         Kind::Thunder => ["Tuoni", "tuoni", "alcuni tuoni", "rari tuoni"],
         Kind::ThunderLightning => ["Tuoni e fulmini", "fulmini", "alcuni fulmini", "rari fulmini"],
         Kind::Thunderstorm => ["Temporale", "temporali", "temporali sparsi", "rari temporali"],
-        Kind::TropicalStorm => ["Tempesta tropicale", "temporali", "temporali sparsi", "rari temporali"],
+        Kind::TropicalStorm => ["Tempesta tropicale", "tempesta tropicale", "tempesta tropicale", "tempesta tropicale"],
         Kind::Hurricane => ["Uragano", "uragano", "uragano", "uragano"],
     }
 }

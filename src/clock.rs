@@ -183,6 +183,11 @@ impl Hours {
         self.at(min).div_euclid(MINUTE_MS as i64)
     }
 
+    /// The minute of the weather clock at which the game's clock gets to an in-game minute.
+    pub fn min_of(&self, game_min: i64) -> i64 {
+        (game_min * MINUTE_MS as i64 - self.zero_ms + self.step_ms as i64 - 1).div_euclid(self.step_ms as i64)
+    }
+
     /// The hour of day then.
     pub fn hour(&self, min: i64) -> u32 {
         hour_of(self.game_min(min)) as u32

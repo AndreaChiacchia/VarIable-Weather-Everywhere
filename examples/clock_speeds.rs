@@ -4,9 +4,9 @@
 //!
 //! `cargo run --release --example clock_speeds -- [variance] [in-game days] [seed] [how much an hour differs from day to day, in percent]`
 
-use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Rng, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
-use VarIableWeather::clock::{Hours, MINUTE_MS, WeatherClock};
-use VarIableWeather::phone::{Pace, hour_of};
+use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Rng, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, Weather, hash};
+use WeatherEvolved::clock::{Hours, MINUTE_MS, WeatherClock};
+use WeatherEvolved::phone::{Pace, hour_of};
 
 /// Real ms from one tick to the next.
 const TICK_MS: u64 = 100;
@@ -40,7 +40,7 @@ fn main() {
         .with_mixes(33)
         .with_fades(Fades::Varied);
     let mut e = Engine::new(tuning, seed, Kind::ALL.to_vec());
-    e.seasonal = Weather::seasonal().collect();
+    e.seasonal = Weather::versions().collect();
 
     // The game's: as long as in-game minutes usually are at each hour, times something else each day,
     // which changes at some minute of the hour.

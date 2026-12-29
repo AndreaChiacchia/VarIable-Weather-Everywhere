@@ -14,7 +14,8 @@ use std::sync::Mutex;
 use crate::pengvin::{self, HostApi, Utf8, host};
 use crate::{log, os};
 
-/// How long one is up (ms), and how long the phone may take to show one: it has no room during a call.
+/// How long one is up (ms), and how long the phone may take to show one: it has no room during a call. (Of the time the
+/// game goes on: in a pause the phone does nothing.)
 const LASTS_MS: u32 = 7_000;
 const WAITS_MS: u64 = 15_000;
 /// So many in a row that never came up, and the phone isn't asked any more.
@@ -95,7 +96,7 @@ enum Way {
 struct Asked {
     id: u32,
     notice: Notice,
-    /// When that was (ms), or when it came up.
+    /// When that was, or when it came up (ms that the game has gone on for, as all times here).
     since: u64,
     up: bool,
 }
@@ -104,6 +105,8 @@ pub struct Notices {
     way: Way,
     asked: Option<Asked>,
     missed: u32,
+    /// The player would rather have cards.
+    cards: bool,
     /// The phone has shown one, and the log says so.
     showed: bool,
 }
@@ -111,7 +114,14 @@ pub struct Notices {
 impl Notices {
     /// `cards`: the player would rather have the game's cards than the phone's notifications.
     pub fn new(cards: bool) -> Notices {
-        Notices { way: if cards { Way::Card } else { Way::Phone }, asked: None, missed: 0, showed: false }
+        Notices { way: if cards { Way::Card } else { Way::Phone }, asked: None, missed: 0, cards, showed: false }
+    }
+
+    /// The player has chosen how they look. (What couldn't be had before is tried again.)
+    pub fn look(&mut self, cards: bool) {
+        if cards != self.cards {
+            *self = Notices { asked: self.asked.take(), showed: self.showed, ..Notices::new(cards) };
+        }
     }
 
     /// One is up, or on its way.

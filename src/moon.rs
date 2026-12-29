@@ -12,6 +12,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::brain::clock_minutes;
 use crate::game::{Image, Site, read, rip_target, verify};
+use crate::sun::{Day, Way};
 
 const DAY: i64 = 24 * 60;
 
@@ -59,9 +60,6 @@ const LIT_WRITTEN: Site = Site {
     ],
 };
 
-/// East, north, up.
-type Way = [f32; 3];
-
 fn dot(a: Way, b: Way) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -71,21 +69,7 @@ fn unit(v: Way) -> Way {
     v.map(|part| part / long)
 }
 
-/// How the map lies to the sky's pole: Leonida is about where Florida is.
-const LATITUDE: f32 = 26.0 * PI / 180.0;
-
-/// Where the sun is at an in-game minute, on days with this sunrise and sunset (minutes of the day).
-fn sun((rise, set): (i64, i64), min: i64) -> Way {
-    let half_a_day = PI * (set - rise) as f32 / DAY as f32;
-    // How far north it is follows from how long the day is.
-    let north = (-half_a_day.cos() / LATITUDE.tan()).atan();
-    let noon = (rise + set) as f32 / 2.0;
-    let round = TAU * (min.rem_euclid(DAY) as f32 - noon) / DAY as f32;
-    let (sin, cos) = LATITUDE.sin_cos();
-    [-north.cos() * round.sin(), cos * north.sin() - sin * north.cos() * round.cos(), sin * north.sin() + cos * north.cos() * round.cos()]
-}
-
-/// The path of the moon, by the game's settings.
+/// The path of the moon, by the game's settings, and the sun that lights it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Moon {
     /// How often it goes round the sky in a day.
@@ -96,6 +80,7 @@ pub struct Moon {
     pub sway: f32,
     /// How often it sways in a round.
     pub sways: f32,
+    pub sun: Day,
 }
 
 /// How the moon looks.
@@ -103,8 +88,8 @@ pub struct Moon {
 pub struct Face {
     /// How much of it is lit (0 to 1).
     pub lit: f32,
-    /// The lit side is the right one, as one looks at it in the south.
-    pub right: bool,
+    /// Where the lit side is as one looks at it, in degrees: 0 is the right one, 90 the upper one.
+    pub side: f32,
 }
 
 /// What a moon is called.
@@ -117,6 +102,22 @@ pub enum Phase {
     Full,
 }
 
+/// A moon that never sets is a full one in the nights in which it gets as full as this: around the middle of winter.
+const FULLEST: f32 = 0.97;
+
+impl Phase {
+    /// By how much of it is lit alone.
+    pub fn of(lit: f32) -> Phase {
+        match lit {
+            ..0.02 => Phase::New,
+            ..0.4 => Phase::Crescent,
+            ..0.6 => Phase::Quarter,
+            ..0.95 => Phase::Gibbous,
+            _ => Phase::Full,
+        }
+    }
+}
+
 impl Moon {
     /// Where it is at an in-game minute.
     fn way(&self, min: i64) -> Way {
@@ -124,8 +125,8 @@ impl Moon {
         let days = (min - clock_minutes(1970, 0, 1, 0, 0)) as f64 / DAY as f64;
         let round = ((days * self.speed as f64) % 1.0) as f32 * TAU;
         let ((sin, cos), (lean_sin, lean_cos)) = ((round - PI).sin_cos(), self.lean.to_radians().sin_cos());
-        let beside = self.beside + self.sway * (round * self.sways).cos();
-        unit([cos, -beside * lean_cos - lean_sin * sin, beside * lean_sin - lean_cos * sin])
+        let beside = self.beside + self.sway * (round * self.sways).sin();
+        unit([sin, -beside * lean_sin - lean_cos * cos, beside * lean_cos - lean_sin * cos])
     }
 
     pub fn is_up(&self, min: i64) -> bool {
@@ -151,6 +152,20 @@ impl Moon {
         if self.is_up(min) { Some((self.turn(min, -1)? + 1, next)) } else { Some((next, self.next_turn(next)?)) }
     }
 
+    /// The same for a moon that never sets, for the night around this midnight: from when it is furthest in the east to
+    /// when it is furthest in the west. `None` for one that sets, or that goes the other way round by night.
+    pub fn round(&self, midnight: i64) -> Option<(i64, i64)> {
+        const STEP: i64 = 10;
+        let (evening, morning) = (midnight - DAY / 2, midnight + DAY / 2);
+        if !self.is_up(midnight) || self.next_turn(midnight).is_some() {
+            return None;
+        }
+        let east = |&a: &i64, &b: &i64| self.way(a)[0].total_cmp(&self.way(b)[0]);
+        let from = (0..DAY / 2 / STEP).map(|i| evening + i * STEP).max_by(east)?;
+        let to = (0..DAY / 2 / STEP).map(|i| morning - i * STEP).min_by(east)?;
+        (self.way(from)[0] > 0.0 && self.way(to)[0] < 0.0).then_some((from, to))
+    }
+
     /// Where it is in the sky, as one looks south: how far to the right (the west) and how high, each from
     /// the middle of the ground (0) to where the sky's edge is (1).
     pub fn seen(&self, min: i64) -> (f32, f32) {
@@ -158,48 +173,71 @@ impl Moon {
         (-east, up)
     }
 
-    /// `day`: sunrise and sunset, in minutes of the day.
-    pub fn face(&self, day: (i64, i64), min: i64) -> Face {
+    pub fn face(&self, min: i64) -> Face {
         /// How far the sun and the moon are, in thousands of kilometres, as the game has them.
         const FAR: (f32, f32) = (149_600.0, 384.0);
-        let (sun, moon) = (sun(day, min), self.way(min));
+        let (sun, moon) = (self.sun.way(min), self.way(min));
         let light = unit([0, 1, 2].map(|i| FAR.0 * sun[i] - FAR.1 * moon[i]));
-        // Seen from the pole, the sun is to the right of a moon that it lights from there.
-        let turn = [moon[1] * sun[2] - moon[2] * sun[1], moon[2] * sun[0] - moon[0] * sun[2], moon[0] * sun[1] - moon[1] * sun[0]];
-        Face { lit: 0.5 - 0.5 * dot(light, moon), right: dot([0.0, LATITUDE.cos(), LATITUDE.sin()], turn) < 0.0 }
+        // As one stands there and looks at it: what is to its right, and what is over it.
+        let right = unit([moon[1], -moon[0], 0.0]);
+        let over = unit([-moon[2] * moon[0], -moon[2] * moon[1], 1.0 - moon[2] * moon[2]]);
+        Face { lit: 0.5 - 0.5 * dot(light, moon), side: dot(sun, over).atan2(dot(sun, right)).to_degrees() }
     }
 
-    /// The face it has on the day around this midnight: as it is when it is highest. (Its path isn't the
-    /// sun's: under the ground it is lit in ways that nobody sees.)
-    pub fn face_of(&self, day: (i64, i64), midnight: i64) -> Face {
+    /// The face it has on the day around this midnight: as it is when it is highest, or at midnight if it never sets.
+    /// (Under the ground it is lit in ways that nobody sees.)
+    pub fn face_of(&self, midnight: i64) -> Face {
         const STEP: i64 = 30;
+        if self.is_up(midnight) && self.next_turn(midnight).is_none() {
+            return self.face(midnight);
+        }
         let times = (-DAY / 2 / STEP..DAY / 2 / STEP).map(|i| midnight + i * STEP);
         let highest = times.max_by(|&a, &b| self.way(a)[2].total_cmp(&self.way(b)[2]));
-        self.face(day, highest.unwrap_or(midnight))
+        self.face(highest.unwrap_or(midnight))
     }
 
-    /// What the moon of the night around this midnight is called, and whether there is more of it each night.
-    pub fn phase(&self, day: (i64, i64), midnight: i64) -> (Phase, bool) {
-        let [before, now, after] = [-DAY, 0, DAY].map(|by| self.face_of(day, midnight + by).lit);
+    /// When it is lit the most between these minutes, by the quarter of an hour, and how much of it.
+    pub fn most(&self, (from, to): (i64, i64)) -> (i64, f32) {
+        const STEP: i64 = 15;
+        let times = (from.div_euclid(STEP) + 1..=to.div_euclid(STEP)).map(|i| i * STEP);
+        times.map(|at| (at, self.face(at).lit)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((from, self.face(from).lit))
+    }
+
+    /// The same for one that never sets, and so looks the same every night: from when to when it is as good as full
+    /// between these minutes, around when it is the fullest. `None` if it isn't really full then.
+    pub fn full_between(&self, hours: (i64, i64)) -> Option<(i64, i64)> {
+        const STEP: i64 = 5;
+        let (at, most) = self.most(hours);
+        let is = |min: &i64| (hours.0..=hours.1).contains(min) && Phase::of(self.face(*min).lit) == Phase::Full;
+        let last = |by: i64| (0..DAY / STEP).map(|i| at + by * i * STEP).take_while(is).last();
+        (most >= FULLEST).then(|| Some((last(-1)?, last(1)?))).flatten()
+    }
+
+    /// What the moon of the night around this midnight is called, and whether there is more of it each night (`None`:
+    /// it stays as it is).
+    pub fn phase(&self, midnight: i64) -> (Phase, Option<bool>) {
+        let [before, now, after] = [-DAY, 0, DAY].map(|by| self.face_of(midnight + by).lit);
         let half = |lit: f32| (lit - 0.5).abs();
         // (One that stays as it is has no lowest night.)
         let still = (after - now).abs() < 1e-3 && (before - now).abs() < 1e-3;
         let phase = match now {
-            _ if if still { now < 0.02 } else { now < 0.2 && now <= before && now < after } => Phase::New,
-            _ if if still { now > 0.98 } else { now > 0.8 && now >= before && now > after } => Phase::Full,
+            _ if still => Phase::of(now),
+            _ if now < 0.2 && now <= before && now < after => Phase::New,
+            _ if now > 0.8 && now >= before && now > after => Phase::Full,
             _ if half(now) < 0.1 && half(now) <= half(before) && half(now) < half(after) => Phase::Quarter,
             ..0.5 => Phase::Crescent,
             _ => Phase::Gibbous,
         };
-        (phase, after > before)
+        (phase, (!still).then_some(after > before))
     }
 
     /// The next new or full moon after the night around this midnight: which, and its midnight. `None` if
     /// the moon stays as it is.
-    pub fn next_big(&self, day: (i64, i64), midnight: i64) -> Option<(Phase, i64)> {
+    pub fn next_big(&self, midnight: i64) -> Option<(Phase, i64)> {
         const MOST_NIGHTS: i64 = 40;
-        let nights = (1..MOST_NIGHTS).map(|i| midnight + i * DAY).map(|m| (self.phase(day, m).0, m));
-        let now = self.phase(day, midnight).0;
+        let (now, more) = self.phase(midnight);
+        more?;
+        let nights = (1..MOST_NIGHTS).map(|i| midnight + i * DAY).map(|m| (self.phase(m).0, m));
         // (One that is there tonight may last another night.)
         nights.skip_while(|(phase, _)| *phase == now).find(|(phase, _)| matches!(phase, Phase::New | Phase::Full))
     }
@@ -236,7 +274,7 @@ impl At {
     }
 
     /// The path, and how much of the moon is lit now.
-    fn read(&self) -> Option<(Moon, f32)> {
+    fn read(&self, sun: Day) -> Option<(Moon, f32)> {
         let number = |at: usize, most: f32| read::<f32>(at).filter(|v| v.is_finite() && v.abs() <= most);
         let moon = Moon {
             speed: number(self.speed, 100.0)?,
@@ -244,58 +282,94 @@ impl At {
             beside: number(self.beside, 100.0)?,
             sway: number(self.sway, 100.0)?,
             sways: number(self.sways, 100.0)?,
+            sun,
         };
         Some((moon, number(self.lit, 1.001)?))
     }
+}
+
+/// What a look knows.
+#[derive(Clone, Copy, Debug)]
+pub struct Now {
+    /// The game's timer.
+    pub ms: u64,
+    pub game_min: i64,
+    /// The game is in sight and runs: before that its sky isn't there yet.
+    pub seen: bool,
+    /// The game's sun, if it is known.
+    pub sun: Option<Day>,
 }
 
 /// The moon as the game has it, and whether what is worked out here has been right.
 #[derive(Debug, Default)]
 pub struct Watch {
     at: Option<At>,
-    /// How often it was right and wrong, and the in-game minute of the last time.
-    right: u32,
-    wrong: u32,
+    /// Since when (ms) the game has been in sight.
+    seen: Option<u64>,
+    /// The last looks, whether each was right, and the in-game minute of the last.
+    looks: Vec<bool>,
     looked: Option<i64>,
     lines: u32,
 }
 
-/// How far off a right one may be: the game tells sunrise and sunset by the quarter of an hour.
+/// How far off a right one may be: the player may be up to two degrees from Vice City.
 const OFF: f32 = 0.08;
-/// In-game minutes between two looks.
-const APART: i64 = 60;
+/// So long after the game came in sight its sky is there.
+const SETTLED_MS: u64 = 5_000;
+/// In-game minutes between two looks, after a right one and after a wrong one.
+const APART: [i64; 2] = [60, 10];
+/// So many looks count.
+const LOOKS: usize = 5;
 /// No more lines in the log than this a session.
-const MOST_LINES: u32 = 24;
+const MOST_LINES: u32 = 48;
 
 impl Watch {
     pub fn find(img: &Image) -> Watch {
         Watch { at: At::find(img), ..Watch::default() }
     }
 
+    /// Where the game keeps how much of it is lit.
+    pub fn lit_at(&self) -> Option<usize> {
+        self.at.map(|at| at.lit)
+    }
+
     /// The moon, once it is known to come out as the game has it, and a line for the log now and then.
-    /// `day`: sunrise and sunset, in minutes of the day.
-    pub fn look(&mut self, day: (i64, i64), now: i64) -> (Option<Moon>, Option<String>) {
-        let Some((moon, lit)) = self.at.and_then(|at| at.read()) else { return (None, None) };
+    pub fn look(&mut self, now: Now) -> (Option<Moon>, Option<String>) {
+        let since = now.seen.then(|| self.seen.unwrap_or(now.ms));
+        self.seen = since;
+        let Some((moon, lit)) = self.at.zip(now.sun).and_then(|(at, sun)| at.read(sun)) else { return (None, None) };
         let mut line = None;
-        if self.looked.is_none_or(|last| (now - last).abs() >= APART) {
-            self.looked = Some(now);
-            let ours = moon.face(day, now).lit;
-            let right = (ours - lit).abs() <= OFF;
-            (self.right, self.wrong) = (self.right + right as u32, self.wrong + !right as u32);
+        let apart = APART[self.looks.last().is_some_and(|right| !right) as usize];
+        let settled = since.is_some_and(|since| now.ms.wrapping_sub(since) >= SETTLED_MS);
+        if settled && self.looked.is_none_or(|last| (now.game_min - last).abs() >= apart) {
+            self.looked = Some(now.game_min);
+            let ours = moon.face(now.game_min).lit;
+            if self.looks.len() == LOOKS {
+                self.looks.remove(0);
+            }
+            self.looks.push((ours - lit).abs() <= OFF);
             if self.lines < MOST_LINES {
                 self.lines += 1;
+                let min = now.game_min.rem_euclid(DAY);
                 line = Some(format!(
-                    "the moon: {:.0}% of it is lit in the game's sky, {:.0}% worked out ({} times right, {} wrong; {})",
+                    "the moon: at {}:{:02} {:.0}% of it is lit in the game's sky, {:.0}% worked out ({} of the last {} looks were right; {})",
+                    min / 60,
+                    min % 60,
                     lit * 100.0,
                     ours * 100.0,
-                    self.right,
-                    self.wrong,
+                    self.right(),
+                    self.looks.len(),
                     moon.told()
                 ));
             }
         }
-        // A wrong one can be right by chance now and then, and a mission may light the sky its own way.
-        ((self.right > 4 * self.wrong).then_some(moon), line)
+        // (A wrong one can be right by chance now and then, and a mission may light the sky its own way.)
+        let wrong = self.looks.len() - self.right();
+        ((self.right() > 2 * wrong).then_some(moon), line)
+    }
+
+    fn right(&self) -> usize {
+        self.looks.iter().filter(|right| **right).count()
     }
 }
 
@@ -304,8 +378,11 @@ pub mod tests {
     use super::*;
 
     /// Like the real one: new on 30 August 2019, and round in 29.5 days.
-    pub const REAL: Moon = Moon { speed: 0.966_104_4, lean: 180.0, beside: -0.5, sway: 0.0, sways: 0.0 };
-    pub const SUN: (i64, i64) = (6 * 60 + 50, 19 * 60 + 30);
+    pub const REAL: Moon = Moon { speed: 0.966_117_8, lean: 90.0, beside: 0.5, sway: 0.0, sways: 0.0, sun: SUN };
+    /// In the game's fourth chapter.
+    pub const SUN: Day = Day { of_year: 119, noon: 797, quarters: (405, 1_185) };
+    /// The game's own.
+    pub const GAMES: Moon = Moon { speed: 1.0, lean: 362.0, beside: 0.8, sway: 0.1, ..REAL };
 
     #[test]
     fn the_sites_point_at_the_values() {
@@ -318,33 +395,54 @@ pub mod tests {
     }
 
     #[test]
-    fn the_sun_is_up_from_sunrise_to_sunset() {
-        for day in [SUN, (5 * 60, 20 * 60), (7 * 60 + 30, 17 * 60)] {
-            let high = |min: i64| sun(day, min)[2];
-            assert!(high(day.0).abs() < 0.01 && high(day.1).abs() < 0.01, "{day:?}");
-            assert!(high((day.0 + day.1) / 2) > 0.5 && high(0) < -0.3);
-            // It rises in the east and is in the south, or right above, at noon.
-            assert!(sun(day, day.0)[0] > 0.6 && sun(day, day.1)[0] < -0.6);
-            assert!((dot(sun(day, 700), sun(day, 700)) - 1.0).abs() < 1e-3);
-        }
+    fn the_games_moon_is_lit_as_the_games_log_had_it() {
+        assert_eq!(Day::new(SUN.of_year, SUN.noon), Some(SUN));
+        // On 28 December 2026: 27% shortly after 11:08, and 15% an hour later.
+        let lit = |hour, min| GAMES.face(clock_minutes(2019, 7, 28, hour, min)).lit;
+        assert!((lit(11, 8) - 0.27).abs() < 0.015 && (lit(12, 8) - 0.15).abs() < 0.015, "{} {}", lit(11, 8), lit(12, 8));
+    }
+
+    #[test]
+    fn the_games_moon_never_sets_and_stays_as_it_is() {
+        let night = clock_minutes(2019, 7, 28, 0, 0);
+        assert!((0..DAY).all(|min| (0.55..0.7).contains(&GAMES.way(night + min)[2])));
+        assert_eq!((GAMES.next_turn(night), GAMES.pass(night), GAMES.next_big(night)), (None, None, None));
+        // In the evening it is in the east, at midnight in the north and in the morning in the west.
+        assert_eq!(GAMES.round(night), Some((night - 6 * 60, night + 6 * 60)));
+        let [evening, middle, morning] = [-4, 0, 6].map(|hour| GAMES.way(night + hour * 60));
+        assert!(evening[0] > 0.6 && middle[1] > 0.7 && morning[0] < -0.7, "{evening:?} {middle:?} {morning:?}");
+        assert_eq!(GAMES.phase(night), (Phase::Quarter, None));
+        // It is the same every night, but not all through the night, nor all through the year.
+        let winter = Moon { sun: Day::of((430, 1_065)).unwrap(), ..GAMES };
+        let lit = |moon: &Moon, hour: i64| (moon.face(night + hour * 60).lit * 100.0).round();
+        assert_eq!([0, 6, 24, 30].map(|hour| lit(&GAMES, hour)), [50.0, 91.0, 50.0, 91.0]);
+        assert_eq!([0, 4].map(|hour| lit(&winter, hour)), [77.0, 97.0]);
+        let most = |moon: &Moon, rise| moon.most((night - 4 * 60, night + rise)).0 - night;
+        assert!((5 * 60..=7 * 60).contains(&most(&GAMES, 405)) && (4 * 60..=5 * 60).contains(&most(&winter, 430)));
+        // The sun is behind the ground in the north then, so it is lit from below; in the evening from the left, in the
+        // morning from the right.
+        let side = |hour: i64| GAMES.face(night + hour * 60).side;
+        assert!((-125.0..-70.0).contains(&side(0)) && side(-4).abs() > 130.0 && side(6).abs() < 65.0, "{} {} {}", side(-4), side(0), side(6));
+        assert_eq!(REAL.round(night), None);
     }
 
     #[test]
     fn the_moon_goes_through_its_phases() {
         let night = |day| clock_minutes(2019, 7, day, 0, 0);
-        assert_eq!(REAL.phase(SUN, night(28)), (Phase::Crescent, false));
-        assert_eq!(REAL.next_big(SUN, night(28)), Some((Phase::New, night(30))));
-        let (big, at) = REAL.next_big(SUN, night(30)).unwrap();
+        assert_eq!(REAL.phase(night(28)), (Phase::Crescent, Some(false)));
+        assert_eq!(REAL.next_big(night(28)), Some((Phase::New, night(30))));
+        let (big, at) = REAL.next_big(night(30)).unwrap();
         assert!(big == Phase::Full && (13..=16).contains(&((at - night(30)) / DAY)), "{big:?} {at}");
-        let month: Vec<(Phase, bool)> = (0..30).map(|i| REAL.phase(SUN, night(30) + i * DAY)).collect();
-        let mut names: Vec<(Phase, bool)> = month.iter().map(|&(p, more)| (p, more && !matches!(p, Phase::New | Phase::Full))).collect();
+        let month: Vec<(Phase, Option<bool>)> = (0..30).map(|i| REAL.phase(night(30) + i * DAY)).collect();
+        let mut names: Vec<(Phase, bool)> = month.iter().map(|&(p, more)| (p, more == Some(true) && !matches!(p, Phase::New | Phase::Full))).collect();
         names.dedup();
         use Phase::*;
         let more = [(New, false), (Crescent, true), (Quarter, true), (Gibbous, true), (Full, false)];
         assert_eq!(names[..5], more);
         assert_eq!(names[5..8], [(Gibbous, false), (Quarter, false), (Crescent, false)]);
         // While it grows, the right side is lit.
-        assert!(REAL.face_of(SUN, night(30) + 7 * DAY).right && !REAL.face_of(SUN, night(30) + 22 * DAY).right);
+        let side = |days| REAL.face_of(night(30) + days * DAY).side.abs();
+        assert!(side(7) < 45.0 && side(22) > 135.0, "{} {}", side(7), side(22));
     }
 
     #[test]
@@ -377,47 +475,54 @@ pub mod tests {
         let next = REAL.pass(sets).unwrap();
         assert!(next.0 > sets && (DAY..DAY + 90).contains(&(next.0 - rises)), "{}", next.0 - rises);
         // One that is never up.
-        assert_eq!(Moon { lean: 90.0, beside: -9.0, ..REAL }.pass(now), None);
+        assert_eq!(Moon { lean: 180.0, beside: 9.0, ..REAL }.pass(now), None);
     }
 
     #[test]
     fn a_moon_that_stays_as_it_is_has_no_next_one() {
         let still = Moon { speed: 1.0, ..REAL };
         let night = clock_minutes(2019, 7, 28, 0, 0);
-        assert_eq!(still.next_big(SUN, night), None);
-        assert!((still.face_of(SUN, night).lit - still.face_of(SUN, night + 9 * DAY).lit).abs() < 1e-3);
+        assert_eq!(still.next_big(night), None);
+        assert!((still.face_of(night).lit - still.face_of(night + 9 * DAY).lit).abs() < 1e-3);
     }
 
     #[test]
     fn it_is_told_only_while_it_is_as_the_game_has_it() {
         // As the game has them one after another, and then how much is lit.
-        let mut game = [REAL.speed, 0.0, REAL.beside, REAL.sway, REAL.sways, 60.0, 120.0, 0.0f32];
+        let mut game = [REAL.speed, 0.0, REAL.beside, REAL.sway, REAL.sways, 60.0, 30.0, 0.0f32];
         let base = game.as_mut_ptr() as usize;
         let at = At { speed: base, beside: base + 8, sway: base + 12, sways: base + 16, leans: [base + 20, base + 24], lit: base + 28 };
         // SAFETY: inside the list.
         let light = |lit: f32| unsafe { ((base + 28) as *mut f32).write(lit) };
         let mut watch = Watch { at: Some(at), ..Watch::default() };
         let start = clock_minutes(2019, 7, 28, 9, 0);
-        light(REAL.face(SUN, start).lit + 0.03);
-        let (moon, line) = watch.look(SUN, start);
+        let lit = |min: i64| REAL.face(start + min).lit;
+        let at = |min: i64| Now { ms: (1_000_000 + min * 5_000) as u64, game_min: start + min, seen: true, sun: Some(SUN) };
+        // While the save loads nothing is lit, and for a moment after it: that isn't looked at.
+        assert_eq!(watch.look(Now { seen: false, ..at(-20) }), (None, None));
+        assert_eq!(watch.look(at(-1)), (None, None));
+        light(lit(0) + 0.03);
+        let (moon, line) = watch.look(at(0));
         assert_eq!(moon, Some(REAL));
-        assert!(line.unwrap().starts_with("the moon: "));
+        assert!(line.unwrap().starts_with("the moon: at 9:00 "));
         // Once for each time.
-        assert_eq!(watch.look(SUN, start + 1), (Some(REAL), None));
-        light(0.9);
-        assert_eq!(watch.look(SUN, start + APART).0, None);
-        // Not again at once: it has to be right often enough.
-        let mut again = |i: i64| {
-            let now = start + (1 + i) * APART;
-            light(REAL.face(SUN, now).lit);
-            watch.look(SUN, now)
+        assert_eq!(watch.look(at(1)), (Some(REAL), None));
+        light(if lit(60) > 0.5 { 0.0 } else { 1.0 });
+        assert_eq!(watch.look(at(60)).0, None);
+        // It is looked at again soon, and has to be right often enough.
+        let mut again = |min: i64| {
+            light(lit(min));
+            watch.look(at(min))
         };
-        assert_eq!([1, 2, 3, 4].map(|i| again(i).0.is_some()), [false, false, false, true]);
-        assert_eq!((5..60).filter_map(|i| again(i).1).count(), MOST_LINES as usize - 6);
+        assert_eq!([65, 70, 129, 130, 190].map(|min| again(min).0.is_some()), [false, false, false, true, true]);
+        // After some more, the wrong one doesn't count any longer.
+        assert!([250, 310, 370].map(|min| again(min).1.unwrap())[2].contains("5 of the last 5 looks"));
+        assert_eq!((7..90).filter_map(|i| again(i * 60 + 10).1).count(), MOST_LINES as usize - 8);
         // Nothing to go by.
-        assert_eq!(Watch::default().look(SUN, start), (None, None));
+        assert_eq!(watch.look(Now { sun: None, ..at(9_000) }), (None, None));
+        assert_eq!(Watch::default().look(at(0)), (None, None));
         light(f32::NAN);
-        assert_eq!(watch.look(SUN, start), (None, None));
+        assert_eq!(watch.look(at(9_000)), (None, None));
         assert_eq!(game.len(), 8);
     }
 }

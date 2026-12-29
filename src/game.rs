@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 use crate::log;
-use crate::os::{call_command, vwe_cas_ptr, vwe_call_i32_u32, vwe_call_void, vwe_call_void_u8, vwe_call_void_u32_u8, vwe_read};
+use crate::os::{call_command, vwe_cas_ptr, vwe_call_i32_u32, vwe_call_void, vwe_call_void_u8, vwe_call_void_u32_u8, vwe_patch, vwe_read, vwe_write};
 
 /// The build this was made for: `game_scarlett_master.exe` 1.0.2.1 (PE timestamp).
 pub const KNOWN_BUILD: u32 = 1_794_606_036;
@@ -45,6 +45,18 @@ pub fn read<T: Copy + Default>(addr: usize) -> Option<T> {
     // SAFETY: the copy is guarded; `v` is ours.
     let code = unsafe { vwe_read(&mut v as *mut T as *mut c_void, addr as *const c_void, size_of::<T>()) };
     (code == 0).then_some(v)
+}
+
+/// Writes a `T` to game memory; `false` if that faulted. `T`: plain numbers, as the game has them there.
+pub fn write<T: Copy>(addr: usize, v: &T) -> bool {
+    // SAFETY: the copy is guarded, from a value of ours.
+    addr >= 0x1_0000 && unsafe { vwe_write(addr as *mut c_void, v as *const T as *const c_void, size_of::<T>()) } == 0
+}
+
+/// Writes bytes of the game's that it only reads itself, if they are the `expected` ones (as many).
+pub fn patch(addr: usize, expected: &[u8], new: &[u8]) -> bool {
+    // SAFETY: the copy is guarded, and both lists are as long as it.
+    addr >= 0x1_0000 && expected.len() == new.len() && unsafe { vwe_patch(addr as *mut c_void, expected.as_ptr(), new.as_ptr(), new.len()) }
 }
 
 fn read_bytes(addr: usize, n: usize) -> Option<Vec<u8>> {
@@ -598,6 +610,61 @@ pub const WEATHER_START_TIMED: Site = Site {
     ],
 };
 
+/// The end of it: how long the change is to take in all and still takes (`f32` ms), and whether its type is held
+/// once it is there (`u8`). Only read.
+pub const WEATHER_TIMED_KEEPS: Site = Site {
+    name: "Weather_StartTimed's end",
+    rva: 0x0237_0ED5,
+    bytes: &[
+        0xc5, 0xfa, 0x11, 0x05, 0xd7, 0x52, 0x7d, 0x08, 0xc5, 0xfa, 0x11, 0x05, 0xd3, 0x52, 0x7d, 0x08, 0xc6, 0x05, 0xd8,
+        0x52, 0x7d, 0x08, 0x00, 0x44, 0x88, 0x05, 0xd2, 0x52, 0x7d, 0x08, 0xc3,
+    ],
+};
+
+/// What a script calls to let go of a weather slowly: `mov byte [rip+X], 1` leaves the mark, and `vmovss [rip+Y], xmm0`
+/// says how many seconds the way back to the schedule takes. Only read.
+///
+/// The game's code (1.0.2.1), read for this: nothing else sets the mark (it has two callers, the script command
+/// 0xB271E5BC174BBA1F and the end of a weather that came with something else). It is there while the timed change
+/// before lasts. When that is done, the game's update (0x2371B40) picks what its schedule has by then, begins a timed
+/// change to it over Y seconds that isn't held, and takes the mark off in the same step. Y stays until that change is
+/// done or anything sets, holds or clears a weather, all of which put it to 0 (0x2370E20).
+pub const WEATHER_LET_GO: Site = Site {
+    name: "Weather_LetGoOverTime",
+    rva: 0x0237_2260,
+    bytes: &[0xc6, 0x05, 0x5f, 0x3f, 0x7d, 0x08, 0x01, 0xc5, 0xfa, 0x11, 0x05, 0x51, 0x3f, 0x7d, 0x08, 0xc3],
+};
+
+/// Where the game keeps how a timed change goes on.
+#[derive(Clone, Copy, Debug)]
+pub struct WayBack {
+    /// How long the change is to take (`f32` ms), and whether its type is held then (`u8`).
+    total_ms: usize,
+    holds: usize,
+    /// The mark of a weather let go of (`u8`), and how long the way back takes (`f32` s).
+    mark: usize,
+    seconds: usize,
+}
+
+/// How a weather that a script lets go of slowly goes back to the game's schedule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Back {
+    /// It will, over so many seconds, once the timed change there is now is done.
+    Next(f32),
+    /// It does: the timed change there is now is the game's own, over so many seconds.
+    Now(f32),
+}
+
+/// What that is by the game's own values: how long the change is to take (ms), whether its type is held then, the mark,
+/// and the seconds of the way back.
+fn way_back(total_ms: f32, holds: bool, mark: bool, seconds: f32) -> Option<Back> {
+    let known = seconds.is_finite() && seconds > 0.0;
+    match mark {
+        true => known.then_some(Back::Next(seconds)),
+        false => (known && !holds && (total_ms - seconds * 1_000.0).abs() <= 1.0).then_some(Back::Now(seconds)),
+    }
+}
+
 /// From that index on, the two types (`i32`, -1 none) that a script steps the state between, and before it,
 /// how far the schedule is moved (`i32` days, `f32` hours): 0xAB461E8 and 0xAB46140 on 1.0.2.1, in the same
 /// block as [`WEATHER_START_TIMED`]'s X.
@@ -644,9 +711,24 @@ pub struct Engine {
     pub rain: Option<usize>,
     /// `i32` index of the type a timed change is bringing in, -1 = none, and its `f32` weight.
     pub timed: Option<(usize, usize)>,
+    /// How such a change goes on.
+    pub back: Option<WayBack>,
 }
 
 pub const WEATHER_TYPE_SIZE: usize = 56;
+/// A season of the game's table, and one of its parts ("cycles").
+const SEASON_SIZE: usize = 24;
+const SEASON_PART_SIZE: usize = 40;
+
+/// The day of the year that a part of a season has, which the game's sun goes by.
+#[derive(Clone, Copy, Debug)]
+pub struct SeasonDay {
+    /// The season's name hash and the part's.
+    pub part: (u32, u32),
+    /// Where it is, an `i32`.
+    pub at: usize,
+    pub of_year: i32,
+}
 
 impl Engine {
     pub fn find(img: &Image) -> Engine {
@@ -680,7 +762,16 @@ impl Engine {
             let s = &WEATHER_START_TIMED;
             (b + rip_target(s.rva, s.bytes, 33, 37) as usize, b + rip_target(s.rva, s.bytes, 23, 31) as usize)
         });
-        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed }
+        let back = (verify(img, &WEATHER_TIMED_KEEPS) && verify(img, &WEATHER_LET_GO)).then(|| {
+            let to = |s: &Site, disp, end| b + rip_target(s.rva, s.bytes, disp, end) as usize;
+            WayBack {
+                total_ms: to(&WEATHER_TIMED_KEEPS, 4, 8),
+                holds: to(&WEATHER_TIMED_KEEPS, 26, 30),
+                mark: to(&WEATHER_LET_GO, 2, 7),
+                seconds: to(&WEATHER_LET_GO, 11, 15),
+            }
+        });
+        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed, back }
     }
 
     /// The game's weather types, by name hash, in its order.
@@ -707,6 +798,14 @@ impl Engine {
         let i = read::<i32>(index).filter(|&i| i >= 0)? as usize;
         let (table, _) = self.type_table().filter(|&(table, n)| table != 0 && i < n as usize)?;
         Some((read::<u32>(table + WEATHER_TYPE_SIZE * i)?, read::<f32>(weight).filter(|w| w.is_finite()).unwrap_or(0.0)))
+    }
+
+    /// Whether a script has let go of the weather slowly: the timed change there is, or the one after it, is the game's
+    /// own way back to its schedule ([`WEATHER_LET_GO`]).
+    pub fn goes_back(&self) -> Option<Back> {
+        self.timed_change()?;
+        let at = self.back?;
+        way_back(read::<f32>(at.total_ms)?, read::<u8>(at.holds)? != 0, read::<u8>(at.mark)? != 0, read::<f32>(at.seconds)?)
     }
 
     /// Whether a script steps the state (what `SET_CURR_WEATHER_STATE` begins), and how far the schedule is moved,
@@ -736,27 +835,36 @@ impl Engine {
             .collect()
     }
 
-    /// The game's seasons and their cycles (name hashes); empty until its weather data is loaded.
-    pub fn season_table(&self) -> Vec<(u32, Vec<u32>)> {
+    /// The game's seasons, and where each has how many parts ("cycles"). Empty until its weather data is loaded.
+    fn season_parts(&self) -> Vec<(u32, usize, usize)> {
         let Some((count_at, table_at)) = self.seasons else { return Vec::new() };
         let (Some(n), Some(t)) = (read::<u16>(count_at), read::<usize>(table_at)) else { return Vec::new() };
         if !plausible(t) || n > 64 {
             return Vec::new();
         }
-        let mut out = Vec::new();
-        for i in 0..n as usize {
-            let e = t + 24 * i;
-            let (Some(season), Some(cycles), Some(count)) = (read::<u32>(e), read::<usize>(e + 8), read::<u16>(e + 16)) else {
-                continue;
-            };
-            let list = if plausible(cycles) && count <= 64 {
-                (0..count as usize).filter_map(|j| read::<u32>(cycles + 40 * j)).collect()
-            } else {
-                Vec::new()
-            };
-            out.push((season, list));
-        }
-        out
+        let season = |i: usize| {
+            let e = t + SEASON_SIZE * i;
+            let (season, parts, count) = (read::<u32>(e)?, read::<usize>(e + 8)?, read::<u16>(e + 16)?);
+            let there = plausible(parts) && count <= 64;
+            Some((season, parts, if there { count as usize } else { 0 }))
+        };
+        (0..n as usize).filter_map(season).collect()
+    }
+
+    /// The same with the records of the parts, as they are: ten numbers each, the name hash first.
+    pub fn season_records(&self) -> Vec<(u32, Vec<[u32; 10]>)> {
+        let records = |(season, parts, count)| (season, (0..count).filter_map(|j| read(parts + SEASON_PART_SIZE * j)).collect());
+        self.season_parts().into_iter().map(records).collect()
+    }
+
+    /// The day of the year of each part, the number after its name hash.
+    pub fn season_days(&self) -> Vec<SeasonDay> {
+        let part = |season, at| {
+            let [name, of_year] = read::<[u32; 2]>(at)?;
+            Some(SeasonDay { part: (season, name), at: at + 4, of_year: of_year as i32 })
+        };
+        let parts = |(season, parts, count): (u32, usize, usize)| (0..count).filter_map(move |j| part(season, parts + SEASON_PART_SIZE * j));
+        self.season_parts().into_iter().flat_map(parts).filter(|d| (1..=365).contains(&d.of_year)).collect()
     }
 
     /// The game's index for a weather name hash (`None`: no such type, or no verified function).
@@ -883,6 +991,20 @@ mod tests {
     fn a_timed_change_is_read_where_the_games_code_keeps_it() {
         let s = &WEATHER_START_TIMED;
         assert_eq!([rip_target(s.rva, s.bytes, 33, 37), rip_target(s.rva, s.bytes, 23, 31)], [0x0AB4_61B0, 0x0AB4_61BC]);
+        let (keeps, let_go) = (&WEATHER_TIMED_KEEPS, &WEATHER_LET_GO);
+        assert_eq!([(4, 8), (26, 30)].map(|(at, end)| rip_target(keeps.rva, keeps.bytes, at, end)), [0x0AB4_61B4, 0x0AB4_61C5]);
+        assert_eq!([(2, 7), (11, 15)].map(|(at, end)| rip_target(let_go.rva, let_go.bytes, at, end)), [0x0AB4_61C6, 0x0AB4_61C0]);
+    }
+
+    #[test]
+    fn the_way_back_is_told_from_a_scripts_change() {
+        // Clear over 3 s, then back over 101 s, as after Andrea's mission on 29 December 2026.
+        assert_eq!(way_back(3_000.0, true, true, 101.0), Some(Back::Next(101.0)));
+        assert_eq!(way_back(101_000.0, false, false, 101.0), Some(Back::Now(101.0)));
+        // A script's own changes, held or not: they put the seconds to 0. And what can't be.
+        for (ms, holds, mark, s) in [(30_000.0, true, false, 0.0), (30_000.0, false, false, 0.0), (30_000.0, false, false, 101.0), (101_000.0, true, false, 101.0), (0.0, false, true, 0.0), (0.0, false, false, f32::NAN)] {
+            assert_eq!(way_back(ms, holds, mark, s), None, "{ms} {holds} {mark} {s}");
+        }
     }
 
     #[test]

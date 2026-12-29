@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use VarIableWeather::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Spell, SpellKind, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, hash};
+use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, LongSpells, Look, Spell, SpellKind, SunnyBreaks, Tuning, Variance, WEATHER_MINUTES_PER_REAL_MINUTE, hash};
 
 /// A mix that came: how many steps its two weathers are apart, and the least and most of the other one.
 struct Mix {
