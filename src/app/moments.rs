@@ -46,12 +46,14 @@ pub enum What {
     After,
     /// Fog by night that hides even the city.
     Lost,
+    /// A sunset in the dust that a sandstorm has left.
+    SandSunset,
     /// Stars with a full moon.
     FullMoon,
 }
 
 impl What {
-    pub const ALL: [What; 20] = [
+    pub const ALL: [What; 21] = [
         What::Drive,
         What::Neon,
         What::Stars,
@@ -71,6 +73,7 @@ impl What {
         What::SeaDawn,
         What::After,
         What::Lost,
+        What::SandSunset,
         What::FullMoon,
     ];
 }
@@ -107,13 +110,16 @@ const COOLER: f32 = 4.0;
 /// How long after some rain, or before it, a sky still has to do with it: a weather takes hours, and one with
 /// clouds comes between rain and sun, or before a storm.
 const NEAR: i64 = 3 * HOUR;
+/// How long the dust of a sandstorm is told to stay in the air.
+const DUSTY: i64 = 6 * HOUR;
 
 fn both(sky: &Sky, is: fn(Kind) -> bool) -> bool {
     is(sky.kind) && sky.mix.is_none_or(|(other, share)| share < SEEN || is(other))
 }
 
+/// (A sandstorm is dry as well, but it is good for nothing.)
 fn dry(sky: &Sky) -> bool {
-    sky.wet() == Wet::Dry
+    sky.wet() == Wet::Dry && !sky.is_sandstorm()
 }
 
 fn fair(sky: &Sky) -> bool {
@@ -146,6 +152,11 @@ fn misty(sky: &Sky) -> bool {
 /// Fog of this sort, not only some beside another weather.
 fn fog_of(sort: Sort) -> impl Fn(&Sky) -> bool {
     move |sky| sky.kind == Kind::Fog && sky.sorts[0] == Some(sort)
+}
+
+/// The sun can be seen, if only through a haze.
+fn hazy(sky: &Sky) -> bool {
+    dry(sky) && (open(sky) || sky.kind == Kind::Haze && both(sky, |k| k.has_open_sky() || matches!(k, Kind::Haze | Kind::Clouds)))
 }
 
 /// Clouds that have grown tall, enough of them to be seen.
@@ -273,7 +284,13 @@ impl Report {
         let around = |from, to, sky| Run { from, to, sky };
         add(What::Sunrise, seen(rise, rise + GLOW).map(|sky| around(rise - 10, rise + GLOW, sky)));
         let sunset = seen(set - GLOW, set).filter(|_| set > self.now);
-        add(if sunset.is_some_and(towers) { What::Towers } else { What::Sunset }, sunset.map(|sky| around(set - GLOW, set + 10, sky)));
+        let glow = |sky| around(set - GLOW, set + 10, sky);
+        let dusty = !line.runs((set - DUSTY, set), Sky::is_sandstorm).is_empty();
+        let through_dust = |min: i64| line.at(min.max(self.now)).filter(|sky| dusty && hazy(sky) && set > self.now);
+        match through_dust(set - GLOW).and(through_dust(set)) {
+            Some(sky) => add(What::SandSunset, Some(glow(sky))),
+            None => add(if sunset.is_some_and(towers) { What::Towers } else { What::Sunset }, sunset.map(glow)),
+        }
 
         let night = (set + HOUR, next_rise - HOUR);
         let stars = line.best(night, fair, 2 * HOUR);
@@ -398,6 +415,7 @@ impl Moment {
             What::Towers => Icon::TallClouds,
             What::SeaDawn => Icon::SeaFog,
             What::Lost => Icon::StreetLamp,
+            What::SandSunset => Icon::SandSunset,
         }
     }
 
@@ -432,6 +450,7 @@ impl Moment {
             What::Towers => l.say("Big clouds at sunset", "Cumuli al tramonto"),
             What::SeaDawn => l.say("Sea fog at dawn", "Alba di nebbia marina"),
             What::Lost => l.say("Lost in the fog", "Persi nella nebbia"),
+            What::SandSunset => l.say("Sunset after the dust", "Tramonto di sabbia"),
             What::Dawn if self.sky.kind == Kind::Fog => l.say("Fog at dawn", "Nebbia all'alba"),
             What::Dawn => l.say("Mist at dawn", "Foschia all'alba"),
         }
@@ -442,7 +461,7 @@ impl Moment {
         let l = r.language;
         match self.what {
             What::Sunrise => l.around(&r.time(self.from + 10)),
-            What::Sunset | What::Towers => l.around(&r.time(self.to - 10)),
+            What::Sunset | What::Towers | What::SandSunset => l.around(&r.time(self.to - 10)),
             What::Moonrise => l.around(&r.time(self.from)),
             _ if self.is_on(r) => l.until(&r.time(self.to)),
             // (What is known ends there, not the weather.)
@@ -453,7 +472,7 @@ impl Moment {
 
     /// Why, in a few words, and in fewer.
     pub fn why(&self, r: &Report) -> [String; 2] {
-        let (l, name) = (r.language, r.language.name(self.sky.kind));
+        let (l, name) = (r.language, self.sky.name(r.language));
         let same = |s: &str| [s.to_string(), s.to_string()];
         match self.what {
             What::Perfect | What::Beach => match r.hottest((self.from, self.to)) {
@@ -508,6 +527,7 @@ impl Moment {
             }
             What::SeaDawn => same(l.say("The coast fades from view", "La costa scompare")),
             What::Lost => same(l.say("Hardly a street in sight", "Le strade non si vedono più")),
+            What::SandSunset => same(l.say("Dust still in the air", "Polvere ancora nell'aria")),
             What::Dawn => same(&l.sun_rises(&r.time(r.sun_on(self.to).0))),
         }
     }
@@ -756,13 +776,39 @@ mod tests {
     }
 
     #[test]
+    fn a_sandstorm_is_good_for_nothing_but_the_sunset_after_it() {
+        // (The sun sets at 19:30.)
+        let of = |list: &[(i64, Kind)], from: i64| {
+            let mut r = at(8, list);
+            let dust = r.spans.iter_mut().find(|s| s.from == MIDNIGHT + from * 60).unwrap();
+            dust.sky.as_mut().unwrap().sorts[0] = Some(Sort::Dust);
+            r
+        };
+        let today = |r: &Report| told(r).into_iter().filter(|(what, _)| *what < What::FullMoon).take_while(|(what, _)| *what != What::Stars).collect::<Vec<_>>();
+        let sunset = (What::SandSunset, "Around 19:30".to_string());
+        // Through the haze it leaves, or under an open sky, but not hours after it or while it is there.
+        for behind in [Haze, Sunny, ScatteredClouds] {
+            let r = of(&[(0, Sunny), (13 * 60, Haze), (17 * 60, behind)], 13);
+            assert_eq!(today(&r)[..3], [(What::Drive, "Until 13:00".into()), (What::Beach, "From 10:00 to 13:00".into()), sunset.clone()], "{behind:?}");
+        }
+        assert!(today(&of(&[(0, Sunny), (8 * 60, Haze), (12 * 60, Sunny)], 8)).contains(&(What::Sunset, sunset.1.clone())));
+        for r in [of(&[(0, Sunny), (16 * 60, Haze), (20 * 60, Sunny)], 16), of(&[(0, Sunny), (13 * 60, Haze), (17 * 60, Overcast)], 13)] {
+            let on_the_day = r.moments().into_iter().filter(|m| m.from < r.tomorrow());
+            assert_eq!(on_the_day.filter(|m| matches!(m.what, What::Sunset | What::SandSunset | What::Perfect)).count(), 0);
+        }
+        let r = of(&[(0, Sunny), (13 * 60, Haze), (17 * 60, Haze)], 13);
+        let m = r.moments().into_iter().find(|m| m.what == What::SandSunset).unwrap();
+        assert_eq!((m.title(&r), m.why(&r)[0].as_str(), m.icon()), ("Sunset after the dust", "Dust still in the air", Icon::SandSunset));
+    }
+
+    #[test]
     fn a_day_keeps_its_most_special_ones() {
         let r = at(6, &[(0, Clear)]);
         let of = |what| Moment { what, from: r.now + What::ALL.iter().position(|w| *w == what).unwrap() as i64, to: r.end, sky: r.sky.clone().unwrap(), other: None };
         assert!(What::ALL.is_sorted());
         let all: Vec<Moment> = What::ALL.map(of).into();
         let kept: Vec<What> = best(all.clone(), 6).iter().map(|m| m.what).collect();
-        assert_eq!(kept, What::ALL[14..]);
+        assert_eq!(kept, What::ALL[15..]);
         assert_eq!(best(all[..3].to_vec(), 6), all[..3]);
     }
 

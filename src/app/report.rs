@@ -189,6 +189,37 @@ impl Sky {
         }
     }
 
+    /// A sandstorm: the game's plan has it as a haze of its own sort.
+    pub fn is_sandstorm(&self) -> bool {
+        self.sorts[0] == Some(Version::Dust)
+    }
+
+    /// The weather, or the stronger one of a mix, by its name, in a sentence, and where there is little room.
+    pub fn name(&self, l: Language) -> &'static str {
+        if self.is_sandstorm() { l.sandstorm() } else { l.name(self.kind) }
+    }
+
+    fn noun(&self, l: Language) -> &'static str {
+        if self.is_sandstorm() { l.say("sandstorm", "tempesta di sabbia") } else { l.noun(self.kind) }
+    }
+
+    pub fn short_name(&self, l: Language) -> String {
+        if self.is_sandstorm() { l.say("Sandstorm", "Sabbia").into() } else { l.short_name(self.kind) }
+    }
+
+    /// The same of the `other` one, in a change to a sandstorm or from one.
+    pub fn other_name(&self, l: Language, other: Kind) -> &'static str {
+        if self.sorts[1] == Some(Version::Dust) { l.sandstorm() } else { l.name(other) }
+    }
+
+    pub fn other_noun(&self, l: Language, other: Kind) -> &'static str {
+        if self.sorts[1] == Some(Version::Dust) { l.say("dust", "polvere") } else { l.noun(other) }
+    }
+
+    fn other_some(&self, l: Language, other: Kind, share: u8) -> String {
+        if self.sorts[1] == Some(Version::Dust) { l.say("some dust", "un po' di polvere").into() } else { l.some(other, share) }
+    }
+
     pub fn rains(&self) -> bool {
         matches!(self.wet(), Wet::Rain(_))
     }
@@ -212,39 +243,39 @@ impl Sky {
 
     /// The same, unless a sentence has the same word for both: "clouds, some clouds".
     fn said_apart(&self, l: Language) -> Option<(Kind, u8)> {
-        self.other().filter(|&(other, _)| l.noun(other) != l.noun(self.kind))
+        self.other().filter(|&(other, _)| self.other_noun(l, other) != self.noun(l))
     }
 
     /// "Clouds, some drizzle": the weather in a few words.
     pub fn words(&self, l: Language) -> String {
-        let Some((other, share)) = self.said_apart(l) else { return l.name(self.kind).into() };
-        format!("{}, {}", l.name(self.kind), l.some(other, share))
+        let Some((other, share)) = self.said_apart(l) else { return self.name(l).into() };
+        format!("{}, {}", self.name(l), self.other_some(l, other, share))
     }
 
     /// The same in fewer: "Clouds, drizzle".
     pub fn short_words(&self, l: Language) -> String {
-        let Some((other, _)) = self.said_apart(l) else { return l.name(self.kind).into() };
-        format!("{}, {}", l.name(self.kind), l.noun(other))
+        let Some((other, _)) = self.said_apart(l) else { return self.name(l).into() };
+        format!("{}, {}", self.name(l), self.other_noun(l, other))
     }
 
     /// The other weather of a mix alone: "Some drizzle".
     pub fn other_words(&self, l: Language) -> Option<String> {
-        self.mix.map(|(other, share)| capital(&l.some(other, share)))
+        self.mix.map(|(other, share)| capital(&self.other_some(l, other, share)))
     }
 
     /// "Thunderstorm 56%, thunder 44%".
     pub fn shares(&self, l: Language) -> String {
         match self.other() {
-            Some((other, share)) => format!("{} {}%, {} {share}%", l.name(self.kind), 100 - share, l.name(other).to_lowercase()),
-            None => l.name(self.kind).into(),
+            Some((other, share)) => format!("{} {}%, {} {share}%", self.name(l), 100 - share, self.other_name(l, other).to_lowercase()),
+            None => self.name(l).into(),
         }
     }
 
     /// The same in fewer: "Storms 56%, thunder 44%".
     pub fn short_shares(&self, l: Language) -> String {
         match self.said_apart(l) {
-            Some((other, share)) => format!("{} {}%, {} {share}%", capital(l.noun(self.kind)), 100 - share, l.noun(other)),
-            None => l.name(self.kind).into(),
+            Some((other, share)) => format!("{} {}%, {} {share}%", capital(self.noun(l)), 100 - share, self.other_noun(l, other)),
+            None => self.name(l).into(),
         }
     }
 
@@ -253,10 +284,19 @@ impl Sky {
     pub fn lines(&self, l: Language) -> Option<[Vec<String>; 2]> {
         let (other, share) = self.other()?;
         let apart = self.said_apart(l).is_some();
-        Some([(self.kind, 100 - share), (other, share)].map(|(k, share)| {
-            let (name, noun) = (l.name(k), l.short_name(k));
+        let with = match self.sorts[1] {
+            Some(Version::Dust) => capital(self.other_noun(l, other)),
+            _ => l.short_name(other),
+        };
+        let both = [(self.name(l), self.short_name(l), 100 - share), (self.other_name(l, other), with, share)];
+        Some(both.map(|(name, noun, share)| {
             if apart { vec![format!("{name} {share}%"), format!("{noun} {share}%"), noun] } else { vec![format!("{name} {share}%"), name.into()] }
         }))
+    }
+
+    /// The same weathers, whatever their shares and their versions, but for a sandstorm.
+    fn is_same(&self, o: &Sky) -> bool {
+        (self.kind, self.mix.map(|m| m.0), self.is_sandstorm()) == (o.kind, o.mix.map(|m| m.0), o.is_sandstorm())
     }
 
     /// The same mix as `before` still, whose other weather has just become the stronger one.
@@ -277,6 +317,7 @@ impl Sky {
             _ if either(Kind::is_wet) && either(Kind::has_open_sky) => by(Icon::SunRain, Icon::MoonRain),
             Kind::Rain | Kind::HeavyRain => Icon::Rain,
             _ if either(Kind::is_wet) => Icon::CloudRain,
+            _ if self.is_sandstorm() => Icon::Sandstorm,
             Kind::Haze => by(Icon::Haze, Icon::Mist),
             Kind::Misty | Kind::Fog => Icon::Mist,
             k if k.is_fair() && other.is_some_and(|k| matches!(k, Kind::Haze | Kind::Misty | Kind::Fog)) => by(Icon::Haze, Icon::Mist),
@@ -344,6 +385,8 @@ pub enum Sort {
     Clouds,
     Overcast,
     Mist,
+    /// Told by its version, not by its kind ([`Sort::of_sky`]).
+    Sandstorm,
     Drizzle,
     Rain,
     Storms,
@@ -351,7 +394,8 @@ pub enum Sort {
 }
 
 impl Sort {
-    pub const ALL: [Sort; 8] = [Sort::Sun, Sort::Clouds, Sort::Overcast, Sort::Mist, Sort::Drizzle, Sort::Rain, Sort::Storms, Sort::Hurricane];
+    pub const ALL: [Sort; 9] =
+        [Sort::Sun, Sort::Clouds, Sort::Overcast, Sort::Mist, Sort::Sandstorm, Sort::Drizzle, Sort::Rain, Sort::Storms, Sort::Hurricane];
 
     pub fn of(k: Kind) -> Sort {
         match k {
@@ -366,12 +410,17 @@ impl Sort {
         }
     }
 
+    fn of_sky(sky: &Sky) -> Sort {
+        if sky.is_sandstorm() { Sort::Sandstorm } else { Sort::of(sky.kind) }
+    }
+
     const fn words(self, l: Language) -> &'static str {
         match self {
             Sort::Sun => l.say("sunny", "soleggiato"),
             Sort::Clouds => l.say("cloudy", "nuvoloso"),
             Sort::Overcast => l.say("overcast", "coperto"),
             Sort::Mist => l.say("misty", "foschia"),
+            Sort::Sandstorm => l.say("a sandstorm", "tempesta di sabbia"),
             Sort::Drizzle => l.say("drizzle", "pioviggine"),
             Sort::Rain => l.say("rain", "pioggia"),
             Sort::Storms => l.say("storms", "temporali"),
@@ -384,6 +433,7 @@ impl Sort {
         match self {
             Sort::Sun => l.say("sunny", "sole"),
             Sort::Hurricane => l.say("hurricane", "uragano"),
+            Sort::Sandstorm => l.say("sandstorm", "sabbia"),
             _ => self.words(l),
         }
     }
@@ -394,6 +444,7 @@ impl Sort {
             Sort::Clouds => Icon::SunCloud,
             Sort::Overcast => Icon::Overcast,
             Sort::Mist => Icon::Mist,
+            Sort::Sandstorm => Icon::Sandstorm,
             Sort::Drizzle => Icon::CloudRain,
             Sort::Rain => Icon::Rain,
             Sort::Storms => Icon::Storm,
@@ -404,7 +455,7 @@ impl Sort {
     /// Rough weather says more about a day than its length.
     pub const fn counts(self) -> i64 {
         match self {
-            Sort::Hurricane => 20,
+            Sort::Hurricane | Sort::Sandstorm => 20,
             Sort::Storms => 3,
             Sort::Rain => 2,
             _ => 1,
@@ -423,11 +474,22 @@ impl Sort {
         // (Of two as long, the rougher one.)
         all().max_by_key(|&(sort, k)| (of(sort), sort as usize, long[k as usize]))
     }
+
+    /// The same of what a report tells, which knows a sandstorm: it makes a day, unless there are storms on it.
+    pub fn most_of<'a>(weathers: impl Iterator<Item = (i64, i64, &'a Sky)>) -> Option<(Sort, Kind)> {
+        let mut dust = false;
+        let most = Sort::most(weathers.map(|(from, to, sky)| {
+            dust |= sky.is_sandstorm();
+            (sky.kind, to - from)
+        }))?;
+        Some(if dust && !matches!(most.0, Sort::Storms | Sort::Hurricane) { (Sort::Sandstorm, Kind::Haze) } else { most })
+    }
 }
 
 impl Later {
     pub fn icon(&self) -> Icon {
-        Sky { kind: self.kind, mix: None, heat: None, sorts: [None; 2] }.icon(false)
+        let sort = (self.sort == Sort::Sandstorm).then_some(Version::Dust);
+        Sky { kind: self.kind, mix: None, heat: None, sorts: [sort, None] }.icon(false)
     }
 }
 
@@ -444,7 +506,7 @@ impl Report {
         let days = (sure..self.end).step_by(DAY as usize).enumerate();
         self.later = days
             .filter_map(|(i, day)| {
-                let (sort, kind) = Sort::most(self.within(day + UP.0, day + UP.1).map(|(a, b, sky)| (sky.kind, b - a)))?;
+                let (sort, kind) = Sort::most_of(self.within(day + UP.0, day + UP.1))?;
                 let chances = chances.and_then(|all| all.get(i)).copied();
                 Some(Later { from: day, sort, kind, heat: self.least_and_most(day, day + DAY), chances })
             })
@@ -495,7 +557,7 @@ impl Report {
             let to = to.min(self.now);
             match self.before.last_mut() {
                 // (The shares of a mix wander while it lasts.)
-                Some(last) if last.1 == from && last.2.kind == sky.kind && last.2.mix.map(|m| m.0) == sky.mix.map(|m| m.0) => (last.1, last.2) = (to, sky),
+                Some(last) if last.1 == from && last.2.is_same(&sky) => (last.1, last.2) = (to, sky),
                 _ => self.before.push((from, to, sky)),
             }
         }
@@ -723,7 +785,7 @@ impl Report {
         // long).
         let mut sorts: Vec<(Sort, i64, i64)> = Vec::new();
         for (a, b, sky) in self.within(from, to) {
-            let sort = Sort::of(sky.kind);
+            let sort = Sort::of_sky(sky);
             let (long, middle) = (b - a, (b - a) * ((a + b) / 2 - from));
             match sorts.iter_mut().find(|(s, ..)| *s == sort) {
                 Some(s) => (s.1, s.2) = (s.1 + long, s.2 + middle),

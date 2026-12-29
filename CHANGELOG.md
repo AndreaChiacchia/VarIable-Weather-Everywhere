@@ -55,10 +55,10 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   as a line, the sun and moon on their ways over the sky with the game's date, the best moments of today and
   tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon. With
   PengVIn-fixes the game's help of buttons names the two while the app is open (#19, #22, #26).
-- The best moments are of 20 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
+- The best moments are of 21 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
   sunset, mist at dawn, sun between showers, a cool evening after a hot day, a perfect day, the calm before a
-  storm, fog in the city, moonrise, the sky after a storm, a full moon, and three rare ones: big clouds at sunset,
-  sea fog at dawn, and a night lost in thick fog. A day has its six most special ones (#19, #22, #26).
+  storm, fog in the city, moonrise, the sky after a storm, a full moon, and four rare ones: big clouds at sunset,
+  sea fog at dawn, a night lost in thick fog, and the sunset after a sandstorm. A day has its six most special ones (#19, #22, #26).
 - The next seven days in Weather+: the card at the end of its first page has them, and opens tomorrow as before,
   and six days that may still change, each less sure than the one before it. They have what the day is mostly
   like, its degrees, how likely rain, storms or a hurricane are, and a line for how sure the day is: calm for a sure
@@ -88,8 +88,11 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   ones are rare, about as in the game's own plan, some keep to their hours of the day, those for a season come only in
   it, and a season's mood brings more of those that suit it. Weather+ and the alerts tell of heavy showers under a mixed
   sky as heavy rain; those under scattered clouds only rain near one, and are told as showers. `tour = new` in
-  development mode shows them, with a sandstorm at its end, which the mod doesn't bring, and Page Up and Page Down go
-  on and back in any tour (#26).
+  development mode shows them, and Page Up and Page Down go on and back in any tour (#26).
+- Sandstorms: about one in 95 hours of play, a bit rarer than hurricanes, mostly in summer. One comes by day in place of a
+  heat haze, out of a dry sky and never next to rain, so all other weathers are as common as before. Hazy seasons
+  and heat waves have more. Weather+ has its name, a picture and a sky for it, the alerts tell of it up to 8 in-game hours before and
+  again just before (with `alert_hurricanes`), and the sunset after one is a best moment (#26).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather

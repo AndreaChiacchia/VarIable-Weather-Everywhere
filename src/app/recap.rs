@@ -34,7 +34,7 @@ const fn usual_share(mood: Mood) -> [f64; 4] {
     match mood {
         Mood::Foggy => [4.6, 3.5, 1.4, 4.6],
         Mood::Showery => [3.1, 7.4, 7.4, 7.6],
-        Mood::Hazy => [0.7, 1.6, 3.7, 1.1],
+        Mood::Hazy => [0.8, 1.7, 4.1, 1.2],
         Mood::Tropical => [0.4, 0.6, 2.2, 2.5],
         Mood::Electric => [1.3, 2.8, 5.2, 3.8],
         Mood::Dramatic => [10.3, 12.7, 10.9, 9.0],
@@ -55,6 +55,8 @@ struct Piece {
     /// It rained, and there was a storm, over a good part of the sky.
     rains: bool,
     storms: bool,
+    /// It was a sandstorm.
+    dust: bool,
     /// The least and the most degrees Celsius, where they are known.
     heat: Option<(f32, f32)>,
 }
@@ -107,7 +109,7 @@ impl Kept {
     /// Adds what is new of it. (Each day has its own pieces, because each has its own warmth.)
     fn add(&mut self, piece: Piece) {
         match self.pieces.last_mut() {
-            Some(last) if last.to == piece.from && piece.from % DAY != 0 && (last.kind, last.rains, last.storms) == (piece.kind, piece.rains, piece.storms) => {
+            Some(last) if last.to == piece.from && piece.from % DAY != 0 && (last.kind, last.rains, last.storms, last.dust) == (piece.kind, piece.rains, piece.storms, piece.dust) => {
                 (last.to, last.heat) = (piece.to, both(last.heat, piece.heat));
             }
             _ => self.pieces.push(piece),
@@ -132,7 +134,8 @@ impl Kept {
         // (Whatever else there was, and also by night.)
         let hurricane = self.within(day, (0, DAY)).any(|(p, _)| p.kind == Kind::Hurricane);
         let heat = self.within(day, (0, DAY)).fold(None, |most, (p, _)| both(most, p.heat));
-        Some(Past { sort: if hurricane { Sort::Hurricane } else { sort }, heat })
+        let dust = self.within(day, (0, DAY)).any(|(p, _)| p.dust);
+        Some(Past { sort: if hurricane { Sort::Hurricane } else { sort }, dust, heat })
     }
 
     /// Whether the weather was like this mood of the season, as far as that can be told. (Of sun and storms the counts of
@@ -216,7 +219,7 @@ impl Diary {
         let (from, to) = (gone.max(kept.known_to()), gone + min.end - min.start);
         if from < to && kept.days == cycle.days {
             let heat = heat_of(sky, min.start + from - gone, min.end, metric);
-            kept.add(Piece { from, to, kind: sky.kind, rains: sky.rains(), storms: sky.is_stormy(), heat });
+            kept.add(Piece { from, to, kind: sky.kind, rains: sky.rains(), storms: sky.is_stormy(), dust: sky.is_sandstorm(), heat });
         }
     }
 
@@ -246,7 +249,7 @@ impl Diary {
         for s in &self.seasons {
             text += &format!("season = {} {}\n", s.number, s.days);
             for p in &s.pieces {
-                let wet = if p.storms { "storm" } else if p.rains { "rain" } else { "dry" };
+                let wet = if p.storms { "storm" } else if p.rains { "rain" } else if p.dust { "dust" } else { "dry" };
                 let heat = p.heat.map_or(String::new(), |(low, high)| format!(" {low:.1} {high:.1}"));
                 text += &format!("was = {} {} {:?} {wet}{heat}\n", p.from, p.to, p.kind);
             }
@@ -272,7 +275,7 @@ impl Diary {
                     let wet = words.get(3).copied().unwrap_or_default();
                     let degrees = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok()).filter(|t| (-50.0..80.0).contains(t));
                     if (kept.known_to()..kept.days as i64 * DAY).contains(&from) && from < to && to <= kept.days as i64 * DAY {
-                        kept.pieces.push(Piece { from, to, kind, rains: wet != "dry", storms: wet == "storm", heat: degrees(4).zip(degrees(5)) });
+                        kept.pieces.push(Piece { from, to, kind, rains: !matches!(wet, "dry" | "dust"), storms: wet == "storm", dust: wet == "dust", heat: degrees(4).zip(degrees(5)) });
                     }
                 }
                 "front" => {
@@ -292,6 +295,8 @@ impl Diary {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Past {
     pub sort: Sort,
+    /// There was a sandstorm.
+    pub dust: bool,
     /// The least and the most degrees Celsius.
     heat: Option<(f32, f32)>,
 }
@@ -300,7 +305,7 @@ pub struct Past {
 pub const fn counted_as(sort: Sort) -> usize {
     match sort {
         Sort::Sun => 0,
-        Sort::Clouds | Sort::Overcast | Sort::Mist => 1,
+        Sort::Clouds | Sort::Overcast | Sort::Mist | Sort::Sandstorm => 1,
         Sort::Drizzle | Sort::Rain => 2,
         Sort::Storms | Sort::Hurricane => 3,
     }
@@ -553,6 +558,12 @@ impl Recap {
         let hurricanes = self.hurricanes();
         if !hurricanes.is_empty() {
             all.push(Record { icon: Icon::Hurricane, what: l.say("Hurricanes", "Uragani"), when: named(&hurricanes), much: hurricanes.len().to_string() });
+        }
+        let dust: Vec<usize> = self.known().filter(|(_, d)| d.dust).map(|(day, _)| day).collect();
+        if !dust.is_empty() {
+            // (Rarer than all but the hurricanes and the heat waves: it isn't the one left out.)
+            all.truncate(MOST - 1);
+            all.push(Record { icon: Icon::Sandstorm, what: l.say("Sandstorms", "Tempeste di sabbia"), when: named(&dust), much: dust.len().to_string() });
         }
         all.truncate(MOST);
         let dry = longest_row(self.days.iter().map(|d| d.is_some_and(|d| d.counts_as() < 2))).filter(|row| row.1 > 2);

@@ -194,6 +194,9 @@ pub enum Icon {
     SeaFog,
     /// A street lamp in thick fog.
     StreetLamp,
+    /// Wind with sand in it, and the sun going down behind some.
+    Sandstorm,
+    SandSunset,
     /// The sign of a season, in its colour.
     Season(Season),
 }
@@ -878,6 +881,25 @@ impl<'a> Canvas<'a> {
                 self.stroke(shape("M8 37 L18 37 M26 37 L56 37"), (hex(0xDCE4E8), 0.8), 4.0, at);
                 self.stroke(shape(WAVES), (RAIN, 1.0), 4.0, on(0.0, -8.0, 1.0));
                 self.stroke(shape(WAVES), (RAIN, 0.7), 4.0, on(0.0, 1.5, 1.0));
+            }
+            Icon::Sandstorm => {
+                let sand = (hex(0xE9B872), 1.0);
+                self.stroke(shape("M8 20 L38 20 C48 20 48 7 39 7 C35 7 33 9 32 12"), sand, 4.5, at);
+                self.stroke(shape("M4 32 L52 32 C62 32 62 46 52 46 C48 46 46 44 45 41"), sand, 4.5, at);
+                self.stroke(shape("M10 44 L29 44 C38 44 38 57 29 57 C25 57 23 55 22 52"), sand, 4.5, at);
+                for (x, y) in [(54.0, 20.0), (56.0, 10.0), (12.0, 10.0), (22.0, 9.0), (6.0, 53.0), (13.0, 58.0), (44.0, 56.0), (54.0, 55.0)] {
+                    self.fill(circle(x, y, 2.2), &solid((hex(0xF6DDB0), 1.0)), at);
+                }
+            }
+            Icon::SandSunset => {
+                self.fill(shape(HALF_SUN), &solid((hex(0xEE7B34), 1.0)), on(0.0, -4.0, 1.0));
+                self.fill(shape(HALF_SUN_IN), &solid((hex(0xFFA94D), 1.0)), on(0.0, -4.0, 1.0));
+                let sand = (hex(0xE9B872), 1.0);
+                self.stroke(shape("M4 43 L42 43 M50 43 L60 43"), sand, 4.0, at);
+                self.stroke(shape("M8 52 L18 52 M26 52 L56 52"), (sand.0, 0.8), 4.0, at);
+                for (x, y) in [(8.0, 32.0), (14.0, 22.0), (52.0, 20.0), (57.0, 31.0), (24.0, 11.0), (42.0, 10.0)] {
+                    self.fill(circle(x, y, 2.0), &solid((hex(0xF6DDB0), 1.0)), at);
+                }
             }
             Icon::StreetLamp => {
                 self.fill(circle(38.0, 19.0, 15.0), &solid((hex(0xFFD15C), 0.22)), at);

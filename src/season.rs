@@ -200,6 +200,7 @@ impl Stretch {
             Unlike::HeatWave => {
                 kinds[Kind::Haze as usize] = 0.4 * there;
                 sorts[Sort::Strong as usize] = 1.2 * there;
+                sorts[Sort::Dust as usize] = 0.6 * there;
                 // The heat ends in thunder, more often than not.
                 let breaks = self.much * step(gone - self.to) * step(self.to + 1.2 - gone);
                 Climate {
@@ -523,6 +524,7 @@ impl Traits {
             Sort::BigClouds => self.drama.by(0.9),
             Sort::Heavy => self.showers.by(0.5) + self.drizzle.by(-1.0),
             Sort::CoolNights => self.fronts.by(0.6),
+            Sort::Dust => self.haze.by(0.8) + self.showers.by(-0.6) + self.drizzle.by(-0.6),
             // (By the air: see `Air`.)
             Sort::Cool | Sort::Thin | Sort::Thick => 0.0,
         }
@@ -815,6 +817,8 @@ const fn percent_of_sort(s: Sort) -> [f64; 4] {
         Sort::Building => [60.0, 100.0, 140.0, 90.0],
         Sort::Heavy => [60.0, 80.0, 140.0, 120.0],
         Sort::BigClouds => [70.0, 90.0, 110.0, 120.0],
+        // Out of dry, hot air. (Haze is most of a summer's thing already.)
+        Sort::Dust => [22.0, 143.0, 143.0, 86.0],
     }
 }
 

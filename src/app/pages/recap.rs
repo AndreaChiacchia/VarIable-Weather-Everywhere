@@ -61,7 +61,7 @@ fn colours() -> [Ink; 4] {
 fn colour(sort: Sort) -> Ink {
     match sort {
         Sort::Sun => colours()[0],
-        Sort::Clouds | Sort::Overcast | Sort::Mist => colours()[1],
+        Sort::Clouds | Sort::Overcast | Sort::Mist | Sort::Sandstorm => colours()[1],
         Sort::Drizzle | Sort::Rain => colours()[2],
         Sort::Storms => colours()[3],
         Sort::Hurricane => RED,

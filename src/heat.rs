@@ -63,7 +63,8 @@ impl Class {
             | "thunder_thick_au" | "thunder_lightning_au" | "thunder_storm_au" | "tropical_storm_au" | "hurricane_au"
             | "scattered_cool_clouds_su" | "heavyshowera_su" | "heavyshowera_au" | "heavyshowerb_su" | "heavyshowerb_au"
             | "shower_mixedh_su" | "shower_mixedh_au" => Class::Warm,
-            "haze" | "tropical_storm" | "highpressure_su" | "clear_su" | "scattered_clouds_su" | "clouds_su" | "haze_su"
+            // (The game's file has no temperature for the sandstorm: as warm as the haze it comes in place of.)
+            "sandstorm" | "haze" | "tropical_storm" | "highpressure_su" | "clear_su" | "scattered_clouds_su" | "clouds_su" | "haze_su"
             | "overcast_bright_su" | "thunder_su" | "thunder_thick_su" | "thunder_lightning_su" | "thunder_storm_su" | "sunny_au" => Class::Hot,
             "sunny_su" | "veryhaze" | "veryhaze_su" => Class::VeryHot,
             "highpressure" | "clear" | "fog" | "scattered_clouds" | "clouds" | "mixed" | "mixed_heavy" | "overcast_bright" | "overcast"
@@ -227,7 +228,7 @@ mod tests {
 
     #[test]
     fn every_weather_the_mod_brings_has_a_curve() {
-        for name in GAME_TYPE_NAMES.iter().filter(|n| !["hail", "sandstorm"].contains(n)) {
+        for name in GAME_TYPE_NAMES.iter().filter(|n| **n != "hail") {
             assert!(Class::of(joaat(name)).is_some(), "{name}");
         }
         assert_eq!(Class::of(0x1234), None);

@@ -134,7 +134,7 @@ Set `dev = 1` in `WeatherEvolved.ini` to see the mod working straight away:
   `am_thunder_storm`, `am_tropical_storm`...): each is held 45 s while the log measures the rain that
   reaches the camera (the weather engine's rain value LarpCity measured in #5574). Stay outside in
   free roam for its 21 minutes. With `tour = new` it shows the 32 versions that came last instead (patchy mist, dense
-  fog, building clouds, heavy showers and so on), and at the end a sandstorm, which is in no spell: 20 s each
+  fog, building clouds, heavy showers and so on, and a sandstorm at the end): 20 s each
   and 5 s for the change to it, all in about 14 minutes. `tour = versions` has the cool, thin, thick and winter versions
   and thin overcast, all 30 in 12 and a half minutes. The name is on the screen for ten seconds from the start of each
   change, and in the log, with what the game says it had. Page Up goes on to the next one, Page Down back to the one

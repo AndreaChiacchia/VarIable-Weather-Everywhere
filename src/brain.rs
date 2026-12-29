@@ -338,7 +338,7 @@ const OF_SEASON: [(&str, &str); 4] = [("_sp", "spring"), ("_su", "summer"), ("_a
 const OF_SORT: [(&str, Sort); 4] =
     [("_cool", Sort::Cool), ("_cooln", Sort::CoolNights), ("_thin", Sort::Thin), ("_thick", Sort::Thick)];
 /// Those the game has a name of their own for, and what they are a version of.
-const BY_ANOTHER_NAME: [(&str, &str, Sort); 10] = [
+const BY_ANOTHER_NAME: [(&str, &str, Sort); 11] = [
     ("overcast_light", "overcast_bright", Sort::Thin),
     ("scattered_cool_clouds", "scattered_clouds", Sort::Cool),
     ("patchymist", "misty", Sort::Patchy),
@@ -350,6 +350,7 @@ const BY_ANOTHER_NAME: [(&str, &str, Sort); 10] = [
     ("heavyshowera", "shower", Sort::Heavy),
     ("heavyshowerb", "shower_mixed", Sort::Heavy),
     ("shower_mixedh", "shower_mixed", Sort::BigClouds),
+    ("sandstorm", "haze", Sort::Dust),
 ];
 
 /// What a version of a weather is beside its season.
@@ -375,12 +376,14 @@ pub enum Sort {
     Heavy,
     /// Showers under big, broken clouds.
     BigClouds,
+    /// A sandstorm: dust that the heat's wind brings, in place of a haze now and then ([`Engine::as_sandstorm`]).
+    Dust,
 }
 
 impl Sort {
-    pub const ALL: [Sort; 11] = [
+    pub const ALL: [Sort; 12] = [
         Sort::Cool, Sort::CoolNights, Sort::Thin, Sort::Thick, Sort::Patchy, Sort::Dense, Sort::Sea, Sort::Strong,
-        Sort::Building, Sort::Heavy, Sort::BigClouds,
+        Sort::Building, Sort::Heavy, Sort::BigClouds, Sort::Dust,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -396,6 +399,7 @@ impl Sort {
             Sort::Building => "building",
             Sort::Heavy => "heavy",
             Sort::BigClouds => "big clouds",
+            Sort::Dust => "dust",
         }
     }
 
@@ -410,6 +414,8 @@ impl Sort {
             Sort::Dense => 35,
             Sort::Heavy => 20,
             Sort::Strong => 7,
+            // (Of the hazes that can be one.)
+            Sort::Dust => 30,
         }
     }
 
@@ -443,6 +449,8 @@ impl Sort {
                 4..=8 => 150,
                 _ => 75,
             },
+            // (It is never drawn as the others are, and one doesn't go on in the next sky.)
+            Sort::Dust => 0,
             Sort::Cool | Sort::Thin | Sort::Thick | Sort::Patchy | Sort::Sea | Sort::BigClouds => 100,
         }
     }
@@ -506,8 +514,11 @@ impl Weather {
         Kind::from_hash(h).map(Weather::from).or_else(|| Weather::versions().find(|w| w.hash == h))
     }
 
-    /// "Rain", "Rain (summer)" or "Shower (thin, summer)".
+    /// "Rain", "Rain (summer)" or "Shower (thin, summer)". A sandstorm has a name of its own.
     pub fn name(self) -> String {
+        if self.is_sandstorm() {
+            return "Sandstorm".into();
+        }
         match VERSIONS.iter().find(|(w, _)| *w == self) {
             Some((_, says)) => format!("{} ({says})", self.kind.name()),
             None => self.kind.name().into(),
@@ -522,6 +533,10 @@ impl Weather {
     /// What it is beside its season, if it is something.
     pub fn sort(self) -> Option<Sort> {
         type_name(self.hash).and_then(|name| taken_apart(name).1)
+    }
+
+    pub const fn is_sandstorm(self) -> bool {
+        self.hash == hash::SANDSTORM
     }
 
     /// How the hour weighs it against the other versions of its kind, in percent.
@@ -3459,10 +3474,58 @@ impl Engine {
     }
 
     /// The weather that comes at `at` beyond the plan, out of `from` (and of `out`, one of the two if that is a
-    /// mix): mostly the sky before goes over into it ([`crate::flow`]). `first`: what a new spell begins with, if
-    /// that is to be clouds.
+    /// mix). `first`: what a new spell begins with, if that is to be clouds. Now and then it is a sandstorm.
     #[allow(clippy::too_many_arguments)]
     fn draw_on(&mut self, spell: Spell, first: Option<Kind>, from: Parts, out: Kind, at: Here, since: Option<i64>) -> Option<Planned> {
+        let mut p = self.draw_flowing(spell, first, from, out, at, since)?;
+        if !from.main.is_sandstorm() {
+            return Some(if self.is_to_be_sandstorm(&p, from, at) { self.as_sandstorm(p) } else { p });
+        }
+        // Rain doesn't come straight after one.
+        let wet = |p: &Planned| p.weather.kind.is_wet() || p.partner.is_some_and(|x| x.weather.kind.is_wet());
+        for _ in 0..20 {
+            if !wet(&p) {
+                return Some(p);
+            }
+            p = self.draw_flowing(spell, first, from, out, at, since)?;
+        }
+        if wet(&p) {
+            let haze = self.draw_version(Kind::Haze, at);
+            p = self.put(spell, haze.into(), from, at, since);
+        }
+        Some(p)
+    }
+
+    /// Whether a haze that was drawn for `at` is to be a sandstorm: by day, by itself, out of a dry sky. The time of the
+    /// year and what is special about it say how often. (The strong haze is rare enough as it is.) That goes by a number that belongs to the minute, so all other
+    /// weathers are drawn as they are without any sandstorms, and none is rarer for them but the haze.
+    fn is_to_be_sandstorm(&self, p: &Planned, from: Parts, at: Here) -> bool {
+        const HOURS: std::ops::RangeInclusive<u32> = 7..=16;
+        /// Nor for much longer than half an hour of play.
+        const MOST_MIN: u64 = 32 * WEATHER_MINUTES_PER_REAL_MINUTE;
+        let odds = Sort::Dust.percent() * at.mix.lean.of_sort(Sort::Dust) / 100;
+        p.weather.kind == Kind::Haze
+            && p.weather.sort() != Some(Sort::Strong)
+            && p.partner.is_none()
+            && HOURS.contains(&at.hour)
+            && self.hours.play_min(p.start_min, p.end_min) <= MOST_MIN
+            && from.each().all(|(w, _)| !w.kind.is_wet())
+            && flow::brings_dust(at.min, odds)
+            && self.versions(Kind::Haze).any(Weather::is_sandstorm)
+    }
+
+    /// The haze `p` as a sandstorm, for 18 to 24 minutes of play at least.
+    fn as_sandstorm(&self, mut p: Planned) -> Planned {
+        let least = (18 + flow::dust_lasts(p.start_min) * 6 / 99) * WEATHER_MINUTES_PER_REAL_MINUTE;
+        p.end_min = p.end_min.max(p.start_min + self.hours.lasting(p.start_min, least));
+        p.spell.end_min = p.spell.end_min.max(p.end_min);
+        p.weather = Weather { kind: Kind::Haze, hash: hash::SANDSTORM };
+        p
+    }
+
+    /// As [`Engine::draw_on`], but for the sandstorms: mostly the sky before goes over into it ([`crate::flow`]).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_flowing(&mut self, spell: Spell, first: Option<Kind>, from: Parts, out: Kind, at: Here, since: Option<i64>) -> Option<Planned> {
         let calm = too_stormy(since, at.min);
         if let Some(drawn) = self.draw_storm(spell.kind, from, out, at, calm) {
             return Some(self.put(spell, drawn, from, at, since));
@@ -4120,7 +4183,7 @@ mod tests {
     #[test]
     fn the_games_own_skies_are_told_apart() {
         for n in GAME_TYPE_NAMES {
-            assert_eq!(Kind::of_sky(joaat(n)).is_none(), *n == "sandstorm", "{n}");
+            assert!(Kind::of_sky(joaat(n)).is_some(), "{n}");
         }
         assert_eq!(Kind::of_sky(joaat("am_highpressure_su")), Some(Kind::HighPressure));
         assert_eq!(Kind::of_sky(joaat("am_scattered_clouds_sp")), Some(Kind::ScatteredClouds));
@@ -4160,7 +4223,7 @@ mod tests {
     fn every_version_round_trips() {
         // All the game has but spring's showers under an open sky, which stand for the general ones.
         let named = |n: &&&str| taken_apart(n).1.is_some() || taken_apart(n).2.is_some();
-        assert_eq!((GAME_TYPE_NAMES.iter().filter(named).count(), Weather::versions().count()), (118, 116));
+        assert_eq!((GAME_TYPE_NAMES.iter().filter(named).count(), Weather::versions().count()), (119, 117));
         // (Beside these the game has 13 types for its missions and one to measure colours by.)
         let all: std::collections::HashSet<u32> = GAME_TYPE_NAMES.iter().map(|n| joaat(n)).collect();
         assert_eq!((all.len(), GAME_TYPE_NAMES.iter().filter(|n| n.starts_with("am_")).count()), (155, 139));
@@ -4168,6 +4231,9 @@ mod tests {
             assert_eq!((Weather::from_hash(w.hash), Weather::parse(&w.name())), (Some(w), Some(w)), "{}", w.name());
             assert!(Kind::of_sky(w.hash) == Some(w.kind));
         }
+        // The sandstorm has its own name, though the plan has it as a haze.
+        let dust = Weather::parse("Sandstorm").unwrap();
+        assert_eq!((dust.kind, dust.hash, dust.sort(), dust.name().as_str()), (Kind::Haze, hash::SANDSTORM, Some(Sort::Dust), "Sandstorm"));
         let rain = Weather::parse("rain_summer").unwrap();
         assert_eq!((rain.kind, rain.hash, rain.name().as_str()), (Kind::Rain, joaat("am_rain_su"), "Rain (summer)"));
         assert_eq!(Weather::from_hash(joaat("am_thunder_storm_au")).unwrap().name(), "Thunderstorm (autumn)");
@@ -7739,6 +7805,52 @@ mod tests {
             assert!(plan[from..].iter().any(|p| p.weather.season().is_none()));
         }
         assert!(own.iter().all(|&n| n > 100), "{own:?}");
+    }
+
+    #[test]
+    fn sandstorms_are_rare_and_stay_dry() {
+        use season::Season;
+        const DAYS: i64 = 224;
+        let (mut came, mut hurricanes) = ([0; 4], 0);
+        for seed in 1..=150 {
+            let plan = skies(seasoned(14, Season::Winter), seed, DAYS);
+            hurricanes += plan.windows(2).filter(|p| kinds(&p[1]).any(|k| k == Kind::Hurricane) && !kinds(&p[0]).any(|k| k == Kind::Hurricane)).count();
+            for around in plan.windows(3).filter(|p| p[1].weather.is_sandstorm()) {
+                let [before, p, after] = around else { unreachable!() };
+                came[(p.start_min / DAY_MIN / 14 % 4) as usize] += 1;
+                assert!(p.partner.is_none() && kinds(before).chain(kinds(after)).all(|k| !k.is_wet()), "seed {seed}: {around:?}");
+                assert!(!after.weather.is_sandstorm());
+                // By day, for about 20 minutes of play.
+                let (hour, long) = (p.start_min % DAY_MIN / 150, (p.end_min - p.start_min) / 30);
+                assert!((7..=16).contains(&hour) && (17..=33).contains(&long), "seed {seed}: at {hour}, {long} minutes");
+            }
+            assert!(!plan.iter().any(|p| p.partner.is_some_and(|x| x.weather.is_sandstorm())));
+        }
+        let all: usize = came.iter().sum();
+        // (An in-game day is two hours of play.)
+        let every = 150.0 * DAYS as f64 * 2.0 / all as f64;
+        assert!((80.0..110.0).contains(&every) && all < hurricanes, "every {every:.1} h of play, {came:?}, {hurricanes} hurricanes");
+        let [winter, spring, summer, autumn] = came;
+        assert!(winter * 2 < autumn && autumn < spring && spring < summer && all < summer * 2, "{came:?}");
+    }
+
+    #[test]
+    fn without_the_versions_there_is_no_sandstorm() {
+        let mut e = Engine::new(shipped(), 1, Kind::ALL.to_vec());
+        let at = Here { sudden: 1.0, ..here_at(12, Air { season: None, near: None, cool: false }) };
+        let spell = Spell { kind: SpellKind::Mixed, start_min: 0, end_min: 9_000 };
+        let count = |e: &mut Engine| {
+            let one = |min: i64| {
+                let at = Here { min, ..at };
+                let haze = e.put(spell, Weather::from(Kind::Haze).into(), Kind::Sunny.into(), at, None);
+                e.is_to_be_sandstorm(&haze, Kind::Sunny.into(), at)
+            };
+            (0..1_000).map(one).filter(|&is| is).count()
+        };
+        assert_eq!(count(&mut e), 0);
+        e.seasonal = Weather::versions().collect();
+        let many = count(&mut e);
+        assert!((150..300).contains(&many), "{many}");
     }
 
     #[test]

@@ -67,6 +67,10 @@ impl Language {
         }
     }
 
+    pub const fn sandstorm(self) -> &'static str {
+        self.say("Sandstorm", "Tempesta di sabbia")
+    }
+
     /// A weather as part of a sentence, in a word or two: "drizzle".
     pub const fn noun(self, k: Kind) -> &'static str {
         match self {
@@ -452,6 +456,7 @@ impl Language {
             Sort::Clouds => self.say("Mostly cloudy", "Per lo più nuvoloso"),
             Sort::Overcast => self.say("Mostly overcast", "Per lo più coperto"),
             Sort::Mist => self.say("Mist or fog", "Foschia o nebbia"),
+            Sort::Sandstorm => self.sandstorm(),
             Sort::Drizzle => self.say("Drizzle at times", "Pioviggine a tratti"),
             Sort::Rain => self.say("Rain at times", "Pioggia a tratti"),
             Sort::Storms => self.say("Storms at times", "Temporali a tratti"),

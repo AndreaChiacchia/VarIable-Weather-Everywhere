@@ -131,7 +131,7 @@ pub struct Config {
 pub enum Tour {
     /// Those with rain and storms.
     Rain,
-    /// The versions that came to the mod last, and a weather that is in no spell: a sandstorm.
+    /// The versions that came to the mod last.
     New,
     /// The cool, thin, thick and winter versions.
     Versions,
@@ -337,7 +337,7 @@ sleep = 1
 schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
-; Thunderstorm, Rain, Rain (summer), Shower (thin, autumn)...). WeatherEvolved.log lists the names of
+; Thunderstorm, Sandstorm, Rain (summer), Shower (thin, autumn)...). WeatherEvolved.log lists the names of
 ; all versions. It is there as soon as you load in. A mix of two works too, any two, with the shares
 ; you give it: force = Clouds 60% + Overcast 40%
 ; Story missions still get their own weather. none = the spells as usual, from where they were.
@@ -350,7 +350,7 @@ force = none
 alerts = 1
 
 ; Which ones there are. 1 = on, 0 = off.
-; Hurricanes and tropical storms, hours before and again just before:
+; Hurricanes, tropical storms and sandstorms, hours before and again just before:
 alert_hurricanes = 1
 ; Thunderstorms, heavy rain, rain and showers, and light rain, about an hour of the game's before:
 alert_storms = 1
@@ -401,8 +401,8 @@ fast = 1
 ; In development mode: first a tour of some of the game's weathers, one after the other, each with its
 ; name on the screen and in the log (stay outside in free roam). rain = the rain and storm types, 45 s
 ; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the newest in the
-; mod (patchy mist, dense fog, sea fog, building clouds, heavy showers and so on), with a sandstorm at the
-; end, which comes in no spell: 20 s each (about 14 minutes). versions = the cool, thin, thick and winter
+; mod (patchy mist, dense fog, sea fog, building clouds, heavy showers and so on, a sandstorm at the end),
+; 20 s each (about 14 minutes). versions = the cool, thin, thick and winter
 ; versions, 20 s each (about 13 minutes). 0 = no tour. The keys for the next weather and for a storm go on to
 ; the next one and back to the one before.
 tour = 0

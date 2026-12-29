@@ -289,9 +289,10 @@ Most weathers have two names. "drizzle" is another name for the game's type `am_
 takes both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game
 reports back into those before it compares (`src/names.rs`). The log lists the pairs.
 
-The game's `weather.xml` has 168 types. The mod brings 139 of them, in all their kinds and versions. The rest are 13
-for certain missions (`AM_MISSION_...`), one to measure colours by, and 15 from an older game under the plain names,
-among them `HAIL` and `SandStorm`. "hail" is another name too, for a type `AM_Hail` that the game hasn't got.
+The game's `weather.xml` has 168 types. The mod brings 140 of them, in all their kinds and versions. The rest are 13
+for certain missions (`AM_MISSION_...`), one to measure colours by, and 14 from an older game under the plain names,
+among them `HAIL`. The sandstorm (`SandStorm`) is from there, too: it is the only one of those that the mod brings. The
+plan has it as a version of heat haze, and `Engine::draw_on` makes one of a haze now and then. "hail" is another name too, for a type `AM_Hail` that the game hasn't got.
 
 ## Missions
 

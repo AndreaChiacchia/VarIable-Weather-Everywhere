@@ -69,8 +69,7 @@ const TOUR_OF_VERSIONS: &[&str] = &[
     "am_shower_thin_sp", "am_shower_thin_su", "am_shower_thin_au", "am_shower_thick_sp", "am_shower_thick_su",
     "am_shower_thick_au", "am_thunder_thick_su", "am_thunder_thick_au",
 ];
-/// And one through the versions that came to the mod last. At its end is a weather of the game's that is in no
-/// spell, to see what it is like.
+/// And one through the versions that came to the mod last.
 const TOUR_OF_THE_NEWEST: &[&str] = &[
     "am_patchymist", "am_patchymist_w", "am_patchymist_sp", "am_patchymist_au", "am_veryfoggy", "am_veryfoggy_w",
     "am_veryfoggy_sp", "am_veryfoggy_au", "am_seafog", "am_seafog_w", "am_seafog_sp", "am_seafog_au", "am_veryhaze",
@@ -2531,12 +2530,9 @@ mod tests {
             let each: std::collections::HashSet<_> = types.iter().collect();
             assert!(types.iter().all(|name| known(&name)) && each.len() == types.len(), "{types:?}");
         }
-        // None in both of those that show versions, and at the end the one that is in no spell.
+        // None in both of those that show versions.
         assert!(!TOUR_OF_THE_NEWEST.iter().any(|name| TOUR_OF_VERSIONS.contains(name)));
-        let (versions, others) = TOUR_OF_THE_NEWEST.split_at(32);
-        assert!(versions.iter().all(|name| Weather::versions().any(|w| w.hash == brain::joaat(name))));
-        assert_eq!(others, ["sandstorm"]);
-        assert!(others.iter().all(|name| Weather::from_hash(brain::joaat(name)).is_none()));
+        assert!(TOUR_OF_THE_NEWEST.iter().all(|name| Weather::versions().any(|w| w.hash == brain::joaat(name))));
     }
 
     #[test]
