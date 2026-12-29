@@ -300,6 +300,14 @@ a heavy shower with `SET_TIMECYCLE_MODIFIER`, as [Kerosene](https://github.com/A
 PengVIn's Cheat Menu does too. The game has room for one such layer. The mod takes it only while it is free, clears only
 its own, and lets go of it in missions. The log has lines that begin with "hail:".
 
+Hail alone is silent. The game splits what falls into hail (the share `gpu_fx_hail`) and rain, and its rain level, which
+the sounds of the rain go by, counts only the rain. So the layer stops at 85%, and some rain is left. The game does have
+sounds for hail, the set `hail_soundset`, which it plays instead of the rain's while the from or the to weather of its
+state is its old type `HAIL`. So once half of what falls is hail, and if the game has that set, the mod makes `HAIL` the
+"to" of the held weather, 0% of the way there: nothing of it shows. It writes that in the game's memory, since the
+script command looks names up and doesn't get to `HAIL`, and only while what is there matches what the game's own command
+tells. It is taken out again as soon as the hail stops. All this was read in the game's code (1.0.2.1).
+
 ## Missions
 
 Missions are recognised by the game's mission flag (`GET_MISSION_FLAG`, what `SET_MISSION_FLAG` sets),

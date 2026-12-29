@@ -627,6 +627,9 @@ pub const WEATHER_START_TIMED: Site = Site {
 /// block as [`WEATHER_START_TIMED`]'s X.
 const SCRIPT_STEPS: usize = 0x38;
 const SCHEDULE_MOVED: usize = 0x70;
+/// And the state itself, what `GET_CURR_WEATHER_STATE` tells: the two types (`i32`) and how far it is from the one to
+/// the other (`f32`). 0xAB46190 on 1.0.2.1.
+const STATE: usize = 0x20;
 
 /// The RVA a `rip`-relative operand points at: its 32-bit displacement sits at `disp_at` (from the
 /// site's start) and the instruction ends at `end`.
@@ -753,6 +756,20 @@ impl Engine {
         let [from, to] = [SCRIPT_STEPS, SCRIPT_STEPS + 4].map(|o| read::<i32>(index + o));
         let moved = (read::<i32>(index - SCHEDULE_MOVED)?, read::<f32>(index - SCHEDULE_MOVED + 4).filter(|h| h.is_finite())?);
         Some((from? >= 0 && to? >= 0, moved))
+    }
+
+    /// The state of the weather, by the numbers of the two types.
+    pub fn state(&self) -> Option<(i32, i32, f32)> {
+        let at = self.timed?.0 - STATE;
+        Some((read::<i32>(at)?, read::<i32>(at + 4)?, read::<f32>(at + 8)?))
+    }
+
+    /// Makes type `to` the second one of the state, with no share of it. The caller has checked that the state is where
+    /// [`Self::state`] reads it.
+    pub fn set_state_to(&self, to: i32) -> bool {
+        let Some(at) = self.timed.map(|t| t.0 - STATE) else { return false };
+        // The share first: never a moment with some of the new one in the sky.
+        write(at + 8, &0.0f32) && write(at + 4, &to)
     }
 
     /// Rain at the camera now (0 dry), if readable.
@@ -929,6 +946,7 @@ mod tests {
     fn a_timed_change_is_read_where_the_games_code_keeps_it() {
         let s = &WEATHER_START_TIMED;
         assert_eq!([rip_target(s.rva, s.bytes, 33, 37), rip_target(s.rva, s.bytes, 23, 31)], [0x0AB4_61B0, 0x0AB4_61BC]);
+        assert_eq!(rip_target(s.rva, s.bytes, 33, 37) as usize - STATE, 0x0AB4_6190);
     }
 
     #[test]

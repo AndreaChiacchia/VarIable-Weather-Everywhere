@@ -122,6 +122,10 @@ pub struct Runtime {
     /// Sunrise and sunset, moved to those of the season.
     pub sun: Sun,
     hail: Hail,
+    hail_sounds: hail::Sounds,
+    /// The game's set of them.
+    hail_set: Option<u32>,
+    hail_trace: hail::Trace,
     last_clouds: u64,
     seed: u64,
     possible: bool,
@@ -337,6 +341,26 @@ impl hail::Place for Layers<'_> {
     }
 }
 
+/// The state of the weather in the game's memory, as long as it is what the game's command tells (`told`, by the names).
+struct Trusted<'a> {
+    eng: &'a game::Engine,
+    told: Sky,
+}
+
+impl hail::State for Trusted<'_> {
+    fn held(&mut self) -> Option<i32> {
+        self.eng.persisting()
+    }
+    fn state(&mut self) -> Option<(i32, i32, f32)> {
+        let types = self.eng.weather_types();
+        let is = |i: i32, name: u32| usize::try_from(i).is_ok_and(|i| types.get(i) == Some(&name));
+        self.eng.state().filter(|&(from, to, far)| is(from, self.told.0) && is(to, self.told.1) && (far - self.told.2).abs() < 0.01)
+    }
+    fn set_to(&mut self, to: i32) -> bool {
+        self.eng.set_state_to(to)
+    }
+}
+
 /// Game memory for the rain fix: guarded reads and an atomic swap.
 struct GameMem;
 
@@ -383,6 +407,9 @@ impl Runtime {
             moon: moon::Watch::default(),
             sun: Sun::default(),
             hail: Hail::default(),
+            hail_sounds: Default::default(),
+            hail_set: None,
+            hail_trace: Default::default(),
             last_clouds: 0,
             possible: false,
             weather: None,
@@ -1229,6 +1256,35 @@ impl Runtime {
             let rain = self.eng.rain_now().map_or(String::new(), |r| format!(" (rain at the camera: {r:.2})"));
             log!("hail: {line}{rain}");
         }
+        // Its sounds, where the game has them.
+        let heard = want && self.hail.is_heard();
+        if !heard && !self.hail_trace.is_on() {
+            return;
+        }
+        let heard = heard && {
+            let (n, set) = (&mut self.n, &mut self.hail_set);
+            self.hail_sounds.there(now, || Self::has_hail_sounds(n, set))
+        };
+        let number = || self.eng.weather_types().iter().position(|&t| t == hail::TYPE).map(|i| i as i32);
+        let number = if heard { number() } else { None };
+        let told = self.raw_weather_state();
+        if let Some(line) = self.hail_trace.tick(number, &mut Trusted { eng: &self.eng, told }) {
+            log!("hail: {line}");
+        }
+    }
+
+    /// Whether the game has its sounds for hail. The set of them is made once, as for the phone's.
+    fn has_hail_sounds(n: &mut game::Natives, set: &mut Option<u32>) -> bool {
+        // SAFETY: on the tick (a game script thread): (u32 name, i32 0) -> i32, (i32 set) and (i32 set, u32 name) -> bool.
+        unsafe {
+            if set.is_none() {
+                *set = n.ask(id::SOUND_SET_CREATE, &[u32_arg(hail::SOUND_SET), 0]).map(|r| r[0] as u32).filter(|&h| h as i32 >= 0);
+                if let Some(set) = *set {
+                    n.ask(id::SOUND_SET_LOAD, &[u32_arg(set)]);
+                }
+            }
+            set.and_then(|set| n.ask(id::SOUND_SET_HAS_SOUND, &[u32_arg(set), u32_arg(hail::SOUND)])).is_some_and(|r| r[0] & 0xFF != 0)
+        }
     }
 
     /// How likely what is on the days that aren't sure, for the app.
@@ -1248,7 +1304,15 @@ impl Runtime {
     }
 
     /// The game's weather: from, to, how far. In the mod's names.
+    /// (Without the trace of `hail` that the hail's sounds need: that is no part of the sky.)
     fn weather_state(&mut self) -> Sky {
+        let (from, to, far) = self.raw_weather_state();
+        let traced = self.hail_trace.is_on() && to == hail::TYPE && far == 0.0;
+        self.names.ours((from, if traced { from } else { to }, far))
+    }
+
+    /// As the game's command tells it, by its own names.
+    fn raw_weather_state(&mut self) -> Sky {
         let mut out = [0u64; 3];
         let p = out.as_mut_ptr() as u64;
         // SAFETY: three writable slots of ours (the command writes 4 bytes through each).
@@ -1256,7 +1320,7 @@ impl Runtime {
         if r.is_none() {
             return (0, 0, 0.0);
         }
-        self.names.ours((out[0] as u32, out[1] as u32, f32::from_bits(out[2] as u32)))
+        (out[0] as u32, out[1] as u32, f32::from_bits(out[2] as u32))
     }
 
     /// The name of a weather as the game has it, for the log.

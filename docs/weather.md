@@ -484,7 +484,8 @@ sandstorm, which are left from an older game: the mod doesn't bring those two.
 **Hail to try**: `force = Hail` with `hail = 1` holds a heavy shower under a mixed sky and lays the game's own effect for
 hail over it, which no weather of the game's uses. It grows for 15 seconds. It isn't there in missions, nor while the
 game has an effect of its own over the sky, as it may have for the phone or in a room. With `hail = 0`, the default, there
-is only the shower. Weather+ knows no hail and tells of heavy rain.
+is only the shower. It sounds as hail, by the game's own sounds for it if it has them, else as rain; some rain falls with
+it, for without any the game plays no sound at all. Weather+ knows no hail and tells of heavy rain.
 
 The versions with anything but spring, summer or autumn in their names, and those of heavy mixed sky, are new in 1.2.0.
 To see them one after the other, 20 seconds each, with the name on the screen, use `dev = 1` and `tour = new` (those of
