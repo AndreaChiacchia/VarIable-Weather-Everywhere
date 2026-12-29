@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
-use crate::brain::{GAME_TYPE_NAMES, Kind, Rng, SpellKind, Weather, joaat, taken_apart};
+use crate::brain::{GAME_TYPE_NAMES, Kind, Rng, Sort, SpellKind, Weather, joaat, taken_apart};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Season {
@@ -195,9 +195,12 @@ impl Stretch {
         let there = self.much * step(gone - self.from) * step(self.to - gone);
         let mut kinds = [0.0; KINDS];
         kinds[Kind::Sunny as usize] = 2.2 * there;
+        let mut sorts = [0.0; SORTS];
         match self.what {
             Unlike::HeatWave => {
                 kinds[Kind::Haze as usize] = 0.4 * there;
+                sorts[Sort::Strong as usize] = 1.2 * there;
+                sorts[Sort::Dust as usize] = 0.6 * there;
                 // The heat ends in thunder, more often than not.
                 let breaks = self.much * step(gone - self.to) * step(self.to + 1.2 - gone);
                 Climate {
@@ -210,6 +213,7 @@ impl Stretch {
                     unrest: -0.3 * there,
                     cool: -there,
                     kinds,
+                    sorts,
                     ..Climate::EVEN
                 }
             }
@@ -331,6 +335,7 @@ impl Cycle {
             unrest: -0.45 * of(0x70) + 0.3 * fronts + 0.2 * showers,
             cool: 0.12 * of(0xA0) + 0.2 * fronts - 0.15 * t.haze.0,
             kinds,
+            sorts: Sort::ALL.map(|s| t.of_sort(s)),
         }
     }
 
@@ -508,6 +513,23 @@ impl Traits {
         }
     }
 
+    /// What they do to how common a version of a weather is, against the others of that weather.
+    fn of_sort(&self, s: Sort) -> f64 {
+        match s {
+            Sort::Patchy => self.fog.by(-0.4),
+            Sort::Dense => self.fog.by(1.0),
+            Sort::Sea => self.fog.by(0.4),
+            Sort::Strong => self.haze.by(1.0),
+            Sort::Building => self.drama.by(0.6) + self.lightning.by(0.5),
+            Sort::BigClouds => self.drama.by(0.9),
+            Sort::Heavy => self.showers.by(0.5) + self.drizzle.by(-1.0),
+            Sort::CoolNights => self.fronts.by(0.6),
+            Sort::Dust => self.haze.by(0.8) + self.showers.by(-0.6) + self.drizzle.by(-0.6),
+            // (By the air: see `Air`.)
+            Sort::Cool | Sort::Thin | Sort::Thick => 0.0,
+        }
+    }
+
     /// The moods of the season, and how much it is of each.
     fn moods(&self) -> Vec<(Mood, f64)> {
         vec![
@@ -593,6 +615,7 @@ pub enum Hurricanes {
 }
 
 const KINDS: usize = Kind::ALL.len();
+const SORTS: usize = Sort::ALL.len();
 
 /// What the time of the year does to the odds. Each number is a logarithm that is added to that of the odds, so
 /// 0 leaves them as they are and seasons, moods and borders add up.
@@ -616,6 +639,8 @@ pub struct Climate {
     pub cool: f64,
     /// Each weather, in the order of [`Kind::ALL`].
     pub kinds: [f64; KINDS],
+    /// The versions of the weathers, against the others of the same one, in the order of [`Sort::ALL`].
+    pub sorts: [f64; SORTS],
 }
 
 /// The seasons, winter first.
@@ -634,6 +659,7 @@ impl Climate {
         unrest: 0.0,
         cool: 0.0,
         kinds: [0.0; KINDS],
+        sorts: [0.0; SORTS],
     };
 
     fn of(season: Season) -> Climate {
@@ -642,6 +668,7 @@ impl Climate {
 
     fn made_of(season: Season) -> Climate {
         let kinds = Kind::ALL.map(|k| (percent(k)[season as usize] / 100.0).ln());
+        let sorts = Sort::ALL.map(|s| (percent_of_sort(s)[season as usize] / 100.0).ln());
         match season {
             // Mostly fair and easy to tell. What rain there is comes in bands, with clear cool days behind.
             Season::Winter => Climate {
@@ -655,6 +682,7 @@ impl Climate {
                 unrest: -0.55,
                 cool: 0.55,
                 kinds,
+                sorts,
             },
             // Mild and changeable: showers, and sun in between.
             Season::Spring => Climate {
@@ -668,6 +696,7 @@ impl Climate {
                 unrest: 0.15,
                 cool: 0.45,
                 kinds,
+                sorts,
             },
             // Hot and sunny, with a storm every couple of days, many of them out of the sun.
             Season::Summer => Climate {
@@ -681,6 +710,7 @@ impl Climate {
                 unrest: 0.0,
                 cool: 0.15,
                 kinds,
+                sorts,
             },
             // Grey, wet and hard to tell, with some sun in between.
             Season::Autumn => Climate {
@@ -694,6 +724,7 @@ impl Climate {
                 unrest: 0.75,
                 cool: 0.3,
                 kinds,
+                sorts,
             },
         }
     }
@@ -710,6 +741,7 @@ impl Climate {
             unrest: by(self.unrest, other.unrest),
             cool: by(self.cool, other.cool),
             kinds: std::array::from_fn(|i| by(self.kinds[i], other.kinds[i])),
+            sorts: std::array::from_fn(|i| by(self.sorts[i], other.sorts[i])),
         }
     }
 
@@ -730,9 +762,10 @@ impl Climate {
         self
     }
 
-    /// How common each weather is in the spells.
+    /// How common each weather is in the spells, and each sort of its versions.
     pub fn lean(&self) -> Lean {
-        Lean(self.kinds.map(|by| (by.exp() * 100.0).round().clamp(1.0, Lean::MOST) as u16))
+        let percent = |by: f64| (by.exp() * 100.0).round().clamp(1.0, Lean::MOST) as u16;
+        Lean { kinds: self.kinds.map(percent), sorts: self.sorts.map(percent) }
     }
 }
 
@@ -772,6 +805,23 @@ const fn percent(k: Kind) -> [f64; 4] {
     }
 }
 
+/// The same for the versions of the weathers, against the others of that weather in the same season. (Those with a
+/// season in their name come in no other: see [`Air`].)
+const fn percent_of_sort(s: Sort) -> [f64; 4] {
+    match s {
+        Sort::Cool | Sort::CoolNights | Sort::Thin | Sort::Thick | Sort::Patchy => [100.0; 4],
+        Sort::Dense => [130.0, 80.0, 60.0, 120.0],
+        // Mild air over a sea that is still cold.
+        Sort::Sea => [130.0, 110.0, 60.0, 80.0],
+        Sort::Strong => [20.0, 50.0, 160.0, 60.0],
+        Sort::Building => [60.0, 100.0, 140.0, 90.0],
+        Sort::Heavy => [60.0, 80.0, 140.0, 120.0],
+        Sort::BigClouds => [70.0, 90.0, 110.0, 120.0],
+        // Out of dry, hot air. (Haze is most of a summer's thing already.)
+        Sort::Dust => [22.0, 143.0, 143.0, 86.0],
+    }
+}
+
 /// How much of the hurricanes' time it is (0 to 1), by how far into the year it is ([`Spot::of_year`]): most from late
 /// summer to the middle of autumn.
 fn hurricane_time(of_year: f64) -> f64 {
@@ -789,17 +839,25 @@ fn tropics(of_year: f64, busy: Trait) -> [(Kind, f64); 2] {
     [(Kind::TropicalStorm, 0.68 + 1.4 * much(1.0)), (Kind::Hurricane, 0.9 + 12.5 * much(1.8))].map(|(k, times)| (k, times.ln()))
 }
 
-/// How common each weather is, in percent of what the spells have, in the order of [`Kind::ALL`].
+/// How common each weather is, in percent of what the spells have, in the order of [`Kind::ALL`], and each sort of its
+/// versions, in percent of [`Sort::percent`], in that of [`Sort::ALL`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Lean([u16; KINDS]);
+pub struct Lean {
+    kinds: [u16; KINDS],
+    sorts: [u16; SORTS],
+}
 
 impl Lean {
-    pub const EVEN: Lean = Lean([100; KINDS]);
+    pub const EVEN: Lean = Lean { kinds: [100; KINDS], sorts: [100; SORTS] };
     /// Well above what hurricanes, which are rare in the spells, get in the middle of their time in a busy year.
     const MOST: f64 = 60_000.0;
 
     pub const fn of(&self, k: Kind) -> u64 {
-        self.0[k as usize] as u64
+        self.kinds[k as usize] as u64
+    }
+
+    pub const fn of_sort(&self, s: Sort) -> u64 {
+        self.sorts[s as usize] as u64
     }
 }
 
@@ -817,15 +875,15 @@ pub struct Air {
 static TYPES: LazyLock<HashMap<u32, (Option<Season>, bool)>> = LazyLock::new(|| {
     let of = |name: &&str| {
         let (_, sort, season) = taken_apart(name);
-        (joaat(name), (season.and_then(Season::parse), sort == Some("cool")))
+        (joaat(name), (season.and_then(Season::parse), matches!(sort, Some(Sort::Cool | Sort::CoolNights))))
     };
     GAME_TYPE_NAMES.iter().map(of).collect()
 });
 
 /// Whether a weather that the game has for the season `of` comes in `season`: in its own only. But there are no
-/// showers under an open sky for the winter, so spring's come in it now and then.
+/// showers under an open sky for the winter, so spring's come in it now and then, the plain ones.
 fn comes_in(w: Weather, of: Season, season: Season) -> bool {
-    of == season || (of, season) == (Season::Spring, Season::Winter) && w.kind.is_sun_shower()
+    of == season || (of, season) == (Season::Spring, Season::Winter) && w.kind.is_sun_shower() && w.sort().is_none()
 }
 
 impl Air {
@@ -838,8 +896,9 @@ impl Air {
         self.season.is_none() || of.is_none() || there(self.season) || there(self.near)
     }
 
-    /// How likely a version of a weather comes, against the others of its kind. The general ones are as warm as
-    /// winter's and spring's own, and a good deal cooler than those of summer and autumn.
+    /// How likely a version of a weather comes in this air, against the others of its kind. The general ones are as warm
+    /// as winter's and spring's own, and a good deal cooler than those of summer and autumn. (What else counts:
+    /// [`Sort`].)
     pub fn weight(self, w: Weather) -> u64 {
         let (Some(season), Some(&(of, cool))) = (self.season, TYPES.get(&w.hash)) else { return 1 };
         if of.is_some_and(|of| !comes_in(w, of, season)) {
@@ -850,6 +909,12 @@ impl Air {
             // (The general haze is the hottest there is.)
             (_, false, false, false) if w.kind == Kind::Haze && season == Season::Summer => 60,
             (_, _, false, false) if w.kind == Kind::Haze => 8,
+            // Clouds that build in summer and autumn are as cool as the general ones, but then they are the season's own.
+            (true, fresh, true, false) if w.sort() == Some(Sort::Building) => if fresh { 100 } else { 50 },
+            // Summer's cool scattered clouds are hardly cooler than the others, and the game has them a lot.
+            (true, false, true, true) if w.kind == Kind::ScatteredClouds && season == Season::Summer => 40,
+            // Cool nights are the coldest there is.
+            (false, false, true, true) => 60,
             (true, false, true, false) => 100,
             (true, false, true, true) => 6,
             (true, false, false, false) => 8,
@@ -857,10 +922,11 @@ impl Air {
             (true, true, true, false) => 8,
             (true, true, true, true) => 100,
             (true, true, false, _) => 70,
-            (false, false, true, _) => 100,
+            (false, false, true, false) => 100,
             (false, false, false, false) => 60,
             (false, false, false, true) => 15,
-            (false, true, true, _) => 60,
+            (false, true, true, true) => 120,
+            (false, true, true, false) => 60,
             (false, true, false, false) => 40,
             (false, true, false, true) => 100,
         }
@@ -1046,9 +1112,14 @@ mod tests {
     #[test]
     fn over_the_years_the_moods_even_out() {
         for season in Season::ALL {
+            let mean = |of: &dyn Fn(Traits) -> f64| (0..20 * YEARS as i64).map(|year| of(Traits::of(4 * year + season as i64)).exp()).sum::<f64>() / (20 * YEARS) as f64;
             for k in Kind::ALL {
-                let mean = (0..20 * YEARS as i64).map(|year| Traits::of(4 * year + season as i64).of_kind(k).exp()).sum::<f64>() / (20 * YEARS) as f64;
+                let mean = mean(&|t| t.of_kind(k));
                 assert!((mean - 1.0).abs() < 0.04, "{k:?} in {season:?}: {mean}");
+            }
+            for s in Sort::ALL {
+                let mean = mean(&|t| t.of_sort(s));
+                assert!((mean - 1.0).abs() < 0.04, "{s:?} in {season:?}: {mean}");
             }
         }
         for of_year in [2.6, 3.0, 3.4] {
@@ -1059,6 +1130,40 @@ mod tests {
             assert!((mean(0) / of([0.68, 1.4]) - 1.0).abs() < 0.01 && (mean(1) / of([0.9, 12.5]) - 1.0).abs() < 0.01);
             assert!(odds(0.7, 1) > odds(-0.7, 1) * 4.0);
         }
+    }
+
+    #[test]
+    fn a_mood_has_the_versions_that_suit_it() {
+        // How often a sort comes in seasons known for something, against the rest of them.
+        let more = |season: Season, mood: Mood, s: Sort| {
+            let all: Vec<Cycle> = (0..YEARS * 4).map(|year| cycle(season, year)).collect();
+            let (known, others): (Vec<&Cycle>, Vec<&Cycle>) = all.iter().partition(|c| c.known_for(7 * DAY, DAY).contains(&mood));
+            let mean = |of: &[&Cycle]| of.iter().map(|c| c.climate(7 * DAY, DAY).lean().of_sort(s)).sum::<u64>() as f64 / of.len() as f64;
+            mean(&known) / mean(&others)
+        };
+        for (season, mood, s) in [
+            (Season::Autumn, Mood::Foggy, Sort::Dense),
+            (Season::Winter, Mood::Foggy, Sort::Sea),
+            (Season::Summer, Mood::Hazy, Sort::Strong),
+            (Season::Spring, Mood::Showery, Sort::Heavy),
+            (Season::Summer, Mood::Electric, Sort::Building),
+            (Season::Summer, Mood::Dramatic, Sort::Building),
+            (Season::Autumn, Mood::Dramatic, Sort::BigClouds),
+            (Season::Winter, Mood::Crisp, Sort::CoolNights),
+        ] {
+            let more = more(season, mood, s);
+            assert!((1.15..3.0).contains(&more), "{s:?} in a {mood:?} {season:?}: {more}");
+        }
+        assert!(more(Season::Autumn, Mood::Drizzly, Sort::Heavy) < 0.7);
+        // In the heat of a heat wave the haze is at its strongest.
+        let (mut within, mut beside) = (Vec::new(), Vec::new());
+        for c in (0..YEARS).map(|year| cycle(Season::Summer, year)) {
+            for min in (0..14).map(|day| day * DAY + 700) {
+                let of = c.climate(min, DAY).lean().of_sort(Sort::Strong) as f64;
+                if c.unlike(min, DAY).is_some() { within.push(of) } else { beside.push(of) }
+            }
+        }
+        assert!(spread(within)[1] > 2.0 * spread(beside)[1]);
     }
 
     #[test]
@@ -1185,7 +1290,7 @@ mod tests {
                 let air = Air { season: Some(season), near: None, cool };
                 for w in Weather::versions().chain(Kind::ALL.map(Weather::from)) {
                     // (Winter has spring's showers under an open sky.)
-                    let lent = season == Season::Winter && w.kind.is_sun_shower() && of(w) == Some(Season::Spring);
+                    let lent = season == Season::Winter && [Kind::ShowerClear, Kind::ShowerMixed].map(Weather::from).contains(&w);
                     let fits = lent || of(w).is_none_or(|s| s == season);
                     assert_eq!((air.weight(w) > 0, air.has(w)), (fits, fits), "{} in {season:?}", w.name());
                     assert!(Air::ANY.weight(w) == 1 && Air::ANY.has(w));

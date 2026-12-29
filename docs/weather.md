@@ -64,6 +64,7 @@ three times in the other seasons.) Over 4,000 simulated years, with the default 
 | Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.4 | 1.8 |
 | Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 |
 | Hours of play from one hurricane to the next | 440 | 360 | 49 | 45 |
+| Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 |
 | Seasons with a hurricane | 6% | 7% | 42% | 45% |
 | Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
 | How well the days ahead can be told | best | as usual | as usual | worst |
@@ -77,6 +78,10 @@ own sunny weathers.)
 * **Cold fronts.** In winter most bands of rain or thunder are followed by clear skies in cooler air, and about every
   other one by a long, settled spell of them, now and then in spring and autumn too. Three winters in four have such a
   front, and an alert tells of the first one.
+* **Sandstorms.** Now and then a haze is a sandstorm: about one in 95 hours of play, a bit rarer than hurricanes, and
+  three in five of them in summer. It comes by day out of a dry sky, lasts about 20 minutes of play, and is never part of a
+  mix or next to rain. Hazy seasons and heat waves have more of them, showery and drizzly seasons fewer. They
+  take nothing from the other weathers. With `seasonal = 0` there are none.
 * **Heat waves.** About every other summer has one, rather a sunny summer than a grey one: some three days in a row
   that are likely to be sunny and very hot, with hardly a storm. Mostly (seven times in ten) there is one on the day
   behind them.
@@ -98,7 +103,7 @@ own sunny weathers.)
 Today and tomorrow stay as told when the seasons are turned on or off, or get another length: the seasons
 count from the days after that. A new length keeps you as far into the season as you are, and another
 `first_season` begins the year anew. With `seasons = 0` the odds are the same all year, and every version of a weather
-can come at any time.
+can come in all of it.
 
 ### The mood of a season
 
@@ -117,7 +122,7 @@ seasons in ten are known for one thing and three for two. The rest is like most,
 | Abundant sunshine, High cloud cover | Open sky for 41% of a summer, or 31% | Any season |
 | Frequent fog | Misty mornings and foggy nights, twice as many as usual | Autumn and winter |
 | Frequent showers | Many short showers with sun in between, for 13% of the time instead of 7% | Spring, hardly ever summer |
-| Persistent heat haze | Heavy, hazy heat, more than twice as much as usual | Summer |
+| Persistent heat haze | Heavy, hazy heat, more than twice as much as usual, and more sandstorms | Summer |
 | High tropical activity | About two hurricanes that year, and tropical storms more often. A quiet year has mostly one or none; the page has no word for it, but the line on hurricanes tells | Summer and autumn, both of the same year |
 | Frequent lightning | Thunder and lightning for 8.5% of the time instead of 5%, and less rain | Summer, now and then spring or autumn |
 | Frequent cold fronts, Few cold fronts | Many cold fronts, mostly two or more, with clear, cool days behind them; or few, often none, and still | Winter |
@@ -165,11 +170,11 @@ or a late one is up to 9 days off.
   sunny sky is whole, with nothing else in it, for about 70% of the time that it isn't changing. With more
   mixes it is less: 30% with `mixes = 70`.
 * **Every version of a weather.** The game has most weathers in several versions: a general one, one for a season, and
-  cool, thin or thick ones. Each time a weather comes, it is one of its versions at random, also in a mix: the general
+  others: cool, thin or thick ones, patchy mist, dense fog, heavy showers. Each time a weather comes, it is one of its versions at random, also in a mix: the general
   one, one without a season in its name, or one of [the season there is](#the-seasons), whatever the chapter. In
   summer and autumn, whose own are the warmest, those come most. The cool ones keep together in spells of cooler air,
-  most of the spells in winter and one in seven in summer. How likely each weather is stays the same (`seasonal`).
-  [Their names](#names-of-the-weathers) are below.
+  most of the spells in winter and one in seven in summer. Some are rare or have [their hours](#the-rarer-versions).
+  How likely each weather is stays the same (`seasonal`). [Their names](#names-of-the-weathers) are below.
 * **Lightning.** Thundery weathers add flashes, each at its own pace: now and then in plain thunder,
   closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
   or a hurricane. They start and stop halfway through a fade. In a mix they come further apart, the
@@ -237,7 +242,8 @@ at a time and six moments ahead; this one shows the plan itself.
   Accept opens the chosen one. Back goes back, and closes the app on the first page.
 * **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
   hours, and each shower.
-* **Next 24 hours**: each weather, and what it is a mix of.
+* **Next 24 hours**: each weather, and what it is a mix of. A mix of two that say the same (sunny and clear, two sorts of
+  showers, thunder with and without lightning) has the name of the stronger one.
 * **Next days**: of tomorrow the afternoon in short, the four parts of the day, and each weather from 6:00 on. That
   is sure. Under it are the six days that may still change, each as a whole: what it is mostly like, the most
   and the least degrees, and how likely rain is, and storms or a hurricane if one may come. The chances are
@@ -270,7 +276,7 @@ at a time and six moments ahead; this one shows the plan itself.
   is only the weather, and from 36 on only a colour for it. Under them is how many days were sunny, cloudy, rainy and
   stormy, and how many are on average, by the simulation with the default settings. Then come the notable events: a
   heat wave (three sunny days of 32 °C (90 °F) or more on end), the season's high, the low of a winter, the longest
-  rainfall, hurricanes. It stays until the next season is over. Only days that were played count, for eight hours
+  rainfall, hurricanes, sandstorms. It stays until the next season is over. Only days that were played count, for eight hours
   between 6:00 and 22:00 at least, and there is a page from three of them on. So the first one comes after the season
   that was going on when you put this version in, and may have fewer days. If you change `season_days`, the season you
   are in is counted anew.
@@ -334,12 +340,19 @@ end of this table.
 | Perfect day | Dry from 8:00 to sunset, sunny for most of it, and below 32 °C (90 °F); the beach and a drive are part of it |
 | Calm before the storm | The last dry hour before a thunderstorm |
 | Moody city | Fog by night |
+| Big clouds at sunset | Open sky at sunset with building clouds in it, instead of a clear or colourful one |
 | Moonrise | A big moon that comes up before midnight, with open sky |
+| Sea fog at dawn | Sea fog within two hours of sunrise, instead of mist or fog at dawn |
 | After the storm, after the rain | Open sky after two hours of rain or more, with thunder or without |
+| Lost in the fog | Dense fog by night, instead of the moody city |
+| Sunset after the dust | A sunset within six hours after a sandstorm, under an open or hazy sky, instead of a clear or colourful one |
 | Full moon night | A clear night with a full moon |
 
 The game's own moon is as good as full (97% lit) only in winter, for some two hours before the morning. In a clear one of
 those nights, about six in a winter, that is the full moon night. It never sets, so there is no moonrise with it.
+
+Four of them are rare: big clouds at sunset come about once in 35 in-game days, a night lost in the fog once in 130,
+sea fog at dawn once in 160, and a sunset after the dust once in 125. Nothing else is good during a sandstorm.
 
 ### Settings on the phone
 
@@ -373,7 +386,7 @@ of the rain and clearing skies are one or two of the seven.
 
 | Setting | On | What it tells | When |
 |---|---|---|---|
-| `alert_hurricanes` | yes | Hurricanes and tropical storms | Up to 8 in-game hours before, and again an hour before |
+| `alert_hurricanes` | yes | Hurricanes, tropical storms and sandstorms | Up to 8 in-game hours before, and again an hour before |
 | `alert_storms` | yes | Thunderstorms | An in-game hour before (5 minutes of play) |
 | `alert_heavy_rain`, `alert_rain`, `alert_light_rain` | yes | Rain, by how heavy it is | An in-game hour before |
 | `alert_heat` | yes | A day that gets to `alert_heat_from` (32 °C, 90 °F) or more | Two in-game hours before, with the peak |
@@ -385,7 +398,7 @@ of the rain and clearing skies are one or two of the seven.
 | `alert_rain_ending` | yes | The end of rain | 45 in-game minutes before |
 | `alert_clearing` | yes | Open sky after at least five in-game hours without | 45 in-game minutes before |
 | `alert_long_spells` | yes | A long spell | An in-game hour before |
-| `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather | From 20:00 |
+| `alert_tomorrow` | yes | Tomorrow in a line: its temperatures and weather from 6:00 to 22:00, with the rain there is ("Cloudy, some rain") | From 20:00 |
 | `alert_storm_ahead` | yes | A thunderstorm that has become likely (55% or more) on one of the days that aren't sure yet, or a hurricane that is possible (25% or more) | From 8:00, once for a day |
 | `alert_forecast_changed` | yes | One of the next four days that was told as fine and is rainy now, or the other way round | From 8:00 |
 | `alert_season` | yes | A new season, and what it is mostly like. The summary of the last one ("Summer has ended"). The first cold front of a winter | On its first day, from 5:00, and from 10:00 the summary. Up to eight in-game hours before the front, by day |
@@ -393,11 +406,12 @@ of the rain and clearing skies are one or two of the seven.
 * **You aren't told twice.** Of a shower that turns into a storm within the hour, only the storm is told. The
   same weather again within two in-game hours isn't told, nor is weather that you slept into. Lightning, and
   the calm before it, are only told as best moments when you have turned the alert of storms off, and a dry
-  stretch for a drive is on the page alone: it comes on most days. The end of the rain, a sky that clears and a
+  stretch for a drive is on the page alone: it comes on most days. Fog that begins with "Lost in the fog" or "Sea fog
+  at dawn" is told by that name. The end of the rain, a sky that clears and a
   best moment that begins with it are one alert. A day that you were told a storm is likely on isn't told as a changed
   forecast as well, and there is one alert a day at most of the days ahead.
   A restart of the game doesn't tell again what it told of a day.
-* **They wait** while a mission runs and while you look at the phone. There are at least three minutes of
+* **They wait** while a mission runs, while you look at the phone and while the game is paused. There are at least three minutes of
   play between two, but half a minute before a storm or a hurricane.
 * **They go by today and tomorrow**, which are sure, so they come true unless a mission takes the sky or
   something sets the clock. Only two of them are about the days that may still change, and say so: a storm that
@@ -446,12 +460,12 @@ alone is its general version, and another one is the weather with its version in
 | Weather | Its other versions |
 |---|---|
 | Sunny | spring; summer; autumn; winter |
-| Clear | spring; summer; autumn; winter; cool; cool, summer; cool, autumn |
-| High pressure | spring; summer; autumn; winter; cool |
-| Misty | spring; autumn; winter |
-| Fog | spring; autumn; winter |
-| Heat haze | summer; autumn; cool; cool, summer |
-| Scattered clouds | spring; summer; autumn; winter; cool, autumn |
+| Clear | spring; summer; autumn; winter; cool; cool, summer; cool, autumn; cool nights, winter |
+| High pressure | spring; summer; autumn; winter; cool; cool nights, winter; cool nights, spring |
+| Misty | spring; autumn; winter; patchy; patchy, spring; patchy, autumn; patchy, winter |
+| Fog | spring; autumn; winter; dense; dense, spring; dense, autumn; dense, winter; sea; sea, spring; sea, autumn; sea, winter |
+| Heat haze | summer; autumn; cool; cool, summer; strong; strong, summer; and the sandstorm, by its own name: `force = Sandstorm` |
+| Scattered clouds | spring; summer; autumn; winter; cool, summer; cool, autumn; building; building, spring; building, summer; building, autumn; building, winter |
 | Clouds | spring; summer; autumn |
 | Mixed sky | spring; summer; autumn; winter; cool, summer |
 | Light overcast | spring; summer; autumn; winter; thin; cool, summer |
@@ -460,8 +474,8 @@ alone is its general version, and another one is the weather with its version in
 | Dark overcast | none |
 | Drizzle | spring; summer; autumn; winter |
 | Clear-sky shower | summer; autumn |
-| Mixed-sky shower | summer; autumn |
-| Shower | spring; summer; autumn; winter; thin, spring; thin, summer; thin, autumn; thick, spring; thick, summer; thick, autumn |
+| Mixed-sky shower | summer; autumn; heavy; heavy, summer; heavy, autumn; big clouds, spring; big clouds, summer; big clouds, autumn |
+| Shower | spring; summer; autumn; winter; thin, spring; thin, summer; thin, autumn; thick, spring; thick, summer; thick, autumn; heavy; heavy, summer; heavy, autumn |
 | Rain | spring; summer; autumn |
 | Heavy rain | spring; summer; autumn |
 | Thunder | summer; autumn; thick, summer; thick, autumn |
@@ -470,8 +484,34 @@ alone is its general version, and another one is the weather with its version in
 | Tropical storm | summer; autumn |
 | Hurricane | autumn |
 
-The versions with winter, cool, thin or thick in their names, and those of heavy mixed sky, are new in 1.2.0. To see
-them one after the other, 20 seconds each, with the name on the screen, use `dev = 1` and `tour = new`.
+Those are all the game has. Its file of weathers names no more, but for the ones of certain missions, and hail, which is
+left from an older game: the mod doesn't bring that one. The sandstorm is from there, too.
+
+The versions with anything but spring, summer or autumn in their names, and those of heavy mixed sky, are new in 1.2.0.
+To see them one after the other, 20 seconds each, with the name on the screen, use `dev = 1` and `tour = new` (those of
+[the table below](#the-rarer-versions)) or `tour = versions` (the others).
+Page Up goes on to the next one, Page Down back to the one before.
+
+### The rarer versions
+
+But for dense fog, these come about as often as in the game's own plan, in the seasons their names say, or in any. In a season with a
+[mood](#the-mood-of-a-season) that suits them there are more.
+
+| Version | What it is | When it comes | More of it |
+|---|---|---|---|
+| Misty (patchy) | Mist in places, clear between | Half of all mist | |
+| Fog (dense) | Two to three times as dense as fog | About one foggy sky in three, most by night, more than the game has | Foggy seasons |
+| Fog (sea) | Fog off the sea | About one foggy sky in three in winter and spring, one in four in the other seasons | Foggy seasons |
+| Heat haze (strong) | Thick haze at up to 34 degrees | About two in-game hours of a summer, most in the afternoon; hardly ever else | Hazy seasons, heat waves |
+| Sandstorm | Dust and strong wind, with little to see | About one in 95 hours of play, by day, most in summer | Hazy seasons, heat waves; fewer in showery and drizzly ones |
+| Scattered clouds (building) | Clouds that grow in the warmth of the day | By day, most in summer | Dramatic and electric seasons |
+| Scattered clouds (cool, summer) | A little less hot than others | Summer | |
+| Shower (heavy), Mixed-sky shower (heavy) | As much rain as heavy rain has, but the first only near its scattered clouds | Mostly on summer and autumn afternoons | Showery seasons, not drizzly ones |
+| Mixed-sky shower (big clouds) | Light showers under big, broken clouds | Spring, summer, autumn | Dramatic seasons |
+| Clear and High pressure (cool nights) | The coldest clear skies there are | Winter and spring, from the evening to the morning | Crisp seasons |
+
+Weather+ and the alerts call them by the names of their weathers, but for the sandstorm. Heavy showers under a mixed sky count as heavy rain
+in both. Those under scattered clouds are showers like others there, because most places stay dry.
 
 ## The schedule
 

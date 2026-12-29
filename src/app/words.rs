@@ -67,11 +67,24 @@ impl Language {
         }
     }
 
+    pub const fn sandstorm(self) -> &'static str {
+        self.say("Sandstorm", "Tempesta di sabbia")
+    }
+
     /// A weather as part of a sentence, in a word or two: "drizzle".
     pub const fn noun(self, k: Kind) -> &'static str {
         match self {
             English => noun(k),
             Italian => italian(k)[1],
+        }
+    }
+
+    /// A weather's name where there is little room.
+    pub fn short_name(self, k: Kind) -> String {
+        match (self, k) {
+            // ("Tempesta" alone is the same as "Temporale" to a reader.)
+            (Italian, Kind::TropicalStorm) => "Tempesta trop.".into(),
+            _ => capital(self.noun(k)),
         }
     }
 
@@ -252,13 +265,12 @@ impl Language {
         }
     }
 
-    /// What a day has become: "Friday: now rain".
-    pub fn is_now(self, day: &str, sort: Sort) -> String {
+    /// What a day is to be like, for a forecast that has changed: "Friday: rain". (Without "now", which reads as
+    /// if it were so already.)
+    pub fn day_is(self, day: &str, sort: Sort) -> String {
         match (self, sort) {
-            (English, _) => format!("{day}: now {}", sort.short_words(self)),
-            // (There is no room for "pioviggine" behind "mercoledì".)
-            (Italian, Sort::Drizzle) => format!("{day}: ora pioggia"),
-            (Italian, _) => format!("{day}: ora {}", sort.short_words(self)),
+            (Italian, Sort::Sun) => format!("{day}: soleggiato"),
+            _ => format!("{day}: {}", sort.short_words(self)),
         }
     }
 
@@ -444,6 +456,7 @@ impl Language {
             Sort::Clouds => self.say("Mostly cloudy", "Per lo più nuvoloso"),
             Sort::Overcast => self.say("Mostly overcast", "Per lo più coperto"),
             Sort::Mist => self.say("Mist or fog", "Foschia o nebbia"),
+            Sort::Sandstorm => self.sandstorm(),
             Sort::Drizzle => self.say("Drizzle at times", "Pioviggine a tratti"),
             Sort::Rain => self.say("Rain at times", "Pioggia a tratti"),
             Sort::Storms => self.say("Storms at times", "Temporali a tratti"),
@@ -666,7 +679,8 @@ const fn noun(k: Kind) -> &'static str {
         Kind::HeavyRain => "heavy rain",
         Kind::Thunder => "thunder",
         Kind::ThunderLightning => "lightning",
-        Kind::Thunderstorm | Kind::TropicalStorm => "storms",
+        Kind::Thunderstorm => "storms",
+        Kind::TropicalStorm => "tropical storms",
         Kind::Hurricane => "hurricane",
     }
 }
@@ -698,7 +712,7 @@ const fn italian(k: Kind) -> [&'static str; 4] {
         Kind::Thunder => ["Tuoni", "tuoni", "alcuni tuoni", "rari tuoni"],
         Kind::ThunderLightning => ["Tuoni e fulmini", "fulmini", "alcuni fulmini", "rari fulmini"],
         Kind::Thunderstorm => ["Temporale", "temporali", "temporali sparsi", "rari temporali"],
-        Kind::TropicalStorm => ["Tempesta tropicale", "temporali", "temporali sparsi", "rari temporali"],
+        Kind::TropicalStorm => ["Tempesta tropicale", "tempesta tropicale", "tempesta tropicale", "tempesta tropicale"],
         Kind::Hurricane => ["Uragano", "uragano", "uragano", "uragano"],
     }
 }

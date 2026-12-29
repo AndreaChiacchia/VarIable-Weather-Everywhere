@@ -116,7 +116,7 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::Alerts, _) => one("The phone tells you about the weather to come.", "Il telefono ti avvisa del tempo in arrivo."),
         (Setting::Look, "card") => one("A card at the right, like the game's tips.", "Un riquadro a destra, come i consigli del gioco."),
         (Setting::Look, _) => one("A message of the phone, at the bottom right.", "Un messaggio del telefono, in basso a destra."),
-        (Setting::TellHurricanes, _) => one("Tropical storms too. Hours before, and again just before.", "Anche tempeste tropicali. Ore prima, e di nuovo poco prima."),
+        (Setting::TellHurricanes, _) => one("Tropical storms and sandstorms too. Hours before, and again just before.", "Anche tempeste tropicali e di sabbia. Ore prima, e di nuovo poco prima."),
         (Setting::TellStorms | Setting::TellHeavyRain | Setting::TellRain | Setting::TellLightRain, _) => one("About an hour of the game's before.", "Circa un'ora di gioco prima."),
         (Setting::TellHeat, _) => one("On days that get very hot.", "Nei giorni in cui fa molto caldo."),
         (Setting::HeatFrom, _) => one("How hot a day has to get for that alert.", "Quanto deve fare caldo per quell'avviso."),

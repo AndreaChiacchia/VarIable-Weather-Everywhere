@@ -1,6 +1,8 @@
 //! What each season is like: so many years of the mod's own seasons, without the game.
 //! `cargo run --release --example seasons -- [years] [days in a season, 0: no seasons] [variance] [fair share] [light share]`
 
+use std::collections::HashMap;
+
 use WeatherEvolved::app::recap::counted_as;
 use WeatherEvolved::app::report::Sort;
 use WeatherEvolved::brain::{Engine, Fades, Holder, Kind, Look, LongSpells, SpellKind, SunnyBreaks, Tuning, Variance, Weather, hash};
@@ -47,8 +49,9 @@ struct Was {
     sorts: [usize; 4],
     systems: usize,
     cleared: usize,
-    /// How much of the time in a version of the season's own.
+    /// How much of the time in a version of the season's own, and in each version.
     own: f64,
+    versions: HashMap<Weather, f64>,
     unrest: f64,
     /// What Weather+ says it is known for.
     known: Vec<Mood>,
@@ -91,6 +94,7 @@ fn years(tuning: Tuning, seed: u64, many: i64, days: i64) -> Vec<Was> {
                 let mut sun = 0.0;
                 for (w, share) in parts.into_iter().flatten() {
                     was.kinds[w.kind as usize] += share;
+                    *was.versions.entry(w).or_default() += share;
                     was.own += if w.season().is_some() { share } else { 0.0 };
                     sun += if w.kind.is_fair() { share } else { 0.0 };
                     if share >= 0.35 {
@@ -211,6 +215,20 @@ fn main() {
             each(&|w| w.hot), each(&|w| w.hottest), each(&|w| (w.fronts > 0) as usize) * 100.0, each(&|w| w.unlike),
             per(&|w| w.unlike_looks, many) * EVERY as f64 / DAY as f64, per(&|w| w.unlike_sun, there) * 100.0, per(&|w| w.unlike_storms, there) * 100.0, per(&|w| w.broke as f64, many) * 100.0,
             per(&|w| w.unlike_hot as f64, sum(&|w| w.unlike_days as f64)) * 100.0, per(&|w| w.unlike_hottest as f64, sum(&|w| w.unlike_days as f64)) * 100.0);
+    }
+    println!("Versions of some sort, in hundredths of a percent of the time, and how much of its weather each is:");
+    for season in Season::ALL {
+        let of: Vec<&Was> = all.iter().filter(|w| w.season == season as usize).collect();
+        let looks: f64 = of.iter().map(|w| w.looks).sum();
+        let mut much: HashMap<(Kind, &str), f64> = HashMap::new();
+        for (w, share) in of.iter().flat_map(|was| &was.versions) {
+            *much.entry((w.kind, w.sort().map_or("", |s| s.name()))).or_default() += share * 10_000.0 / looks;
+        }
+        let mut much: Vec<_> = much.into_iter().filter(|((_, sort), _)| !sort.is_empty()).collect();
+        much.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let all = |k: Kind| of.iter().map(|w| w.kinds[k as usize]).sum::<f64>() * 100.0 / looks;
+        let told: Vec<String> = much.iter().map(|((k, sort), much)| format!("{} ({sort}) {much:.0} ({:.0}%)", k.name(), much / all(*k))).collect();
+        println!("{:7} {}", season.name(), told.join(", "));
     }
     println!("What they are known for:");
     for season in Season::ALL {

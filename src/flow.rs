@@ -18,7 +18,7 @@
 use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 8;
+pub const ODDS: u32 = 10;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.
@@ -34,6 +34,17 @@ pub fn strength(min: i64) -> u64 {
 /// Whether the sun leaves the fog alone on the day around `min`.
 pub fn fog_lasts(min: i64) -> bool {
     trait_of(min.div_euclid(3_600), 0xF06) < 15
+}
+
+/// Whether a haze that comes at `min` is a sandstorm, with these odds (percent). One in ten of those that can be is
+/// none in any case.
+pub fn brings_dust(min: i64, odds: u64) -> bool {
+    trait_of(min, 0xD57) < odds.min(90)
+}
+
+/// How long the one that comes at `min` lasts, from 0 to 99.
+pub fn dust_lasts(min: i64) -> u64 {
+    trait_of(min, 0xD58)
 }
 
 /// How long the stretch of rain and storms that began at `min` may last, in weather minutes: from

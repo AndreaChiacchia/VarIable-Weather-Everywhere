@@ -610,6 +610,61 @@ pub const WEATHER_START_TIMED: Site = Site {
     ],
 };
 
+/// The end of it: how long the change is to take in all and still takes (`f32` ms), and whether its type is held
+/// once it is there (`u8`). Only read.
+pub const WEATHER_TIMED_KEEPS: Site = Site {
+    name: "Weather_StartTimed's end",
+    rva: 0x0237_0ED5,
+    bytes: &[
+        0xc5, 0xfa, 0x11, 0x05, 0xd7, 0x52, 0x7d, 0x08, 0xc5, 0xfa, 0x11, 0x05, 0xd3, 0x52, 0x7d, 0x08, 0xc6, 0x05, 0xd8,
+        0x52, 0x7d, 0x08, 0x00, 0x44, 0x88, 0x05, 0xd2, 0x52, 0x7d, 0x08, 0xc3,
+    ],
+};
+
+/// What a script calls to let go of a weather slowly: `mov byte [rip+X], 1` leaves the mark, and `vmovss [rip+Y], xmm0`
+/// says how many seconds the way back to the schedule takes. Only read.
+///
+/// The game's code (1.0.2.1), read for this: nothing else sets the mark (it has two callers, the script command
+/// 0xB271E5BC174BBA1F and the end of a weather that came with something else). It is there while the timed change
+/// before lasts. When that is done, the game's update (0x2371B40) picks what its schedule has by then, begins a timed
+/// change to it over Y seconds that isn't held, and takes the mark off in the same step. Y stays until that change is
+/// done or anything sets, holds or clears a weather, all of which put it to 0 (0x2370E20).
+pub const WEATHER_LET_GO: Site = Site {
+    name: "Weather_LetGoOverTime",
+    rva: 0x0237_2260,
+    bytes: &[0xc6, 0x05, 0x5f, 0x3f, 0x7d, 0x08, 0x01, 0xc5, 0xfa, 0x11, 0x05, 0x51, 0x3f, 0x7d, 0x08, 0xc3],
+};
+
+/// Where the game keeps how a timed change goes on.
+#[derive(Clone, Copy, Debug)]
+pub struct WayBack {
+    /// How long the change is to take (`f32` ms), and whether its type is held then (`u8`).
+    total_ms: usize,
+    holds: usize,
+    /// The mark of a weather let go of (`u8`), and how long the way back takes (`f32` s).
+    mark: usize,
+    seconds: usize,
+}
+
+/// How a weather that a script lets go of slowly goes back to the game's schedule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Back {
+    /// It will, over so many seconds, once the timed change there is now is done.
+    Next(f32),
+    /// It does: the timed change there is now is the game's own, over so many seconds.
+    Now(f32),
+}
+
+/// What that is by the game's own values: how long the change is to take (ms), whether its type is held then, the mark,
+/// and the seconds of the way back.
+fn way_back(total_ms: f32, holds: bool, mark: bool, seconds: f32) -> Option<Back> {
+    let known = seconds.is_finite() && seconds > 0.0;
+    match mark {
+        true => known.then_some(Back::Next(seconds)),
+        false => (known && !holds && (total_ms - seconds * 1_000.0).abs() <= 1.0).then_some(Back::Now(seconds)),
+    }
+}
+
 /// From that index on, the two types (`i32`, -1 none) that a script steps the state between, and before it,
 /// how far the schedule is moved (`i32` days, `f32` hours): 0xAB461E8 and 0xAB46140 on 1.0.2.1, in the same
 /// block as [`WEATHER_START_TIMED`]'s X.
@@ -656,6 +711,8 @@ pub struct Engine {
     pub rain: Option<usize>,
     /// `i32` index of the type a timed change is bringing in, -1 = none, and its `f32` weight.
     pub timed: Option<(usize, usize)>,
+    /// How such a change goes on.
+    pub back: Option<WayBack>,
 }
 
 pub const WEATHER_TYPE_SIZE: usize = 56;
@@ -705,7 +762,16 @@ impl Engine {
             let s = &WEATHER_START_TIMED;
             (b + rip_target(s.rva, s.bytes, 33, 37) as usize, b + rip_target(s.rva, s.bytes, 23, 31) as usize)
         });
-        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed }
+        let back = (verify(img, &WEATHER_TIMED_KEEPS) && verify(img, &WEATHER_LET_GO)).then(|| {
+            let to = |s: &Site, disp, end| b + rip_target(s.rva, s.bytes, disp, end) as usize;
+            WayBack {
+                total_ms: to(&WEATHER_TIMED_KEEPS, 4, 8),
+                holds: to(&WEATHER_TIMED_KEEPS, 26, 30),
+                mark: to(&WEATHER_LET_GO, 2, 7),
+                seconds: to(&WEATHER_LET_GO, 11, 15),
+            }
+        });
+        Engine { index_fn, reset_forced_fn, set_now_persist_fn, clear_persist_fn, types, persist, threads, seasons, rain, timed, back }
     }
 
     /// The game's weather types, by name hash, in its order.
@@ -732,6 +798,14 @@ impl Engine {
         let i = read::<i32>(index).filter(|&i| i >= 0)? as usize;
         let (table, _) = self.type_table().filter(|&(table, n)| table != 0 && i < n as usize)?;
         Some((read::<u32>(table + WEATHER_TYPE_SIZE * i)?, read::<f32>(weight).filter(|w| w.is_finite()).unwrap_or(0.0)))
+    }
+
+    /// Whether a script has let go of the weather slowly: the timed change there is, or the one after it, is the game's
+    /// own way back to its schedule ([`WEATHER_LET_GO`]).
+    pub fn goes_back(&self) -> Option<Back> {
+        self.timed_change()?;
+        let at = self.back?;
+        way_back(read::<f32>(at.total_ms)?, read::<u8>(at.holds)? != 0, read::<u8>(at.mark)? != 0, read::<f32>(at.seconds)?)
     }
 
     /// Whether a script steps the state (what `SET_CURR_WEATHER_STATE` begins), and how far the schedule is moved,
@@ -917,6 +991,20 @@ mod tests {
     fn a_timed_change_is_read_where_the_games_code_keeps_it() {
         let s = &WEATHER_START_TIMED;
         assert_eq!([rip_target(s.rva, s.bytes, 33, 37), rip_target(s.rva, s.bytes, 23, 31)], [0x0AB4_61B0, 0x0AB4_61BC]);
+        let (keeps, let_go) = (&WEATHER_TIMED_KEEPS, &WEATHER_LET_GO);
+        assert_eq!([(4, 8), (26, 30)].map(|(at, end)| rip_target(keeps.rva, keeps.bytes, at, end)), [0x0AB4_61B4, 0x0AB4_61C5]);
+        assert_eq!([(2, 7), (11, 15)].map(|(at, end)| rip_target(let_go.rva, let_go.bytes, at, end)), [0x0AB4_61C6, 0x0AB4_61C0]);
+    }
+
+    #[test]
+    fn the_way_back_is_told_from_a_scripts_change() {
+        // Clear over 3 s, then back over 101 s, as after Andrea's mission on 29 December 2026.
+        assert_eq!(way_back(3_000.0, true, true, 101.0), Some(Back::Next(101.0)));
+        assert_eq!(way_back(101_000.0, false, false, 101.0), Some(Back::Now(101.0)));
+        // A script's own changes, held or not: they put the seconds to 0. And what can't be.
+        for (ms, holds, mark, s) in [(30_000.0, true, false, 0.0), (30_000.0, false, false, 0.0), (30_000.0, false, false, 101.0), (101_000.0, true, false, 101.0), (0.0, false, true, 0.0), (0.0, false, false, f32::NAN)] {
+            assert_eq!(way_back(ms, holds, mark, s), None, "{ms} {holds} {mark} {s}");
+        }
     }
 
     #[test]

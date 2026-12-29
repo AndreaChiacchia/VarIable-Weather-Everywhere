@@ -22,7 +22,7 @@ mod linux {
     use WeatherEvolved::app::words::Language;
     use WeatherEvolved::app::{Card, Page, Ui};
     use WeatherEvolved::brain::Kind::{self, *};
-    use WeatherEvolved::brain::{clock_minutes, joaat};
+    use WeatherEvolved::brain::{Sort as Version, clock_minutes, joaat};
     use WeatherEvolved::config::Config;
     use WeatherEvolved::heat::{ByHour, Heat};
     use WeatherEvolved::moon::Moon;
@@ -80,7 +80,7 @@ mod linux {
         let parts = parts.iter().filter(|p| now + p.0 < over).copied();
         let spans: Vec<Span> = parts
             .chain(LATER.map(|(min, kind, mix, t)| (over - now + min, kind, mix, t)))
-            .map(|(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)) }), spell: None })
+            .map(|(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)), sorts: [None; 2] }), spell: None })
             .collect();
         let mut report = Report {
             language: Language::kept(),
@@ -202,7 +202,7 @@ mod linux {
         let night = report(23 * 60 + 12, &[(0, Clear, Some((Clouds, 25)), 22), (300, Fog, None, 20), (560, Sunny, None, 27), (1_100, ShowerMixed, None, 24)]);
         let rainy_night = report(60 + 5, &[(0, HeavyRain, None, 21), (90, Shower, Some((Clouds, 20)), 21), (1_500, Overcast, None, 20)]);
         let half = Report { clock24: false, metric: false, place: None, ..report(18 * 60 + 3, &evening) };
-        let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)) }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
+        let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)), sorts: [None; 2] }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
 
         // Every kind, and two that came the day before.
         let samples = Alerts::samples(&storm);
@@ -245,6 +245,22 @@ mod linux {
             real(on_a_day(17, 6 * 60, &[(0, Clear, None, 27), (90, Sunny, None, 34), (780, Clear, None, 27), (1_600, HighPressure, None, 29)])),
             real(on_a_day(21, 12 * 60, &[(0, Overcast, None, 27), (400, ScatteredClouds, None, 26), (900, Clear, None, 24), (1_200, Sunny, None, 28)])),
         ];
+        // The rare ones: big clouds at sunset, a night in thick fog, and fog off the sea in the morning.
+        let mut rare = on_a_day(0, 14 * 60, &[(0, ScatteredClouds, None, 29), (420, Clouds, None, 24), (540, Fog, None, 21), (780, Fog, None, 21), (1_100, Sunny, None, 27)]);
+        for (span, sort) in [(0, Version::Building), (2, Version::Dense), (3, Version::Sea)] {
+            rare.spans[span].sky.as_mut().unwrap().sorts[0] = Some(sort);
+        }
+        // A sandstorm: the hours before it, while it is there, and tomorrow with one.
+        let dusty = |from: i64, first: i64| {
+            let mut r = report(from, &[(0, Sunny, None, 34), (first, Haze, None, 33), (first + 250, Haze, None, 33), (first + 500, Clear, None, 28), (2_100, Haze, None, 32)]);
+            [1, 4].into_iter().for_each(|i| r.spans[i].sky.as_mut().unwrap().sorts[0] = Some(Version::Dust));
+            if first == 0 {
+                r.spans.remove(0);
+                r.sky = r.spans[0].sky.clone();
+            }
+            summer(r, false)
+        };
+        let dust = [dusty(8 * 60, 270), dusty(12 * 60 + 40, 0)];
         let first_days = in_season(storm.clone(), Season::Autumn, 14, 3);
         let two = Report { seasons: Some(Seasons { cycle: Cycle::new(Season::Spring, 1, storm.tomorrow() - 3 * DAY, 4, First::Chapter), sun: false, own: false, hurricanes: false }), ..storm.clone() };
         let seasons = [
@@ -281,7 +297,7 @@ mod linux {
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 99] = [
+        let pages: [(&str, Option<&Report>, Ui); 105] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -367,6 +383,12 @@ mod linux {
             ("moments-showers", Some(&special[1]), at(Page::Moments, Card::Rain)),
             ("moments-full-moon", Some(&special[2]), at(Page::Moments, Card::Rain)),
             ("moments-moonrise", Some(&special[3]), at(Page::Moments, Card::Rain)),
+            ("moments-rare", Some(&rare), at(Page::Moments, Card::Rain)),
+            ("sandstorm-to-come", Some(&dust[0]), at(Page::Now, Card::Rain)),
+            ("sandstorm-hours", Some(&dust[0]), at(Page::Hours, Card::Hours)),
+            ("sandstorm-moments", Some(&dust[0]), at(Page::Moments, Card::Rain)),
+            ("sandstorm-now", Some(&dust[1]), at(Page::Now, Card::Rain)),
+            ("sandstorm-days", Some(&dust[1]), at(Page::Days, Card::Days)),
             ("moments-grey", Some(&warm[3]), at(Page::Moments, Card::Rain)),
             ("moments-night", Some(&half), at(Page::Moments, Card::Rain)),
             ("moments-none", Some(&mission), at(Page::Moments, Card::Rain)),

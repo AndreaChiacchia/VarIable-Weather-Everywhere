@@ -131,8 +131,10 @@ pub struct Config {
 pub enum Tour {
     /// Those with rain and storms.
     Rain,
-    /// The versions that came to the mod last: cool, thin, thick and winter ones.
+    /// The versions that came to the mod last.
     New,
+    /// The cool, thin, thick and winter versions.
+    Versions,
 }
 
 impl Tour {
@@ -141,6 +143,7 @@ impl Tour {
         match s.to_ascii_lowercase().as_str() {
             "rain" => Some(Some(Tour::Rain)),
             "new" => Some(Some(Tour::New)),
+            "versions" => Some(Some(Tour::Versions)),
             _ => flag(s).map(|on| on.then_some(Tour::Rain)),
         }
     }
@@ -334,7 +337,7 @@ sleep = 1
 schedule = 1
 
 ; One weather all the time instead of the spells, e.g. force = Hurricane (or Tropical storm,
-; Thunderstorm, Rain, Rain (summer), Shower (thin, autumn)...). WeatherEvolved.log lists the names of
+; Thunderstorm, Sandstorm, Rain (summer), Shower (thin, autumn)...). WeatherEvolved.log lists the names of
 ; all versions. It is there as soon as you load in. A mix of two works too, any two, with the shares
 ; you give it: force = Clouds 60% + Overcast 40%
 ; Story missions still get their own weather. none = the spells as usual, from where they were.
@@ -347,7 +350,7 @@ force = none
 alerts = 1
 
 ; Which ones there are. 1 = on, 0 = off.
-; Hurricanes and tropical storms, hours before and again just before:
+; Hurricanes, tropical storms and sandstorms, hours before and again just before:
 alert_hurricanes = 1
 ; Thunderstorms, heavy rain, rain and showers, and light rain, about an hour of the game's before:
 alert_storms = 1
@@ -397,8 +400,11 @@ fast = 1
 
 ; In development mode: first a tour of some of the game's weathers, one after the other, each with its
 ; name on the screen and in the log (stay outside in free roam). rain = the rain and storm types, 45 s
-; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the cool, thin,
-; thick and winter versions, the newest in the mod, 20 s each (about 13 minutes). 0 = no tour.
+; each, while the log measures how much rain reaches the camera (about 21 minutes). new = the newest in the
+; mod (patchy mist, dense fog, sea fog, building clouds, heavy showers and so on, a sandstorm at the end),
+; 20 s each (about 14 minutes). versions = the cool, thin, thick and winter
+; versions, 20 s each (about 13 minutes). 0 = no tour. The keys for the next weather and for a storm go on to
+; the next one and back to the one before.
 tour = 0
 
 ; Keys (development mode only). Names: PageUp, PageDown, Home, End, Delete, Insert,
@@ -675,9 +681,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_two_tours() {
+    fn there_are_three_tours() {
         let mut p = Vec::new();
-        for (v, tour) in [("0", None), ("1", Some(Tour::Rain)), ("Rain", Some(Tour::Rain)), ("New", Some(Tour::New)), ("off", None)] {
+        for (v, tour) in [("0", None), ("1", Some(Tour::Rain)), ("Rain", Some(Tour::Rain)), ("New", Some(Tour::New)), ("versions", Some(Tour::Versions)), ("off", None)] {
             assert_eq!(parse(&format!("tour = {v}\n"), &mut p).dev_tour, tour);
         }
         assert!(p.is_empty(), "{p:?}");

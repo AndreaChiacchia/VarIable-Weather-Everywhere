@@ -77,6 +77,7 @@ const APART_ROUGH_MS: u64 = 30_000;
 pub enum Topic {
     Hurricane,
     TropicalStorm,
+    Sandstorm,
     Storm,
     HeavyRain,
     Rain,
@@ -184,9 +185,10 @@ impl Grade {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 21] = [
+    pub const ALL: [Topic; 22] = [
         Topic::Hurricane,
         Topic::TropicalStorm,
+        Topic::Sandstorm,
         Topic::Storm,
         Topic::HeavyRain,
         Topic::Rain,
@@ -210,7 +212,7 @@ impl Topic {
 
     const fn wanted(self, s: &config::Alerts) -> bool {
         s.on && match self {
-            Topic::Hurricane | Topic::TropicalStorm => s.hurricanes,
+            Topic::Hurricane | Topic::TropicalStorm | Topic::Sandstorm => s.hurricanes,
             Topic::Storm => s.storms,
             Topic::HeavyRain => s.heavy_rain,
             Topic::Rain => s.rain,
@@ -233,7 +235,7 @@ impl Topic {
 
     /// The picture is red: the player had better be somewhere safe.
     pub const fn is_danger(self) -> bool {
-        matches!(self, Topic::Hurricane | Topic::TropicalStorm)
+        matches!(self, Topic::Hurricane | Topic::TropicalStorm | Topic::Sandstorm)
     }
 }
 
@@ -335,6 +337,9 @@ pub struct Alerts {
     warned: [Option<i64>; 6],
     /// The same for fog.
     fog: Option<i64>,
+    /// The end of the sandstorm last told of or seen, and of the one told of a second time.
+    dust: Option<i64>,
+    dust_soon: Option<i64>,
     /// The days whose heat and whose weather in a line were told, and the one that was slept into.
     heat_of: Option<i64>,
     morning_of: Option<i64>,
@@ -470,6 +475,7 @@ impl Alerts {
         let alert = self
             .second_warning(r)
             .or_else(|| self.coming(r, |g| g >= Grade::Storm))
+            .or_else(|| self.sandstorm(r))
             .or_else(|| if calm { self.morning(r) } else { None })
             .or_else(|| if calm { self.coming(r, |g| g < Grade::Storm) } else { None })
             .or_else(|| if calm { self.heat(r) } else { None })
@@ -500,6 +506,8 @@ impl Alerts {
             sample(Topic::Hurricane, l.from_until(&at(8), &at(11)), Icon::Hurricane),
             sample(Topic::Hurricane, l.take_cover(&at(1)), Icon::Hurricane),
             sample(Topic::TropicalStorm, l.around(&at(1)), Icon::Storm),
+            sample(Topic::Sandstorm, l.from_until(&at(8), &at(11)), Icon::Sandstorm),
+            sample(Topic::Sandstorm, l.take_cover(&at(1)), Icon::Sandstorm),
             sample(Topic::Storm, from_until(), Icon::Storm),
             sample(Topic::HeavyRain, from_until(), Icon::Rain),
             sample(Topic::Rain, from_until(), Icon::Rain),
@@ -522,7 +530,7 @@ impl Alerts {
         let day = r.weekday(r.tomorrow() + 2 * DAY);
         all.push(sample(Topic::StormAhead, l.likely(&day, 0.6), Icon::Storm));
         all.push(Alert { title: l.say("Hurricane possible", "Uragano possibile").into(), ..sample(Topic::StormAhead, l.likely(&day, 0.3), Icon::Hurricane) });
-        all.push(sample(Topic::Changed, l.is_now(&day, Sort::Rain), Icon::Rain));
+        all.push(sample(Topic::Changed, l.day_is(&day, Sort::Rain), Icon::Rain));
         all.extend(Season::ALL.map(|season| begins(season, r)));
         all.push(first_front(r));
         all.push(match &r.recap {
@@ -531,7 +539,7 @@ impl Alerts {
         });
         let evening = day_in_a_line(r, r.tomorrow() + UP.0, r.tomorrow() + UP.1);
         all.extend(evening.map(|(words, warm, icon)| Alert { title: l.tomorrow(warm), ..sample(Topic::Tomorrow, words, icon) }));
-        all.insert(9, today(r, r.now + 14 * HOUR).unwrap_or_else(|| sample(Topic::Morning, String::new(), Icon::SunCloud)));
+        all.insert(11, today(r, r.now + 14 * HOUR).unwrap_or_else(|| sample(Topic::Morning, String::new(), Icon::SunCloud)));
         all
     }
 
@@ -550,15 +558,22 @@ impl Alerts {
         if sky.kind == Kind::Fog {
             self.fog = self.fog.max(Some(r.now));
         }
+        if sky.is_sandstorm() {
+            self.dust = self.dust.max(Some(r.now));
+        }
         self.see_days(r);
         self.rains = if sky.rains() { self.rains.or(Some(r.now)) } else { None };
         self.murky = if is_open(sky) { None } else { self.murky.or(Some(r.now)) };
     }
 
     /// Weather at least as rough as this that comes then is one the player doesn't know of.
-    fn is_news(&self, grade: Grade, from: i64) -> bool {
+    fn is_news(&self, r: &Report, grade: Grade, from: i64) -> bool {
+        // (What is on now is known to its end: a tropical storm is told hours before, and may come back before that.)
+        let on = r.until(r.end).filter(|(_, to, ..)| *to > r.now).take_while(|(.., s)| Grade::of(s) >= Some(grade));
+        let end = on.last().map(|(_, to, ..)| to).filter(|_| r.at(r.now).is_some());
+        let was = self.was[grade as usize].max(end);
         let told = |&(of, start, end): &(Grade, i64, i64)| of == grade && (start - WORSE_SOON..=end + AGAIN).contains(&from);
-        is_new(self.was[grade as usize], from) && !self.told.iter().any(told)
+        is_new(was, from) && !self.told.iter().any(told)
     }
 
     /// The first span ahead of which `is` is so, that comes within so many minutes and was not there
@@ -604,7 +619,7 @@ impl Alerts {
         let next = |a: &Alerts, grade: Grade, within: i64| {
             let there = a.next(r, within, |s| Grade::of(s) >= Some(grade))?;
             // (Its start is no rougher: that would be another's.)
-            (Grade::of(there.2) == Some(grade) && a.is_news(grade, there.0)).then_some(there)
+            (Grade::of(there.2) == Some(grade) && a.is_news(r, grade, there.0)).then_some(there)
         };
         let (grade, (from, to, sky)) = Grade::ALL.into_iter().rev().filter(|&g| of(g) && g.topic().wanted(&self.settings)).find_map(|grade| {
             let before = if grade.topic().is_danger() { LONG_BEFORE } else { BEFORE };
@@ -625,6 +640,24 @@ impl Alerts {
             self.warned[grade as usize] = Some(to);
         }
         Some(alert(grade.topic(), r, from_until(r, from, to), from, sky))
+    }
+
+    /// A sandstorm: hours before it, and again when it is all but there.
+    fn sandstorm(&mut self, r: &Report) -> Option<Alert> {
+        let (from, to, sky) = self.next(r, LONG_BEFORE, Sky::is_sandstorm).filter(|_| Topic::Sandstorm.wanted(&self.settings))?;
+        let soon = from <= r.now + BEFORE;
+        let words = if is_new(self.dust, from) {
+            from_until(r, from, to)
+        } else if soon && is_new(self.dust_soon, from) {
+            r.language.take_cover(&r.time(round(from)))
+        } else {
+            return None;
+        };
+        self.dust = Some(to);
+        if soon {
+            self.dust_soon = Some(to);
+        }
+        Some(alert(Topic::Sandstorm, r, words, from, sky))
     }
 
     /// The day's weather in a line: on waking up, or at breakfast.
@@ -655,13 +688,20 @@ impl Alerts {
         Some(Alert { icon: Icon::Sun, ..alert(Topic::Heat, r, words, at, r.at(at)?) })
     }
 
+    /// Fog, by the name of the moment that begins with it if that is one of the rare ones.
     fn fog(&mut self, r: &Report) -> Option<Alert> {
         let (from, to, sky) = self.next(r, BEFORE, |s| s.kind == Kind::Fog).filter(|_| Topic::Fog.wanted(&self.settings))?;
         if !is_new(self.fog, from) {
             return None;
         }
         self.fog = Some(to);
-        Some(alert(Topic::Fog, r, from_until(r, from, to), from, sky))
+        let usual = alert(Topic::Fog, r, from_until(r, from, to), from, sky);
+        let rare = |m: &Moment| matches!(m.what, What::SeaDawn | What::Lost) && (0..=WORSE_SOON).contains(&(m.from - from));
+        let Some(m) = Some(r).filter(|_| Topic::Moment.wanted(&self.settings)).and_then(|r| r.moments().into_iter().find(rare)) else {
+            return Some(usual);
+        };
+        self.moments.push((m.what, m.from));
+        Some(Alert { title: m.title(r).into(), words: m.when(r), icon: m.icon(), ..usual })
     }
 
     /// Whether the player was told of the weather that begins about then: rain, a storm or fog.
@@ -703,8 +743,8 @@ impl Alerts {
     }
 
     /// Whether the player knows of a moment to come, or will by the alert of its weather: a lightning show is the
-    /// storm that is told, and so is the calm before it; fog at dawn is the fog; and the rain, its end, the sky
-    /// that opens and the cooler evening may have been told as that.
+    /// storm that is told, and so is the calm before it; fog at dawn is the fog (the rare ones are news if it came hours before); and
+    /// the rain, its end, the sky that opens and the cooler evening may have been told as that.
     fn is_known(&self, r: &Report, m: &Moment) -> bool {
         let told = self.moments.iter().any(|(what, from)| *what == m.what && (from - m.from).abs() < MOMENT_AGAIN);
         let before = r.at(m.from - 1);
@@ -831,7 +871,7 @@ impl Alerts {
                 self.stormy.push((day, sort == Sort::Hurricane));
             }
             self.ahead_of = Some(today);
-            let words = l.is_now(&of(day), sort);
+            let words = l.day_is(&of(day), sort);
             return Some(Alert { topic: Topic::Changed, title: title(Topic::Changed, r).into(), words, icon: sort.icon() });
         }
         None
@@ -852,11 +892,12 @@ impl Alerts {
         let hot = by > 0.0 && self.heat_of == Some(from.div_euclid(DAY));
         let walk = by < 0.0 && self.moments.iter().any(|(what, at)| *what == What::Walk && (at - from).abs() <= COOLS);
         let fog = r.at(from).is_some_and(|sky| sky.kind == Kind::Fog) && self.fog.is_some_and(|until| until >= from);
+        let dust = r.at(from).is_some_and(Sky::is_sandstorm) && self.dust.is_some_and(|until| until >= from);
         // (The sun has its hours whatever the weather does.)
-        let by_the_sun = |what: &What| matches!(what, What::Sunrise | What::Sunset | What::Moonrise);
+        let by_the_sun = |what: &What| matches!(what, What::Sunrise | What::Sunset | What::SandSunset | What::Moonrise);
         let moments = self.moments.iter().filter(|(what, _)| !by_the_sun(what)).map(|(_, at)| *at);
         let part = [self.open, self.dry, self.spell].into_iter().flatten().chain(moments).any(|at| (at - from).abs() <= SAME_CHANGE);
-        if hot || walk || fog || part || self.is_told(from) || self.jump.is_some_and(|(last, _)| from < last + SUDDEN_AGAIN) {
+        if hot || walk || fog || dust || part || self.is_told(from) || self.jump.is_some_and(|(last, _)| from < last + SUDDEN_AGAIN) {
             return None;
         }
         self.jump = Some((from, by));
@@ -970,7 +1011,7 @@ fn first_front(r: &Report) -> Alert {
 /// isn't sure.
 fn days(r: &Report) -> impl Iterator<Item = (i64, Sort, Option<Chances>)> {
     let day = r.tomorrow();
-    let sort = Sort::most(r.within(day + UP.0, day + UP.1).map(|(a, b, sky)| (sky.kind, b - a))).map(|(sort, _)| (day, sort, None));
+    let sort = Sort::most_of(r.within(day + UP.0, day + UP.1)).map(|(sort, _)| (day, sort, None));
     sort.into_iter().chain(r.later.iter().map(|d| (d.from, d.sort, d.chances)))
 }
 
@@ -978,7 +1019,7 @@ fn days(r: &Report) -> impl Iterator<Item = (i64, Sort, Option<Chances>)> {
 fn is_fine(sort: Sort) -> Option<bool> {
     match sort {
         Sort::Sun | Sort::Clouds => Some(true),
-        Sort::Overcast | Sort::Mist => None,
+        Sort::Overcast | Sort::Mist | Sort::Sandstorm => None,
         Sort::Drizzle | Sort::Rain | Sort::Storms | Sort::Hurricane => Some(false),
     }
 }
@@ -1010,6 +1051,7 @@ fn title(topic: Topic, r: &Report) -> &'static str {
     match topic {
         Topic::Hurricane => l.say("Hurricane", "Uragano"),
         Topic::TropicalStorm => l.say("Tropical storm", "Tempesta tropicale"),
+        Topic::Sandstorm => l.sandstorm(),
         Topic::Storm => l.say("Thunderstorm", "Temporale"),
         Topic::HeavyRain => l.say("Heavy rain", "Pioggia intensa"),
         Topic::Rain => l.say("Rain", "Pioggia"),
@@ -1160,6 +1202,18 @@ mod tests {
     }
 
     #[test]
+    fn a_storm_that_is_on_and_comes_back_soon_after_it_is_no_news() {
+        // As Andrea had it, with a game started in the storm: 14:09, the storm until 20:00, and again at 21:52 for a while.
+        let on = |back: i64, storm| [(0, storm), (351, Thunderstorm), (back, storm), (back + 160, ThunderLightning), (back + 300, Clouds)];
+        for (storm, name) in [(TropicalStorm, "Tropical storm"), (Hurricane, "Hurricane")] {
+            let titles = |back| told(&on(back, storm), 0..350).into_iter().filter(|t| t.1 == name).count();
+            assert_eq!((titles(463), titles(351 + 119)), (0, 0), "{name}");
+            // Hours after it, it is.
+            assert_eq!(titles(351 + 180), 1, "{name}");
+        }
+    }
+
+    #[test]
     fn the_day_is_told_at_breakfast_or_on_waking_up() {
         // 18:03 is minute 0, so 7:00 is 777.
         let plan = [(0, Clear), (780, Clouds), (1_100, Drizzle), (1_600, Clouds)];
@@ -1226,6 +1280,56 @@ mod tests {
         let alert = a.look(&r, SETTLED_MS, true).unwrap();
         assert_eq!((alert.title.as_str(), alert.words.as_str(), alert.icon), ("Persistent cloud", "Around 19:40", Icon::Overcast));
         assert_eq!(a.look(&r, 1_000_000, true), None);
+    }
+
+    #[test]
+    fn rare_fog_is_told_by_its_own_name() {
+        use crate::brain::Sort::{Dense, Sea};
+        // Fog from 23:03 on, for ten hours: of the first sort until 4:03, then of the second. (The sun rises at 6:50.)
+        let told = |sorts: [Option<crate::brain::Sort>; 2], settings: config::Alerts| {
+            let mut a = Alerts::new(settings);
+            let of = |min| {
+                let mut r = at(&[(0, Clouds), (300, Fog), (600, Fog), (900, Clouds)], min);
+                r.spans.iter_mut().filter_map(|s| Some((s.from, s.sky.as_mut()?))).filter(|(_, sky)| sky.kind == Fog).for_each(|(from, sky)| {
+                    sky.sorts[0] = sorts[(from >= NOW + 600) as usize];
+                });
+                r
+            };
+            (0..640).filter_map(|min| Some((min, a.look(&of(min), min as u64 * 5_000, true)?))).map(|(min, a)| (min, a.title, a.words)).collect::<Vec<_>>()
+        };
+        let only = config::Alerts { moments: true, morning: false, heat: false, ..usual() };
+        let (fog, lost) = (said(240, "Fog", "From 23:00 to 09:00"), said(240, "Lost in the fog", "From 23:03 to 04:03"));
+        let sea = said(602, "Sea fog at dawn", "From 04:50 to 08:50");
+        assert_eq!(told([None, None], only), [fog.clone()]);
+        assert_eq!(told([Some(Dense), None], only), [lost.clone()]);
+        // Hours later the other one is news.
+        assert_eq!(told([Some(Dense), Some(Sea)], only), [lost, sea.clone()]);
+        assert_eq!(told([None, Some(Sea)], only), [fog.clone(), sea]);
+        // Without the best moments it is fog, and without fog a best moment.
+        assert_eq!(told([Some(Dense), Some(Sea)], config::Alerts { moments: false, ..only }), [fog]);
+        assert_eq!(told([Some(Dense), None], config::Alerts { fog: false, ..only })[0], said(255, "Lost in the fog", "From 23:03 to 04:03"));
+    }
+
+    #[test]
+    fn a_sandstorm_is_told_hours_before_and_again_just_before() {
+        // From 5:03 the next morning on, for four hours.
+        let told = |settings: config::Alerts, first: i64| {
+            let mut a = Alerts::new(settings);
+            let of = |min| {
+                let mut r = at(&[(0, Clouds), (660, Haze), (900, Haze), (1_100, Clouds)], min);
+                r.spans.iter_mut().filter(|s| s.from == NOW + 660).for_each(|s| s.sky.as_mut().unwrap().sorts[0] = Some(crate::brain::Sort::Dust));
+                r
+            };
+            (first..1_200).filter_map(|min| Some((min, a.look(&of(min), (min - first) as u64 * 5_000, true)?))).map(|(min, a)| {
+                assert!(a.topic.is_danger() && a.icon == Icon::Sandstorm);
+                (min, a.title, a.words)
+            }).collect::<Vec<_>>()
+        };
+        let only = config::Alerts { morning: false, heat: false, ..usual() };
+        assert_eq!(told(only, 0), [said(180, "Sandstorm", "From 05:00 to 09:00"), said(600, "Sandstorm", "Take cover by 05:00")]);
+        // Once is enough where it is near already.
+        assert_eq!(told(only, 620), [said(622, "Sandstorm", "From 05:00 to 09:00")]);
+        assert_eq!(told(config::Alerts { hurricanes: false, ..only }, 0), []);
     }
 
     #[test]
@@ -1352,7 +1456,7 @@ mod tests {
         let want = [vec![], says("Storms likely", &format!("{}, 80% chance", day(3))), vec![], says("Hurricane possible", &format!("{}, 30% chance", day(6))), vec![]];
         assert_eq!(mornings(ahead(true, true), &days), want);
         // Without that alert it is told as a change, while the day is near enough.
-        let changed = says("Forecast updated", &format!("{}: now storms", day(3)));
+        let changed = says("Forecast updated", &format!("{}: storms", day(3)));
         assert_eq!(mornings(ahead(false, true), &days), [vec![], changed, vec![], vec![], vec![]]);
         assert_eq!(mornings(ahead(false, false), &days), vec![vec![]; 5]);
     }
@@ -1374,7 +1478,7 @@ mod tests {
             (Sunny, &[(Sunny, dry, 0.0)]),
             (Sunny, &[]),
         ];
-        let want = [vec![], vec![], says("Tomorrow: now rain"), says("Tomorrow: now sunny"), says(&format!("{}: now sunny", day(5))), vec![]];
+        let want = [vec![], vec![], says("Tomorrow: rain"), says("Tomorrow: sunny"), says(&format!("{}: sunny", day(5))), vec![]];
         assert_eq!(mornings(ahead(true, true), &days), want);
         // The days that the player's own settings change are no news.
         let mut a = Alerts::new(ahead(true, true));
@@ -1676,6 +1780,11 @@ mod tests {
     #[test]
     fn they_fit_in_both_languages() {
         for language in [Language::English, Language::Italian] {
+            // A forecast that has changed, for any day and weather.
+            let days = (0..7).map(|i| language.weekday(i)).chain([language.say("Tomorrow", "Domani")]);
+            for text in days.flat_map(|day| Sort::ALL.map(|sort| language.day_is(day, sort))) {
+                assert!(text.chars().count() <= 24, "{text}");
+            }
             let r = Report { language, ..at(&[(0, Sunny), (30, Thunder), (400, DarkOvercast)], 0) };
             let samples = Alerts::samples(&r);
             for topic in Topic::ALL {
@@ -1685,6 +1794,8 @@ mod tests {
                 assert!(!a.words.is_empty() && a.title.chars().count() <= 21 && a.words.chars().count() <= 24, "{a:?}");
             }
         }
+        let it = Language::Italian;
+        assert_eq!(Sort::ALL.map(|sort| it.day_is("Domani", sort))[..2], ["Domani: soleggiato", "Domani: nuvoloso"]);
         let r = Report { language: Language::Italian, ..at(&[(0, Clouds), (50, Hurricane), (400, Clouds)], 0) };
         let mut a = Alerts::new(every());
         a.look(&r, 0, true);

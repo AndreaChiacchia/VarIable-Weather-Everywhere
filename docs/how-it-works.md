@@ -129,12 +129,17 @@ less than the shortest change there is (two and a half minutes, as far as the we
 then it is a few in-game minutes late.
 
 When the game's clock jumps and it wasn't sleep ([Sleep](#sleep)), the mod waits until that clock has stood
-by it for two seconds and the screen is light. Then the plan stays at its hours:
+by it for two seconds and the screen is light. (After a load it doesn't wait: the weather is there in the first tick in which
+the screen is light, before the old sky is seen. If it is over a second late all the same, it fades in.) Then the plan
+stays at its hours:
 
 * At every in-game hour, and before every jump, the mod keeps what the plan was (the last 72 of these, until
   the game is closed). After a jump back, or on by over two days, it goes back to the one nearest to that
   time, if there is one within three hours and nearer than where it was: a save loaded, or a mission tried
-  again, has the weathers it had.
+  again, has the weathers it had. If a further day has become sure since, that day stays.
+* If a jump back of over three hours goes to hours that an earlier jump on had gone over, the plan from before that
+  one has them, up to two days on. It joins the plan there is now, so the season stays on the game's date and no sure
+  weather moves. (Where the two don't join, the last rule holds.)
 * Else, up to two days on, the mod's clock goes along. Up to three hours back it goes back too, and the
   weather there is lasts so much longer.
 * After any other jump the plan goes on at the next such time of day, whatever the date.
@@ -239,11 +244,20 @@ was there is kept and given back.
 day and the noon with which the sun is seen to rise and set at the times of the season, to two or three minutes
 (`Day::of`). It takes one whose quarters of an hour are the same all over the map, for the game goes by how far north the
 player is. Before anything is written, the game's own sun has to stand where it is worked out (5° off at most), with
-sunrise, noon and sunset as worked out too. If it never does, all of it is left alone.
+sunrise, noon and sunset as worked out too. If it never does, all of it is left alone. Behind a loading screen the game's sky
+may not go with the clock yet. In 1.0.2.1, which all this was read in, the day is written there without that look, and the
+looks that follow in sight still give the game its own back if its sun doesn't go by the mod's day.
 
 A new day comes once each in-game day, in the night: when the sun is more than 23° under the ground by the old day and
 by the new one, and the sky's clock (0 at midnight, a half at noon) hardly moves. Or it comes at once on a dark screen.
-In a mission, with the mod off or with `sun_times = 0`, the game's own day goes back in the same way. If the game has put
+With the mod off or with `sun_times = 0`, the game's own day goes back in the same way.
+
+A mission can put the game on another part of its season, which has another day, and the game goes by that day as soon as
+no weather is held: the sun would jump. So in a mission all parts have the day that is seen. The game's own day for the
+part it is on comes when nobody sees it, and only while no weather is held. After the mission the mod's day comes the same way. For
+three seconds after a jump of the game's clock the mod doesn't check the sun, since the sky follows a little later.
+
+If the game has put
 its own there again, as while a save loads, the mod puts its back at once. If that happens in sight six times in a minute
 or twelve in half an hour, or if the sun turns out not to go by the mod's day, the game keeps its own until the next
 start.
@@ -265,10 +279,13 @@ moments after a mission that had it.
 
 The game's type table holds every season's types at once (`am_rain_su`, `am_fog_au`, `am_clear_w`...), so the mod can
 hold any of them in any chapter. Beside the seasons there are cool, thin and thick types (`am_clear_cool`,
-`am_shower_thin_su`), and the mod names a version by all of that: "Shower (thin, summer)". The spells are drawn in
-kinds of weather, and the version is drawn when a weather is planned, by the season and the air of its spell (`Air`),
-or each as likely with `seasons = 0`, so the plan, the phone, the schedule and the state file all know it. A shower
-has eleven versions, dark overcast one, and most kinds lack a season or two. The showers under an open sky exist only
+`am_shower_thin_su`) and some with a name of their own (`am_veryfoggy`, `am_convection_su`), and the mod names a version
+by all of that: "Shower (thin, summer)", "Scattered clouds (building, summer)". The spells are drawn in
+kinds of weather, and the version is drawn when a weather is planned, so the plan, the phone, the schedule and the
+state file all know it: by the season and the air of its spell (`Air`; with `seasons = 0` each is as likely), by how
+rare it is and the hour (`Sort`), and by the season's mood (`Traits::of_sort`). One that is out of its hours, such as
+building clouds at night, doesn't stay on in the next sky either. A shower has fourteen versions, dark overcast one,
+and most kinds lack a season or two. The showers under an open sky exist only
 as seasonal types, so spring's stand in for a general one, and for winter's, which the game doesn't have.
 
 What the phone shows for a weather (its icon by day and by night, the picture behind the Weather app,
@@ -285,6 +302,11 @@ the weathers that are wrong, and nothing is left out.
 Most weathers have two names. "drizzle" is another name for the game's type `am_drizzle`: the game
 takes both, and reports `am_drizzle` back. The mod asks for the plain names, so it puts what the game
 reports back into those before it compares (`src/names.rs`). The log lists the pairs.
+
+The game's `weather.xml` has 168 types. The mod brings 140 of them, in all their kinds and versions. The rest are 13
+for certain missions (`AM_MISSION_...`), one to measure colours by, and 14 from an older game under the plain names,
+among them `HAIL`. The sandstorm (`SandStorm`) is from there, too: it is the only one of those that the mod brings. The
+plan has it as a version of heat haze, and `Engine::draw_on` makes one of a haze now and then. "hail" is another name too, for a type `AM_Hail` that the game hasn't got.
 
 ## Missions
 
@@ -311,7 +333,19 @@ its own change begins. It does so only in plain sight, with the mission flag off
 mission's own and within a quarter of a second. It lets go as soon as something else has the weather, or when
 something has taken that sky off five times. A script that sets a weather without holding it is told by the
 schedule, which the game moves to that weather (0xAB46140) a frame before the sky can show it: so where the
-schedule has just moved, the mod waits for the next look. If the mission isn't over after all, its next scene has
+schedule has just moved, the mod waits for the next look.
+
+A script can also let go of its weather slowly (command `0xB271E5BC174BBA1F`: a weather, the seconds to it, and the
+seconds from it back to the schedule). The game then sets a mark (0xAB461C6) and those seconds (0xAB461C0). Once the
+weather is there, its update (0x2371B40) picks what its schedule has by then, begins a timed change to it that isn't
+held, and takes the mark off again. In 1.0.2.1 only one place sets the mark (0x2372260), and whatever sets, holds or
+clears a weather puts both back to 0. So the mod knows the game's own way back from a script's change: no mark, the
+seconds still there, a change that isn't held and takes just as long. It clears that change as it begins (the game's
+`CLEAR_WEATHER_TYPE_PERSIST`), under the same conditions as above, and keeps the sky there is by then in the same way.
+While the mission flag is on or the screen is dark it lets it run, and stops it where it is after that. The first
+fade out of the mission's sky is then one like any other.
+
+If the mission isn't over after all, its next scene has
 the sky of the last one until it sets another. Where the mission's sky is gone all the same (it went behind a
 dark screen, say), the change to the plan takes 6 to 8 minutes of play, with `fades = even` 90 seconds.
 
@@ -383,7 +417,9 @@ place, so there is never half of one. The log has a line for each change.
 
 **LB and RB** aren't among the presses the phone gives an app, and left and right are for what is on a page. So
 the mod asks PengVIn for the keys and a pad's buttons as well (`set_pad_keys`, `on_key`), which come before the
-phone and the game get them. While the app is open it takes those two, and Q and E. PengVIn keeps a press that a
+phone and the game get them. While the app is open it takes those two, and Q and E. What the two do it tells
+PengVIn as well (`tab_before`, `tab_after`), which puts them in the game's help of buttons: PengVIn-fixes from
+0.3.3-f2, others leave that out. PengVIn keeps a press that a
 mod has taken from the game until the button is up again. Whether the app is open it asks the phone, for each
 press: a menu that comes up closes the app there at once, while the app is only told on the script's next tick,
 and there is none in a pause. All others, and these while the app is closed, go on to the game as ever.
@@ -398,7 +434,11 @@ Every ten seconds the mod looks at the plan as Weather+ has it, and works out if
 told (`src/app/alerts.rs`). It keeps from when to when it has told of weather that is at least so rough, so
 that a weather moved by a few minutes, or one that goes on from another, isn't told again. The best moments
 and their words are the page's own (`src/app/moments.rs`), so both say the same. In a mission, by
-the game's flag for it, and while the phone is out, it only takes note of what the weather is.
+the game's flag for it, while the phone is out, and while the game is paused, it only takes note of what the weather is.
+
+In a pause the mod still ticks, but the phone's script stands still and shows nothing. The mod tells a pause by the
+game's timer (`GET_GAME_TIMER`): the game's code (0x22264D0 in 1.0.2.1) moves it in every frame but in a pause. An alert
+comes once the timer has run for two seconds again, and the phone's 15 seconds (below) go by the time the game goes on.
 
 Of the days ahead it keeps what each was like when the player last knew of it: fine (sunny or cloudy) or bad
 (rain or worse). Overcast and misty days are neither, and no change. After a midnight, once the chances are worked
@@ -416,7 +456,7 @@ How one is shown is in `src/app/notice.rs`. There are three ways, each where the
 1. **A notification of the phone.** PengVIn-fixes has the phone's own script show one, as it does for a call
    of an unknown number, and puts the title, the words and the picture in. It is asked for with a flag on
    `start` of PengVIn's `calls` table, which any other PengVIn refuses. If the phone hasn't shown one after 15
-   seconds it is taken back, and after two of those the mod doesn't ask again. Nothing of it is in the save.
+   seconds of play it is taken back, and after two of those the mod doesn't ask again. Nothing of it is in the save.
 2. **A card of the game's**, as it has for its tips, made with the game's own functions as VISE does it.
    Their first bytes are checked before, so with another version of the game there is none.
 3. **A line of PengVIn's** at the top.

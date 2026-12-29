@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (not released yet)
+## 1.2.0 (29 December 2026)
 
 **The mod is called Weather Evolved now**, and its folder and files have that name. PengVIn takes it for a new mod:
 
@@ -53,11 +53,12 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
 - Weather+ has tabs at the bottom, changed with LB and RB (L1 and R1 on a PlayStation pad), or Q and E on a
   keyboard, which the game doesn't get while the app is open: the weather, the temperature of the next 24 hours
   as a line, the sun and moon on their ways over the sky with the game's date, the best moments of today and
-  tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon (#19, #22).
-- The best moments are of 17 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
+  tomorrow, and the alerts. Sunset and sunrise have moved from the first page to the sun and moon. With
+  PengVIn-fixes the game's help of buttons names the two while the app is open (#19, #22, #26).
+- The best moments are of 21 kinds: a drive, neon on wet streets, stars, the beach, cosy rain, lightning, sunrise,
   sunset, mist at dawn, sun between showers, a cool evening after a hot day, a perfect day, the calm before a
-  storm, fog in the city, moonrise, the sky after a storm, and a full moon. A day has its six most special ones
-  (#19, #22).
+  storm, fog in the city, moonrise, the sky after a storm, a full moon, and four rare ones: big clouds at sunset,
+  sea fog at dawn, a night lost in thick fog, and the sunset after a sandstorm. A day has its six most special ones (#19, #22, #26).
 - The next seven days in Weather+: the card at the end of its first page has them, and opens tomorrow as before,
   and six days that may still change, each less sure than the one before it. They have what the day is mostly
   like, its degrees, how likely rain, storms or a hurricane are, and a line for how sure the day is: calm for a sure
@@ -80,7 +81,18 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
 - 30 more versions of the weathers: the game's winter ones, its cool, thin and thick ones, and a second light
   overcast. They come at random, alone and in mixes, like the seasonal ones, those for a season only in it, and
   each weather is as common as before. Where the phone has no icon, words or temperature for a version, it shows those of a near
-  one. `tour = new` in development mode shows them one after the other (#22).
+  one. `tour = versions` in development mode shows them one after the other (#22).
+- The last 32 weathers of the game that the mod didn't have: patchy mist, very dense fog, sea fog, very strong haze,
+  clouds that build by day, heavy showers, showers under big clouds, cool nights, and summer's cool scattered clouds.
+  They are versions of the weathers there are, alone and in mixes, so each weather is as common as before. The rare
+  ones are rare, about as in the game's own plan, some keep to their hours of the day, those for a season come only in
+  it, and a season's mood brings more of those that suit it. Weather+ and the alerts tell of heavy showers under a mixed
+  sky as heavy rain; those under scattered clouds only rain near one, and are told as showers. `tour = new` in
+  development mode shows them, and Page Up and Page Down go on and back in any tour (#26).
+- Sandstorms: about one in 95 hours of play, a bit rarer than hurricanes, mostly in summer. One comes by day in place of a
+  heat haze, out of a dry sky and never next to rain, so all other weathers are as common as before. Hazy seasons
+  and heat waves have more. Weather+ has its name, a picture and a sky for it, the alerts tell of it up to 8 in-game hours before and
+  again just before (with `alert_hurricanes`), and the sunset after one is a best moment (#26).
 - Settings on the phone, as the last tab of Weather+: how much sun there is, mixes, how often and how fast the
   weather changes, long spells, hurricanes, and a switch for each kind of alert. They count without a restart,
   and go into your settings file, which keeps its notes and all other lines. "New forecast" draws the weather
@@ -92,6 +104,19 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   was taken for missing, and written over with the defaults (#21).
 - The schedule file tells what Weather+ showed and what then came. It had only the game's Weather app,
   which is hidden while Weather+ is in its place (#18).
+- When the game slowly goes back to its own schedule after a mission, the mod stops that and keeps the mission's sky.
+  From there it changes to the planned weather as slowly as at any other time (#26).
+- Alerts wait while the game is paused. One that came in the pause menu was a card, and after a second one all were
+  cards until the next start of the game (#26).
+- The sun no longer jumps when a mission puts the game on another part of its season. The new day of the sun waits for
+  the night or a dark screen (#26).
+- No jump of the sky or the sun just after a save is loaded. In saves whose clock the game moves at the very end of the
+  loading, the mod's weather came two seconds after the first picture, and the sun's day a few more (#26).
+- When a mission sets the clock forward and then back on the same date, the season no longer runs a day ahead (#26).
+- Weather+ no longer gives both weathers of a mix the same name, such as "Temporale 62%, Temporali 38%" for a
+  thunderstorm with a tropical storm. Two that say the same to a reader (sunny and clear, two sorts of showers, thunder
+  and thunder with lightning) are told as the stronger one. A mix also stays one row when its other weather becomes the
+  stronger one (#26).
 
 ## 1.1.0 (26 December 2026)
 
