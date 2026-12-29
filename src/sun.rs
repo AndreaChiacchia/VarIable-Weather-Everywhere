@@ -303,6 +303,9 @@ const MANY_LINES: u32 = 60;
 const LINES_MS: u64 = 60_000;
 /// So long after a change the game's sky has it for sure.
 const SETTLED_MS: u64 = 1_000;
+/// Further than this (degrees) from one tick to the next is no way of the sun's by the clock. It is a jump, unless the
+/// clock skips time (sleep) within [`SETTLED_MS`] before or after it: the game may set the two on different ticks.
+const LEAP: f32 = 2.0;
 
 /// See the top of the file.
 #[derive(Debug, Default)]
@@ -339,6 +342,9 @@ pub struct Sun {
     /// from one tick to the next beyond the clock's way.
     last: Option<(Way, i64)>,
     furthest: f32,
+    /// When the clock last skipped time, or the sun came in sight again, and a leap that may still belong to a skip.
+    skipped: Option<u64>,
+    leapt: Option<(u64, f32)>,
     /// How many of [`LOOKS_MS`] the log has since the last change, and the in-game hour it last had.
     looks: usize,
     hour: Option<i64>,
@@ -556,19 +562,32 @@ impl Sun {
         }
     }
 
+    /// How far the sun went since the last tick. A skip of time is no jump of the sun's.
+    fn went(&mut self, way: Way, now: Now) {
+        let recent = |ms: u64| now.ms.wrapping_sub(ms) <= SETTLED_MS;
+        if let Some((_, far)) = self.leapt.take_if(|(ms, _)| !recent(*ms)) {
+            self.furthest = self.furthest.max(far);
+        }
+        let last = self.last.replace((way, now.game_min));
+        let Some((last, _)) = last.filter(|(_, min)| (now.game_min - min).abs() <= 2) else {
+            (self.skipped, self.leapt) = (Some(now.ms), None);
+            return;
+        };
+        let far = apart(last, way);
+        if far <= LEAP {
+            self.furthest = self.furthest.max(far);
+        } else if !self.skipped.is_some_and(recent) {
+            self.leapt = Some((now.ms, self.leapt.map_or(far, |(_, other)| other.max(far))));
+        }
+    }
+
     /// Whether the game's sun is where it should be, and how it goes, for the log.
     fn look(&mut self, at: At, now: Now) {
         let (Some((way, sky)), Some(day)) = (at.made().filter(|_| !now.unseen), self.day(now.ms)) else {
-            self.last = None;
+            (self.last, self.leapt) = (None, None);
             return;
         };
-        if let Some((last, min)) = self.last.replace((way, now.game_min)) {
-            // (By the clock's minutes; a skip of time is no jump of the sun's.)
-            let clocks = (now.game_min - min).abs();
-            if clocks <= 2 {
-                self.furthest = self.furthest.max(apart(last, way));
-            }
-        }
+        self.went(way, now);
         if self.ours.is_none() {
             return;
         }
@@ -824,6 +843,30 @@ mod tests {
         assert!(g.memory.noons.iter().filter(|n| ![17, 15, 34, 24].contains(n)).count() <= 1);
         g.tick(true, None);
         assert!(g.is_the_games());
+    }
+
+    #[test]
+    fn a_night_slept_through_is_no_jump_of_the_sun() {
+        // From 22:13 to 6:30: the sun with the clock, some ticks after it, and before it.
+        for (sun, clock) in [(0, 0), (3, 0), (0, 3)] {
+            let mut g = Game::at(22);
+            g.tick(true, Some(WINTER));
+            g.go(13, Some(WINTER));
+            let (from, to) = (g.min, g.min + 497);
+            for i in 0..100 {
+                g.min = if i >= sun { to } else { from };
+                g.frame();
+                let min = if i >= clock { to } else { from };
+                g.sun.tick(Now { ms: g.ms, game_min: min, unseen: false }, Some(WINTER), Vec::new, || STORY);
+                g.ms += 100;
+            }
+            assert!(g.sun.furthest < 1.0 && g.sun.leapt.is_none(), "{sun} {clock}: {}", g.sun.furthest);
+            // A jump that no skip of time explains is told.
+            g.sun.went(OWN.way(797), Now { ms: g.ms, game_min: to, unseen: false });
+            g.ms += 1_100;
+            g.sun.went(OWN.way(797), Now { ms: g.ms, game_min: to, unseen: false });
+            assert!(g.sun.furthest > 30.0, "{}", g.sun.furthest);
+        }
     }
 
     #[test]
