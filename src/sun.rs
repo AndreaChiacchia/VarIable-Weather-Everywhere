@@ -333,6 +333,8 @@ pub struct Sun {
     at: Option<At>,
     /// The game's sun has been where it is worked out.
     known: bool,
+    /// This is the build of the game that all here was read in and seen right.
+    checked: bool,
     /// How often it wasn't, and when that was looked at last.
     others: (u32, u64),
     astray: u32,
@@ -378,7 +380,7 @@ pub struct Sun {
 impl Sun {
     /// `lit`: where the game keeps how much of the moon is lit ([`crate::moon::Watch::lit_at`]).
     pub fn find(img: &Image, lit: Option<usize>) -> Sun {
-        Sun { at: lit.and_then(|lit| At::find(img, lit)), ..Sun::default() }
+        Sun { at: lit.and_then(|lit| At::find(img, lit)), checked: img.build == crate::game::KNOWN_BUILD, ..Sun::default() }
     }
 
     /// The days to come have the mod's times.
@@ -405,7 +407,7 @@ impl Sun {
         if self.there.is_none_or(|d| (d.of_year, d.noon) != (of_year, noon)) {
             self.there = Day::new(of_year, noon);
         }
-        if self.there.is_some() && (self.known || self.get_to_know(at, now)) {
+        if self.there.is_some() && (self.known || self.get_to_know(at, now) || self.trust(at, now, &days)) {
             self.follow(at, now, want, days, story);
             self.look(at, now, want);
         }
@@ -446,6 +448,18 @@ impl Sun {
             }
         }
         false
+    }
+
+    /// Behind a loading screen the game's sky may stand still, and only go with the clock once it is seen, when a new day
+    /// would be a jump. So in the build that all here was made for the day may be written before the sun was looked at,
+    /// once the game has its seasons. ([`Sun::look`] still finds out if it doesn't go by that.)
+    fn trust(&mut self, at: At, now: Now, days: impl Fn() -> Vec<SeasonDay>) -> bool {
+        let Some(there) = self.there else { return false };
+        self.known = now.unseen && self.checked && at.as_known() && days().iter().any(|day| day.of_year == there.of_year);
+        if self.known {
+            self.say(now, format!("the game's own is {}; its sky doesn't show it yet, behind a dark screen", there.told()));
+        }
+        self.known
     }
 
     /// The day for this sunrise and sunset.
@@ -712,6 +726,8 @@ mod tests {
         held: bool,
         /// Its sky goes by something else.
         other: bool,
+        /// Its sky stands at this minute.
+        other_min: Option<i64>,
         log: Vec<String>,
     }
 
@@ -736,7 +752,7 @@ mod tests {
                 }
             };
             let sun = Sun { at: Some(at), ..Sun::default() };
-            Game { memory, sun, ms: 1_000, min: 750_000 * 1_440 + hour * 60, part: 2, held: true, other: false, log: Vec::new() }
+            Game { memory, sun, ms: 1_000, min: 750_000 * 1_440 + hour * 60, part: 2, held: true, other: false, other_min: None, log: Vec::new() }
         }
 
         /// What the game's sky goes by.
@@ -752,9 +768,10 @@ mod tests {
             }
             self.memory.worked_out = 1;
             let day = if self.other { OWN } else { self.day() };
-            let min = slowed(day.quarters, self.min.rem_euclid(1_440) as f32, SLOW);
+            let now = self.other_min.unwrap_or(self.min);
+            let min = slowed(day.quarters, now.rem_euclid(1_440) as f32, SLOW);
             self.memory.way = even(day.of_year, day.noon, LATITUDE + 1.0, min);
-            self.memory.sky = [day.sky(self.min), day.quarters.0 as f32 / DAY, day.noon as f32 / DAY, day.quarters.1 as f32 / DAY];
+            self.memory.sky = [day.sky(now), day.quarters.0 as f32 / DAY, day.noon as f32 / DAY, day.quarters.1 as f32 / DAY];
         }
 
         /// One frame and one tick; the lines it brings.
@@ -1053,6 +1070,33 @@ mod tests {
         g.other = true;
         g.go(3 * 1_440, Some(WINTER));
         assert!(!g.sun.holds() && g.memory.of_year == 119, "{:?}", g.log);
+    }
+
+    #[test]
+    fn behind_a_loading_screen_it_doesnt_wait_for_the_sky() {
+        // As on 29 December 2026: the sky only went with the clock once it was seen.
+        for checked in [false, true] {
+            let mut g = Game::at(8);
+            (g.other_min, g.sun.checked) = (Some(200), checked);
+            for _ in 0..20 {
+                g.tick(true, Some(WINTER));
+            }
+            assert_eq!((g.has(WINTER), g.is_the_games()), (checked, !checked), "{:?}", g.log);
+            g.other_min = None;
+            let there = g.memory.of_year;
+            g.go(90, Some(WINTER));
+            assert!(g.memory.of_year == there && !g.sun.given_up && g.sun.holds(), "{:?}", g.log);
+        }
+        // In sight it is looked at first, and where it goes by something else, the game gets its own back.
+        let mut g = Game::at(8);
+        (g.other, g.sun.checked) = (true, true);
+        g.memory.of_year = 180;
+        g.go(5, Some(WINTER));
+        assert_eq!((g.memory.of_year, g.sun.known), (180, false));
+        g.tick(true, Some(WINTER));
+        assert!(g.has(WINTER));
+        g.go(300, Some(WINTER));
+        assert!(g.sun.given_up, "{:?}", g.log);
     }
 
     #[test]

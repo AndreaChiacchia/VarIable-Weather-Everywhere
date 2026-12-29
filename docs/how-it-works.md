@@ -129,7 +129,9 @@ less than the shortest change there is (two and a half minutes, as far as the we
 then it is a few in-game minutes late.
 
 When the game's clock jumps and it wasn't sleep ([Sleep](#sleep)), the mod waits until that clock has stood
-by it for two seconds and the screen is light. Then the plan stays at its hours:
+by it for two seconds and the screen is light. (After a load it doesn't wait: the weather is there in the first tick in which
+the screen is light, before the old sky is seen. If it is over a second late all the same, it fades in.) Then the plan
+stays at its hours:
 
 * At every in-game hour, and before every jump, the mod keeps what the plan was (the last 72 of these, until
   the game is closed). After a jump back, or on by over two days, it goes back to the one nearest to that
@@ -242,7 +244,9 @@ was there is kept and given back.
 day and the noon with which the sun is seen to rise and set at the times of the season, to two or three minutes
 (`Day::of`). It takes one whose quarters of an hour are the same all over the map, for the game goes by how far north the
 player is. Before anything is written, the game's own sun has to stand where it is worked out (5° off at most), with
-sunrise, noon and sunset as worked out too. If it never does, all of it is left alone.
+sunrise, noon and sunset as worked out too. If it never does, all of it is left alone. Behind a loading screen the game's sky
+may not go with the clock yet. In 1.0.2.1, which all this was read in, the day is written there without that look, and the
+looks that follow in sight still give the game its own back if its sun doesn't go by the mod's day.
 
 A new day comes once each in-game day, in the night: when the sun is more than 23° under the ground by the old day and
 by the new one, and the sky's clock (0 at midnight, a half at noon) hardly moves. Or it comes at once on a dark screen.

@@ -2432,6 +2432,11 @@ impl Engine {
         self.snap = true;
     }
 
+    /// It isn't after all: the sky there is has been seen for a while, and the weather comes out of that one.
+    pub fn comes_late(&mut self) {
+        self.snap = false;
+    }
+
     /// Whether it is: the game just started, or the screen was dark.
     pub fn comes_in(&self) -> bool {
         self.snap
@@ -5683,6 +5688,25 @@ mod tests {
         match e.tick(&look(len + 40 + SETTLE_MS, 6, false, Holder::Other)) {
             Act::Step { to, .. } => assert_eq!(to, held),
             a => panic!("{a:?}"),
+        }
+    }
+
+    #[test]
+    fn a_weather_that_comes_late_fades_in() {
+        for seed in 1..=20 {
+            let (mut e, l) = midway(seed);
+            let (l, saved) = (Look { holder: Holder::Nobody, ..l }, e.saved());
+            let mut there = versioned(e.tuning, seed);
+            assert!(there.restore(saved.clone(), l.clock_min));
+            there.snap_next();
+            e = there.clone();
+            assert!(matches!(there.tick(&l), Act::Hold(_) | Act::Mix { .. }), "seed {seed}");
+            e.comes_late();
+            match e.tick(&l) {
+                Act::Step { t, .. } => assert_eq!(t, 0.0, "seed {seed}"),
+                // (It is the sky there is already.)
+                a => assert!(e.held.is_some_and(|w| w.hash == l.shown()), "seed {seed}: {a:?}"),
+            }
         }
     }
 

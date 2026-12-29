@@ -46,6 +46,8 @@ const CHAPTER_CHECK_MS: u64 = 1_000;
 const CHAPTER_KNOWN_MS: u64 = 60_000;
 /// A gap in the game timer longer than this (a pause, a load) doesn't count as play time.
 const MAX_TICK_GAP_MS: u64 = 2_000;
+/// A sky that has been in sight for longer than this isn't cut away as the weather comes in.
+const LATE_MS: u64 = 1_000;
 /// How often the weather is written to the state file (and at every change).
 const STATE_SAVE_MS: u64 = 15_000;
 /// How often the schedule is written again when nothing in it is new (its times are).
@@ -257,6 +259,8 @@ pub struct Runtime {
     /// The game's clock has jumped: so many in-game minutes ahead of the plan, and since when (game timer
     /// ms). The plan follows once that is where it stays.
     jumped: Option<(i64, u64)>,
+    /// Since when the screen has been light (game timer ms).
+    light: Option<u64>,
     /// The plan is from a version up to 1.0.0 and still to be taken over: how long it took in-game
     /// minutes to last ([`state::Time::ByPlay`]).
     by_play: Option<[u32; 24]>,
@@ -329,6 +333,12 @@ fn plan_from(from: impl Iterator<Item = i64> + Clone, ahead: i64) -> Option<(usi
         let before = nearest(&|m| (0..=clock::MOST_ON).contains(&m)).filter(|_| ahead < -clock::MOST_BACK);
         before.map(|i| (i, true))
     })
+}
+
+/// Whether the plan goes along with a clock that has stood by its jump for so long (ms). `comes`: the screen has just become
+/// light and nothing of the mod's is up, so the weather is to be there at once, before anybody sees another one.
+fn follows(stood_ms: u64, comes: bool) -> bool {
+    comes || stood_ms >= clock::SETTLED_MS
 }
 
 /// Game memory for the rain fix: guarded reads and an atomic swap.
@@ -463,6 +473,7 @@ impl Runtime {
             hours_held: None,
             left: VecDeque::new(),
             jumped: None,
+            light: None,
             by_play: None,
             skips: Skips::default(),
             schedule: None,
@@ -1014,7 +1025,8 @@ impl Runtime {
 
     /// The weather clock goes on with the game's (`game_min`), which is timed for it. `counting`:
     /// play time counts now, `played` ms of it since the last tick.
-    fn run_the_clocks(&mut self, look: &Look, game_min: i64, played: u64, counting: bool) {
+    /// `comes`: as for [`follows`].
+    fn run_the_clocks(&mut self, look: &Look, game_min: i64, played: u64, counting: bool, comes: bool) {
         // Missions hold the clock, slow it down and set it. That says nothing about how fast it runs.
         let mission = self.mission_busy || self.mission == Mission::Yes;
         self.pace.watch(game_min, self.play_ms, counting && !mission && !self.skips.moving());
@@ -1022,7 +1034,7 @@ impl Runtime {
             return;
         }
         let held = self.clock.tick(game_min, played, &self.pace, self.speed(), mission);
-        self.follow(look, game_min, held);
+        self.follow(look, game_min, held, comes);
         let (hour_ms, minute_ms) = (self.pace.by_hour(), self.pace.now_ms(hour_of(game_min)));
         self.hours = self.hours.with_pace(hour_ms);
         let step_ms = 60_000 / self.speed();
@@ -1038,7 +1050,7 @@ impl Runtime {
     /// The plan keeps its hours: where the game's clock jumps, the weather clock goes along with it or
     /// waits for it ([`Follow`]), or goes back to where it was ([`Left`]). `held`: it went on by play
     /// time, the game's clock standing still.
-    fn follow(&mut self, look: &Look, game_min: i64, held: bool) {
+    fn follow(&mut self, look: &Look, game_min: i64, held: bool, comes: bool) {
         let (now, speed) = (look.now_ms, self.speed());
         let here = Hours::new(game_min, self.clock.ms, speed, self.pace.by_hour());
         let known = self.hours_known;
@@ -1066,7 +1078,7 @@ impl Runtime {
         // (About: something may hold the clock by setting it back time and again.)
         let (by, since) = self.jumped.filter(|j| (j.0 - ahead).abs() < skip::LEAST_MIN).unwrap_or((ahead, now));
         self.jumped = Some((by, since));
-        if look.quiet || self.skips.moving() || now.wrapping_sub(since) < clock::SETTLED_MS {
+        if look.quiet || self.skips.moving() || !follows(now.wrapping_sub(since), known && comes) {
             return;
         }
         self.jumped = None;
@@ -2261,7 +2273,11 @@ impl Runtime {
         let played = self.played(now, counting);
         let hour = hour_of(game_min) as u32;
         let mut look = Look { now_ms: now, clock_min: self.clock.min(), busy: self.mission_busy, quiet, from, to, blend, holder, hour };
-        self.run_the_clocks(&look, game_min, played, counting);
+        self.light = if quiet { None } else { self.light.or(Some(now)) };
+        // (Where the mod's weather is up, a sleep is told by `clock_moved`, which takes the plan along itself.)
+        let bare = matches!(holder, Holder::Nobody | Holder::Other) && moved.is_none();
+        let comes = !quiet && self.weather.as_ref().is_some_and(|w| w.comes_in() && (bare || !w.is_up()));
+        self.run_the_clocks(&look, game_min, played, counting, comes);
         let clock_min = self.clock.min();
         look.clock_min = clock_min;
         let skipped = moved.is_some_and(|moved| self.clock_moved(moved, &mut look));
@@ -2269,7 +2285,8 @@ impl Runtime {
         self.keep_schedule(moved.is_some() || self.jumped.is_some(), skipped);
         self.settle_chapter(now, quiet, clock_min);
         self.keep_sun(now, game_min, quiet);
-        if moved.is_some() {
+        // (Coming in, the weather is there from the first picture on.)
+        if moved.is_some() && !comes {
             return; // what was read before may no longer hold
         }
 
@@ -2313,7 +2330,11 @@ impl Runtime {
             }
         }
         self.lightning(&look);
+        let late = self.light.is_some_and(|since| now.wrapping_sub(since) > LATE_MS);
         let Some(w) = self.weather.as_mut() else { return };
+        if late && !waits && w.comes_in() {
+            w.comes_late();
+        }
         // The engine takes the weather back from anything else outside a mission (a menu, or a
         // mission the mod can't see): say so once, naming the weather it held.
         let other = look.holder == Holder::Other && !look.busy && !look.quiet && w.held.is_some();
@@ -2590,6 +2611,12 @@ mod tests {
         // None in both of those that show versions.
         assert!(!TOUR_OF_THE_NEWEST.iter().any(|name| TOUR_OF_VERSIONS.contains(name)));
         assert!(TOUR_OF_THE_NEWEST.iter().all(|name| Weather::versions().any(|w| w.hash == brain::joaat(name))));
+    }
+
+    #[test]
+    fn coming_in_the_weather_doesnt_wait_for_the_clock() {
+        assert_eq!([0, 30, 1_999, 2_000].map(|ms| follows(ms, false)), [false, false, false, true]);
+        assert!(follows(0, true));
     }
 
     #[test]

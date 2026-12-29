@@ -110,6 +110,8 @@ The weather planned starts afresh, this once. If the old mod is still on, the ne
   cards until the next start of the game (#26).
 - The sun no longer jumps when a mission puts the game on another part of its season. The new day of the sun waits for
   the night or a dark screen (#26).
+- No jump of the sky or the sun just after a save is loaded. In saves whose clock the game moves at the very end of the
+  loading, the mod's weather came two seconds after the first picture, and the sun's day a few more (#26).
 - When a mission sets the clock forward and then back on the same date, the season no longer runs a day ahead (#26).
 - Weather+ no longer gives both weathers of a mix the same name, such as "Temporale 62%, Temporali 38%" for a
   thunderstorm with a tropical storm. Two that say the same to a reader (sunny and clear, two sorts of showers, thunder
