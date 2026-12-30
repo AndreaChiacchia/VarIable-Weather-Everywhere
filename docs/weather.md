@@ -326,6 +326,8 @@ these presses, so nothing else happens.
 It goes by the same plan as the forecast in the game's app. How heavy the rain is goes by the kind of weather: some of the game's rain weathers
 stay dry, more so in a mix, and the app can't know that ("A few drops" is rain that only the weaker weather
 of a mix has). In a mission it shows the mission's weather, and the plan as it would go on from there.
+Some missions have a sky of their own that the game has no words or degrees for: then a dash stands for the weather
+now, also after the mission, until the mod's first weather has taken over.
 Temperatures are those of the hour they stand at, and both they and times are in the units of your game
 settings. `phone_app = 0` leaves the app out.
 

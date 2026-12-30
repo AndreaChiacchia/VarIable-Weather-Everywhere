@@ -518,7 +518,7 @@ fn first_page(r: &Report) -> Layout<'_> {
         let from = r.now.div_euclid(10) * 10;
         Bars { report: r, from, minutes: 360, step: 10, every: 1, height: bars, named: false }.paint(c, LEFT + 18.0, y + TITLE + 18.0, WIDE - 36.0);
     });
-    let next: Vec<(i64, &Sky)> = r.rows(r.now + DAY).into_iter().skip(1).map(|(from, .., sky)| (from, sky)).take(MOST_ROWS).collect();
+    let next: Vec<(i64, &Sky)> = r.coming(r.now + DAY).take(MOST_ROWS).collect();
     let tall = TITLE + ROW * next.len().max(1) as f32;
     page.add(16.0, tall, Some(Card::Hours), move |c, y| {
         panel(c, y, tall, Some((l.say("Next 24 hours", "Prossime 24 ore"), HEAD)));
@@ -587,7 +587,9 @@ fn rain_page(r: &Report) -> Layout<'_> {
             None => l.say("For the next 24 hours", "Per le prossime 24 ore"),
         };
         c.text(label, 28.0, y + 18.0, 32.0, 26.0, Weight::Medium, Align::Left);
-        let icon = match &r.sky {
+        // (Under a mission's own sky, that of what comes behind it.)
+        let sky = r.sky.as_ref().or_else(|| r.until(r.now + DAY).next().map(|(.., sky)| sky));
+        let icon = match sky {
             Some(sky) if !raining && change.is_none() => sky.icon(r.night(r.now)),
             _ => Icon::Rain,
         };
@@ -674,9 +676,11 @@ fn hours_page(r: &Report) -> Layout<'_> {
     page.shade = 0.42;
     for (i, (from, _, sky)) in r.rows(r.now + DAY).into_iter().enumerate() {
         let tall = if sky.other().is_some() { 112.0 } else { 74.0 };
+        // (A mission's own sky has no row.)
+        let now = i == 0 && from <= r.now;
         page.add(if i == 0 { 16.0 } else { 11.0 }, tall, None, move |c, y| {
             c.card(LEFT, y, WIDE, tall, ROUND, glass(0.12));
-            if i == 0 {
+            if now {
                 c.text(l.say("Now", "Ora"), LEFT + 18.0, y, tall, 25.0, Weight::Bold, Align::Left);
             } else {
                 time(c, &r.time(from), LEFT + 18.0, y, tall, 25.0, Weight::Bold, Align::Left);
@@ -684,7 +688,7 @@ fn hours_page(r: &Report) -> Layout<'_> {
             let icon = LEFT + 18.0 + if r.clock24 { 72.0 } else { 98.0 } + 13.0;
             c.icon(sky.icon(r.night(from)), icon, y + (tall - 54.0) / 2.0, 54.0);
             // (The first page says how warm it is now.)
-            let t = if i == 0 { degrees(r.sky.as_ref(), r.now) } else { degrees(Some(sky), from) };
+            let t = if now { degrees(r.sky.as_ref(), r.now) } else { degrees(Some(sky), from) };
             c.text(&t, RIGHT - 20.0, y, tall, 28.0, Weight::Bold, Align::Right);
             let (at, right) = (icon + 67.0, RIGHT - 33.0 - c.font.width(&t, 28.0, Weight::Bold));
             let room = right - at;

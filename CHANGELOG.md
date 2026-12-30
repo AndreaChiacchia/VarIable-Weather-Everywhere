@@ -16,6 +16,11 @@
 - The ZIP of a release is built from exactly the versions in `Cargo.lock`, and GitHub's key is only there for the step
   that uploads it (#28).
 
+### Fixes
+
+- After a mission with a sky of its own, the first change was missing from "Next 24 hours" in Weather+, and rain to come
+  from the line under the weather now.
+
 ## 1.2.0 (29 December 2026)
 
 **The mod is called Weather Evolved now**, and its folder and files have that name. PengVIn takes it for a new mod:

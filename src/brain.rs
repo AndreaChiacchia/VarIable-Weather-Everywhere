@@ -598,6 +598,18 @@ pub const GAME_TYPE_NAMES: &[&str] = &[
     "am_highpressure_cooln_w", "am_highpressure_cooln_sp", "am_clear_cooln_w",
 ];
 
+/// The game's types for certain missions. What each looks like isn't known, so they only have a name
+/// for the log.
+const MISSION_TYPE_NAMES: [&str; 13] = [
+    "am_mission_stealsafe", "am_mission_confront", "am_mission_escort", "am_mission_escortmb", "am_mission_wheelchair",
+    "am_mission_launchparty", "am_mission_penthouse", "am_mission_confront02", "am_mission_confront03", "am_mission_kidnap",
+    "am_mission_keyscookout", "am_mission_airportfinale", "am_mission_takendeal",
+];
+
+fn mission_type_name(h: u32) -> Option<&'static str> {
+    MISSION_TYPE_NAMES.into_iter().find(|n| joaat(n) == h)
+}
+
 fn type_name(h: u32) -> Option<&'static str> {
     GAME_TYPE_NAMES.iter().copied().find(|n| joaat(n) == h)
 }
@@ -607,7 +619,7 @@ pub fn hash_name(h: u32) -> String {
     if h == 0 {
         return "none".into();
     }
-    type_name(h).map_or_else(|| format!("{h:#010x}"), Into::into)
+    type_name(h).or_else(|| mission_type_name(h)).map_or_else(|| format!("{h:#010x}"), Into::into)
 }
 
 /// How restless the weather is.
@@ -4279,6 +4291,11 @@ mod tests {
         assert_eq!(joaat("am_rain"), 0x2F55_E2BE);
         assert_eq!(joaat("am_thunder_storm"), 0xFA4D_667F);
         assert_eq!(hash_name(0x1234_5678), "0x12345678");
+        // The one that one of Andrea's missions left, and all of them: named, and none of the mod's weathers.
+        assert_eq!(hash_name(0x8547_D6E5), "am_mission_escortmb");
+        for n in MISSION_TYPE_NAMES {
+            assert!(hash_name(joaat(n)) == n && Kind::of_sky(joaat(n)).is_none(), "{n}");
+        }
     }
 
     #[test]

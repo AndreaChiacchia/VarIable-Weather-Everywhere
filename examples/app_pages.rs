@@ -204,6 +204,11 @@ mod linux {
         let half = Report { clock24: false, metric: false, place: None, ..report(18 * 60 + 3, &evening) };
         let mission = Report { whose: Whose::Mission, sky: Some(Sky { kind: Rain, mix: None, heat: Some(Heat::Now(25)), sorts: [None; 2] }), spans: Vec::new(), ..report(18 * 60 + 3, &evening) };
 
+        // As it was after one of Andrea's missions: its sky is still there, and the first change is on its way.
+        let mut left = report(8 * 60 + 58, &[(0, Clear, None, 25), (48, HighPressure, None, 26), (247, ScatteredClouds, Some((Sunny, 40)), 31), (311, Sunny, None, 32), (900, Rain, None, 25)]);
+        left.spans[0].sky = None;
+        let left = Report { whose: Whose::Game, sky: None, ..left };
+
         // Every kind, and two that came the day before.
         let samples = Alerts::samples(&storm);
         let told = |i: usize, ago: i64| Told { at: storm.now - ago, alert: samples[i].clone() };
@@ -297,7 +302,7 @@ mod linux {
         let at = |page, card| Ui { page, card, ..Ui::default() };
         let mut off = Config::default();
         off.alerts.on = false;
-        let pages: [(&str, Option<&Report>, Ui); 105] = [
+        let pages: [(&str, Option<&Report>, Ui); 110] = [
             ("now", Some(&storm), at(Page::Now, Card::Rain)),
             ("now-hours", Some(&storm), at(Page::Now, Card::Hours)),
             ("now-end", Some(&storm), at(Page::Now, Card::Days)),
@@ -351,6 +356,11 @@ mod linux {
             ("half-day-clock-hours", Some(&half), at(Page::Now, Card::Hours)),
             ("half-day-clock-rain", Some(&half), at(Page::Rain, Card::Rain)),
             ("mission", Some(&mission), at(Page::Now, Card::Rain)),
+            ("mission-left", Some(&left), at(Page::Now, Card::Rain)),
+            ("mission-left-next", Some(&left), at(Page::Now, Card::Hours)),
+            ("mission-left-rain", Some(&left), at(Page::Rain, Card::Rain)),
+            ("mission-left-hours", Some(&left), at(Page::Hours, Card::Hours)),
+            ("mission-left-temperature", Some(&left), at(Page::Temperature, Card::Rain)),
             ("alerts", Some(&alerts), at(Page::Alerts, Card::Rain)),
             ("alerts-all", Some(&all), at(Page::Alerts, Card::Rain)),
             ("alerts-all-end", Some(&all), Ui { scroll: 9_999.0, ..at(Page::Alerts, Card::Rain) }),
