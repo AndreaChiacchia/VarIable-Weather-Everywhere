@@ -1971,6 +1971,13 @@ impl Blend {
         Blend { from, to, with, start_ms, len_ms, timed, due: None, over, route, after_mission: false, seen: false, given, at_ms: start_ms, astray_ms: 0 }
     }
 
+    /// Whether the sky is about the step given last, where the game is on another part of the way than that step is.
+    /// (Its own schedule may have the same two weathers as a mix that is still to come.)
+    fn shows_given(&self, l: &Look) -> bool {
+        let (from, to, _) = self.given;
+        (from, to) == (l.from, l.to) || [from, to].iter().all(|&w| (share_of(l.sky(), w) - share_of(self.given, w)).abs() <= MIX_FOLLOWED)
+    }
+
     /// How far it is (0 to 1).
     fn t(&self, now_ms: u64) -> f32 {
         let (t, since, rest_ms) = self.timed;
@@ -2783,7 +2790,7 @@ impl Engine {
         let to = b.to.hash;
         // (The game's own change to it from another sky, as where a mission's script lets go of the weather, is
         // not ours: to go on with our steps then would jump.)
-        let ours = (l.from == to && l.to == to) || b.route.has(l.from, l.to);
+        let ours = (l.from == to && l.to == to) || b.route.has(l.from, l.to) && b.shows_given(l);
         let broken = !ours && (b.seen || (l.from, l.to) != b.over);
         b.seen |= ours;
         if broken {
@@ -5664,6 +5671,21 @@ mod tests {
         assert!(matches!(e.tick(&sky(hash::CLEAR, hash::CLEAR, 0.0, 2_000)), Act::Step { .. }));
         assert!(matches!(e.tick(&sky(hash::CLEAR, hash::SCATTERED_CLOUDS, 0.5, 31_000)), Act::Step { .. }));
         assert_eq!(e.tick(&sky(hash::SUNNY, hash::SCATTERED_CLOUDS, 0.0, 31_100)), Act::Nothing);
+        assert_eq!((e.blends_broken, e.blend), (1, None));
+    }
+
+    #[test]
+    fn a_later_part_of_the_way_to_a_mix_isnt_taken_for_ours_before_its_time() {
+        // As above, but to a mix: the game's schedule is on the two weathers of the mix, and ours still on its way to
+        // the first of them.
+        let mut e = in_a_fair_spell();
+        let sky = |from, to, blend, now| Look { from, to, blend, ..look(now, 3, false, Holder::Us) };
+        let mix = Some((Kind::Overcast.into(), 0.32));
+        e.blend = Some(Blend::new(&sky(hash::CLEAR, hash::CLEAR, 0.0, 1_000), hash::CLEAR, Kind::Clouds.into(), mix, 60_000));
+        e.current = Some(Kind::Clouds.into());
+        assert!(matches!(e.tick(&sky(hash::CLEAR, hash::CLEAR, 0.0, 2_000)), Act::Step { .. }));
+        assert!(matches!(e.tick(&sky(hash::CLEAR, hash::CLOUDS, 0.02, 11_000)), Act::Step { .. }));
+        assert_eq!(e.tick(&sky(hash::CLOUDS, hash::OVERCAST, 0.0, 11_100)), Act::Nothing);
         assert_eq!((e.blends_broken, e.blend), (1, None));
     }
 
