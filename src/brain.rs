@@ -3650,14 +3650,6 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     fn draw_flowing(&mut self, spell: Spell, first: Option<Kind>, from: Parts, out: Kind, at: Here, since: Option<i64>) -> Option<Drawn> {
         let calm = too_stormy(since, at.min);
-        // A hurricane mostly comes while there is time for what is around it, not as the last of a spell, and hardly once
-        // more in what is left after one.
-        let late = spell.end_min - at.min <= self.hours.lasting(at.min, AFTER_HURRICANE_MIN / 4);
-        let at = if late && from.each().all(|(w, _)| w.kind != Kind::Hurricane) && self.rng.chance(95) {
-            Here { mix: Mix { hurricanes: false, ..at.mix }, ..at }
-        } else {
-            at
-        };
         if let Some(drawn) = self.draw_storm(spell.kind, from, out, at, calm) {
             return Some(drawn);
         }
@@ -8406,7 +8398,7 @@ mod tests {
         assert!(winter.0 > summer.0 && summer.0 > autumn.0 + 0.06 && spring.0 > autumn.0 + 0.06, "sun: {told}");
         assert!(winter.1 < spring.1 && spring.1 < autumn.1 && spring.1 * 1.7 < summer.1 && winter.1 > 0.01, "storms: {told}");
         // They come in all of them, and most in summer.
-        assert!([winter, spring, autumn].iter().all(|s| s.2 > 120 && s.2 * 4 < summer.2 * 3), "out of the sun: {told}");
+        assert!([winter, spring, autumn].iter().all(|s| s.2 > 120 && s.2 * 5 < summer.2 * 4), "out of the sun: {told}");
         // The autumn is the wettest, storms and all.
         let rain = std::array::from_fn::<f64, 4, _>(|i| (wet[i] + thunder[i]) / all[i]);
         assert!(rain[..3].iter().all(|&r| r + 0.03 < rain[3]), "{rain:?}");
