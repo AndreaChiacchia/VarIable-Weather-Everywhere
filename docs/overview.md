@@ -4,7 +4,7 @@ How Weather Evolved works, what its weather is like, and what to keep in mind wh
 are in [weather.md](weather.md) (how it plays), [how-it-works.md](how-it-works.md) (what it does inside the game) and
 [development.md](development.md) (building, tests, tools).
 
-State: 1.2.0 (29 December 2026).
+State: 1.2.0 (29 December 2026), and what is new since ([changelog](../CHANGELOG.md)).
 
 1. [What it does](#what-it-does)
 2. [How a weather is drawn](#how-a-weather-is-drawn)
@@ -58,7 +58,7 @@ After a fair or light spell comes a changeable one or a storm system. A long spe
 When a weather is over, the next one is drawn in this order:
 
 1. **Spell.** If it is over too, a new one is drawn.
-2. **Storm out of the sun.** Now and then a sunny sky goes straight into a storm or heavy rain.
+2. **Storm out of the sun.** Now and then a sunny sky goes over into a storm or heavy rain within one weather.
 3. **Alone or mixed.** About one weather in three is a mix of two (`mixes`).
 4. **Out of the sky before.** After a mix, the next sky keeps one of its two weathers in 78 to 100% of the cases.
 5. **Which weather.** There are 24 kinds. The odds are the spell's table × the season × the hour of the day × how close
@@ -70,6 +70,13 @@ When a weather is over, the next one is drawn in this order:
    next to it.
 7. **Length, shares and fade.** Usually 8 to 24 minutes of play. The shares of a mix wander while it lasts. A typical
    fade takes about 6 minutes, a quick one 2.5, one in nine 10 to 24, and a longer way takes longer.
+
+**Clouds that build before a storm.** If what was drawn begins a storm or heavy rain, scattered clouds that build
+(`Sort::Building`) mostly come first, for some 10 minutes of play, and the storm waits behind them in the plan
+(`build_up`, `flow::builds_up`). It gets darker as it gets close: right before a storm those clouds mostly share the sky with a dark
+overcast, in a front or a slower storm that may be there alone, and a quick storm has one short phase of clouds
+(`flow::before_a_storm`). Now and then all that goes by without a storm (`flow::passes_by`). It is odds here too: most in
+summer, least in winter, more before thunder than before heavy rain. Tropical storms build out of them as well.
 
 The hour counts: mist towards dawn, fog overnight, haze at midday, thunderstorms in the afternoon. The
 [season](#seasons) moves the odds in steps 1, 2, 5 and 6. The rest is the same all year.
@@ -83,7 +90,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 |---|---|
 | Winter | Mostly fair and easy to foretell. Rain comes in bands, often with clear cool days behind it. Mist and fog |
 | Spring | Mild and changeable: showers, and sun in between |
-| Summer | Hot and sunny, with a storm every couple of days, many of them straight out of the sun |
+| Summer | Hot and sunny, with a storm every couple of days, many of them out of a sunny sky within an hour or two |
 | Autumn | The wettest and the hardest to foretell, often grey, with some sun in between |
 
 * **Odds, not rules.** A season adds to the odds or takes from them (`Climate`): sun, storm systems, long spells, storms
@@ -140,31 +147,33 @@ A mix counts for both of its weathers, by their shares.
 
 | Share of the time | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Sunny, clear, high pressure | 43% | 34% | 36% | 26% | 35% |
-| Clouds and haze | 21% | 24% | 21% | 17% | 21% |
-| Overcast | 17% | 16% | 13% | 20% | 17% |
-| Mist and fog | 5% | 3.5% | 1.5% | 4.5% | 3.5% |
-| Drizzle and showers | 6% | 11% | 10% | 13% | 10% |
-| Rain and heavy rain | 5% | 6% | 8% | 11% | 7.5% |
-| Thunder and storms | 2.5% | 5% | 10.5% | 8.5% | 6.5% |
+| Sunny, clear, high pressure | 43% | 33% | 34% | 25% | 33% |
+| Clouds and haze | 22% | 26% | 25% | 19% | 24% |
+| Overcast | 17% | 16% | 14% | 19% | 17% |
+| Mist and fog | 4.5% | 3% | 1.5% | 4% | 3.5% |
+| Drizzle and showers | 6% | 11% | 9% | 13% | 10% |
+| Rain and heavy rain | 5% | 6% | 7% | 11% | 7% |
+| Thunder and storms | 2.5% | 4.5% | 10% | 9% | 6.5% |
 
 | Of a season's 14 days | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| With a storm or heavy rain at some time | 2 (0 to 5) | 4 (2 to 8) | 7 (4 to 11) | 6 (3 to 10) | 5 (2 to 9) |
+| With a storm or heavy rain at some time | 3 (1 to 6) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) | 6 (2 to 10) |
 | Without any rain | 7 (4 to 10) | 4 (1 to 7) | 3 (1 to 6) | 3 (1 to 5) | 4 (1 to 8) |
-| Sunny for half of the daytime or more | 6 (4 to 9) | 4 (2 to 7) | 5 (2 to 7) | 3 (1 to 6) | 5 (2 to 7) |
-| Without sun in the daytime | 3 (1 to 5) | 3 (1 to 6) | 4 (2 to 6) | 6 (4 to 9) | 4 (1 to 7) |
+| Sunny for half of the daytime or more | 6 (4 to 9) | 4 (2 to 6) | 4 (2 to 7) | 3 (1 to 5) | 4 (2 to 7) |
+| Without sun in the daytime | 3 (1 to 5) | 4 (2 to 6) | 4 (2 to 6) | 6 (4 to 9) | 4 (2 to 7) |
 
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Hours of rain a day | 3½ | 5½ | 7½ | 8½ | 6 |
-| Storms and heavy rain straight out of the sun, in a season | 1.2 | 2 | 3.4 | 1.8 | 2 |
-| Days with fog | 6% | 5% | 2% | 9% | 5% |
+| Hours of rain a day | 3½ | 5½ | 6½ | 8 | 6 |
+| Thunder and storms with building clouds before them | 60% | 75% | 78% | 69% | 73% |
+| Heavy rain with building clouds before it | 34% | 57% | 66% | 50% | 54% |
+| Storms and heavy rain straight out of the sun, in a season | 0.7 | 0.7 | 0.9 | 0.7 | 0.8 |
+| Days with fog | 6% | 5% | 2% | 8% | 5% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 | 45 |
-| Hours of play from one hurricane to the next | 440 | 360 | 49 | 45 | 85 |
+| Hours of play from one tropical storm to the next | 119 | 85 | 32 | 27 | 45 |
+| Hours of play from one hurricane to the next | 460 | 340 | 52 | 46 | 86 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 6% | 7% | 42% | 45% | 25% |
+| Seasons with a hurricane | 6% | 8% | 40% | 44% | 25% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |
@@ -184,7 +193,7 @@ A mix counts for both of its weathers, by their shares.
 | Tropical | Summer and autumn of one year | About two hurricanes in that year. The average is 1.3, and a quiet year has 0.7 |
 | Electric | Summer, now and then spring, autumn | 8.5% thunder and lightning instead of 5%, and less rain |
 | Crisp, mild | Winter | 2.4 cold fronts on average, or 0.8, instead of 1.5 |
-| Dramatic | Any | Half as much again of big broken clouds and mixed skies |
+| Dramatic | Any | About 40% more big broken clouds and mixed skies |
 | Drizzly | Autumn, now and then winter | 10% drizzle instead of 5% |
 | Early, late | Any | Its weather comes 2 to 4 days before the calendar's day, or after it |
 
@@ -199,8 +208,8 @@ seasons is about 112 hours of play.
 
 All of these but one came up in one simulated run of two years, picked out of 400 because it has cold fronts, a heat
 wave, late summer days, hurricanes and seasons with different moods. More than half of all pairs of years lack one of
-the first four. The run is from before the sandstorms and the rare sorts of versions came in; the shares of the weathers
-are the same since.
+the first four. The run is from before the sandstorms, the rare sorts of versions and the clouds that build before storms
+came in: today most of its storms would have a phase of those before them.
 
 ### Two years at a glance
 

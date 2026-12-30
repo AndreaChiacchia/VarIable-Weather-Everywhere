@@ -16,9 +16,10 @@
 //! odds of each spell are put right for that ([`fitted`]): each weather is as common as it was without.
 
 use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
+use crate::season::shifted;
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 10;
+pub const ODDS: u32 = 12;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.
@@ -84,7 +85,7 @@ pub fn mixed(mixes: u64, willing: f64) -> u64 {
     (odds / (1.0 + odds) * 1_000.0) as u64
 }
 const LIFT: [(u64, f64); 8] =
-    [(0, 0.29), (5, 0.32), (15, 0.42), (33, 0.54), (50, 0.61), (70, 0.67), (90, 0.72), (100, 0.80)];
+    [(0, 0.29), (5, 0.32), (15, 0.42), (33, 0.51), (50, 0.61), (70, 0.67), (90, 0.72), (100, 0.80)];
 
 /// Thousandths of the times that `k` comes after a weather alone, to be alone too, that it is a mix after all: as it
 /// is more willing than others.
@@ -104,6 +105,7 @@ pub fn close(kept: Kind, new: Kind) -> u64 {
     match () {
         // Two storms or two open skies are hardly a mix.
         _ if storms(kept) && storms(new) || sun.is_fair() && other.is_fair() => close / 3,
+        _ if [kept, new].contains(&Kind::ScatteredClouds) && (storms(kept) || storms(new)) => CLOUDS_AND_STORM,
         _ if !sun.is_fair() => close,
         _ if storms(other) => SUN_AND_STORM,
         _ if other.is_wet() => close * 3,
@@ -111,6 +113,7 @@ pub fn close(kept: Kind, new: Kind) -> u64 {
     }
 }
 const SUN_AND_STORM: u64 = 3_000;
+const CLOUDS_AND_STORM: u64 = 400;
 
 /// The weathers that can build up out of a sunny sky, and share it with the sun.
 pub const fn storms(k: Kind) -> bool {
@@ -130,6 +133,97 @@ pub fn out_of_the_sun(spell: SpellKind, unrest: f64) -> u64 {
     };
     (odds * (0.2 + 1.6 * unrest)) as u64
 }
+
+/// How often clouds build up before a storm or heavy rain comes, in thousandths: almost always before thunder, a bit less
+/// before heavy rain and a tropical storm. A hurricane mostly has those of the storm it grows from. `sky` is what is there before, `building`
+/// how common such clouds are at that time of the year, in percent: a winter's storm often does without them, a summer's
+/// hardly ever.
+pub fn builds_up(storm: Kind, sky: Kind, building: u64, hour: u32) -> u64 {
+    let odds = match storm {
+        Kind::TropicalStorm => 0.85,
+        Kind::Hurricane => 0.4,
+        Kind::HeavyRain => 0.72,
+        _ => 0.9,
+    };
+    let season = (3.0 * (building.max(1) as f64 / 100.0).ln()).clamp(-1.8, 1.5);
+    // Rain or a dark overcast hides them now and then.
+    let seen = match sky {
+        Kind::DarkOvercast | Kind::Drizzle | Kind::Shower => 0.88,
+        k if k.level() >= 5 => 0.72,
+        _ => 1.0,
+    };
+    (shifted(odds, season).min(0.95) * seen * warmth(hour) * 1_000.0) as u64
+}
+
+/// Clouds grow in the warmth of the day, but a storm in the night has its own too.
+fn warmth(hour: u32) -> f64 {
+    match hour {
+        7..=18 => 1.0,
+        5..=6 | 19..=21 => 0.9,
+        _ => 0.75,
+    }
+}
+
+/// How often clouds build up and it gets darker, and then it all goes by without a storm, in thousandths of the times
+/// that another weather comes. `building` as for [`builds_up`].
+pub fn passes_by(spell: SpellKind, building: u64, hour: u32) -> u64 {
+    let odds = match spell {
+        SpellKind::Mixed => 24.0,
+        SpellKind::StormSystem | SpellKind::LongRainy | SpellKind::LongGrey => 20.0,
+        SpellKind::Fair | SpellKind::Light | SpellKind::LongSunny => 11.0,
+    };
+    (odds * (building as f64 / 100.0).clamp(0.5, 1.6) * warmth(hour)) as u64
+}
+
+/// The sky right before a storm that clouds build up to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Before {
+    /// The clouds that build.
+    Building,
+    /// Those and a dark overcast in one sky, which mostly gets darker.
+    Darkening,
+    /// A dark overcast, once the clouds have closed in.
+    Dark,
+}
+
+/// How often each of them is the last sky before a `storm` that clouds build up to, with their weights: the closer it
+/// is, the darker mostly. Where a front comes through (a storm system) it takes its time, up to a dark overcast. A quick
+/// one, in a bright spell or out of a sunny `sky`, mostly breaks before that. Heavy rain and a tropical storm come out of
+/// an overcast more often than thunder. `mixes` as set.
+pub fn before_a_storm(storm: Kind, sky: Kind, spell: SpellKind, mixes: u64) -> [(Before, u64); 3] {
+    let [building, darkening, dark] = match spell {
+        SpellKind::StormSystem | SpellKind::LongRainy | SpellKind::LongGrey => [11, 50, 39],
+        SpellKind::Mixed => [16, 52, 32],
+        SpellKind::Fair | SpellKind::Light | SpellKind::LongSunny => [30, 55, 15],
+    };
+    let sunny = sky.is_fair();
+    let (building, dark) = (if sunny { building * 3 / 2 } else { building }, if sunny { dark / 2 } else { dark });
+    let dark = match storm {
+        Kind::HeavyRain | Kind::TropicalStorm | Kind::Hurricane => dark * 5 / 4,
+        _ => dark,
+    };
+    // (With few mixes, one or the other of the two alone.)
+    let together = darkening * mixes.min(33) / 33;
+    let alone = (darkening - together) / 2;
+    [(Before::Building, building + alone), (Before::Darkening, together), (Before::Dark, dark + alone)]
+}
+
+/// How often the clouds are there by themselves before a dark overcast joins them (percent): the quickest storms have
+/// but one short phase.
+pub fn builds_first(sky: Kind, spell: SpellKind) -> u64 {
+    match () {
+        _ if sky.is_fair() || spell.is_bright() => 25,
+        _ if spell == SpellKind::Mixed => 35,
+        _ => 45,
+    }
+}
+
+/// How often a storm that was to share the sky with `other` does so with the clouds it built up from (percent).
+pub fn beside_building(other: Kind) -> u64 {
+    if other.is_fair() { 18 } else { 35 }
+}
+/// How often one that was to be alone still has them beside it (percent).
+pub const STORM_KEEPS_BUILDING: u64 = 15;
 
 /// The odds of `k` in a spell against what the spell's table says, in thousandths, with `mixes` as set: found by
 /// simulating, so that each weather is as common in it as the table alone would have it without mixes that flow.
@@ -153,18 +247,18 @@ const FITTED: [[u16; 24]; 7] = [
     ],
     // Mixed
     [
-        480, 570, 1_000, 1_670, 1_820, 1_650, 1_520, 1_700, 1_980, 1_690, 1_680, 1_000,
-        1_460, 1_500, 1_590, 1_530, 1_380, 1_480, 1_640, 1_220, 1_320, 1_150, 1_680, 1_000,
+        450, 530, 1_000, 1_550, 1_850, 1_620, 1_070, 1_600, 2_050, 1_600, 1_760, 1_000,
+        980, 1_660, 1_660, 1_670, 1_660, 1_710, 2_650, 2_000, 2_450, 1_960, 1_700, 1_000,
     ],
     // StormSystem
     [
-        4_000, 4_600, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_930, 2_400,
-        1_630, 1_660, 1_000, 1_000, 1_700, 1_740, 1_030, 900, 950, 770, 1_670, 2_500,
+        2_350, 2_950, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_500, 3_500,
+        800, 2_000, 1_000, 1_000, 2_200, 2_100, 1_450, 1_670, 1_640, 1_450, 2_370, 3_600,
     ],
     // LongRainy
     [
-        1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_600, 1_000,
-        1_340, 1_280, 1_000, 1_000, 1_500, 1_220, 1_190, 1_570, 1_490, 1_740, 1_000, 1_000,
+        1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_820, 1_000,
+        1_220, 1_530, 1_000, 1_000, 1_760, 1_370, 1_360, 1_700, 1_650, 1_900, 1_000, 1_000,
     ],
     // LongGrey
     [

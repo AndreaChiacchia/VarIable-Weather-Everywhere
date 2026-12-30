@@ -10,6 +10,11 @@
 
 ### Improvements
 
+- Before most storms big clouds build up now (the game's "convection" clouds): before about three thunderstorms in four and
+  seven tropical storms in ten, and before half of all heavy rain. It was one in fifty. It gets darker as a storm gets close: the
+  clouds mix with a dark overcast, in all shares, and before slower storms it may close in altogether. Quick storms have one
+  short phase of clouds, and often the clouds just fade without a storm. Storms take as much time as before, but are spread
+  over a few more days: 6 in 14 instead of 5. Today and tomorrow stay as told.
 - Half as much extra lightning and thunder as before (`extra_lightning = normal`).
 - The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
   LB and RB, and how to share the mod's log without your user name in it (#28).
