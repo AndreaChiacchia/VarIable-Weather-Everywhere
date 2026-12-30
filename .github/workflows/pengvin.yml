@@ -19,15 +19,17 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v4
+      # Pinned to a commit, since a tag can be moved.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag || github.event.release.tag_name }}
           persist-credentials: false
       - name: Build
         run: sh scripts/package.sh
+      # The only step that gets the token: the build runs code of the crates it uses.
       - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: gh release upload "$TAG" dist/*-pengvin.zip dist/*-pengvin.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"

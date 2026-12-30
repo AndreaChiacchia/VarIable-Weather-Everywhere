@@ -241,7 +241,7 @@ All of these are in the mods folder:
 | File | |
 |---|---|
 | `WeatherEvolved/WeatherEvolved.ini` | The settings. |
-| `.pengvin/logs/` | The mod's log. Look there first if something seems off. |
+| `.pengvin/logs/` | The mod's log. Look there first if something seems off, and [read this](#reporting-a-problem) before you share it. |
 | `.pengvin/data/WeatherEvolved/WeatherEvolved.schedule.txt` | The weather now, to come and before, and what the phone was told against what then came ([how to read it][schedule]). |
 | `.pengvin/data/WeatherEvolved/WeatherEvolved.state` | Where the weather was and what is planned. Updates and new settings leave it as it is. Delete it, with the game closed, to start the weather afresh. |
 | `.pengvin/data/WeatherEvolved/WeatherEvolved.alerts` | Which alerts were told for whole days, so that a restart doesn't tell them again. |
@@ -256,6 +256,12 @@ All of these are in the mods folder:
 * If a mission only holds a weather while the mod is in the middle of a fade, the sky cuts to it.
 * If you load an older save, from a day the mod hasn't been in since you started the game, the planned weathers come at
   the right time of day but not on the right date.
+
+## Reporting a problem
+
+Open an [issue][issues] and attach the mod's log from `.pengvin/logs/` in your mods folder. Before you post it, take your
+user name out: some lines have the full path of your mods folder, like `/home/yourname/...`. Do the same with any other log
+you attach.
 
 ## The original mod
 
@@ -329,5 +335,6 @@ Offline story mode only. This contains no game files or game code.
 [how]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/how-it-works.md
 [development]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/development.md
 [windows]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/docs/windows.md
+[issues]: https://github.com/AndreaChiacchia/weather-evolved/issues
 [changelog]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/CHANGELOG.md
 [licence]: https://github.com/AndreaChiacchia/weather-evolved/blob/main/LICENSE

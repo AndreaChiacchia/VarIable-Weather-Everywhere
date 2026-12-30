@@ -418,8 +418,8 @@ of the rain and clearing skies are one or two of the seven.
   is likely has its chance ("Friday, 60% chance"), and a changed forecast may change again.
 * **A red dot** is on Weather+ after an alert until you open it. Its Alerts page has those of today and
   yesterday, since you started the game.
-* **How they look**: as the phone's own notifications at the bottom right with PengVIn-fixes 0.3.3-f2 or
-  newer, else as a card of the game's on the right, or in the worst case as a line of PengVIn's.
+* **How they look**: as the phone's own notifications at the bottom right if your PengVIn lets mods
+  do that, else as a card of the game's on the right, or in the worst case as a line of PengVIn's.
   `alert_look = card` always takes the card. `alerts = 0` turns all of it off.
 * **A settings file of an earlier 1.2.0** has the four that used to be off as `0`, and they stay off with it.
   Turn them on with their switches on the phone, or in the file.

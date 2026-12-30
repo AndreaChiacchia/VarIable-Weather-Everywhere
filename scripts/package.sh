@@ -3,8 +3,9 @@
 # and that ZIP's checksum beside it.
 set -eu
 cd "$(dirname "$0")/.."
-cargo test --release
-cargo build --release
+# --locked: with exactly the versions in Cargo.lock, or not at all.
+cargo test --release --locked
+cargo build --release --locked
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 out=dist/WeatherEvolved
 zip=WeatherEvolved-$version-pengvin.zip
