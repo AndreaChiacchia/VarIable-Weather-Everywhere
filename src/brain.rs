@@ -4294,7 +4294,9 @@ impl Engine {
                 0 => self.draw_fade(l.clock_min, self.current_end_min), // not known: from before a restart
                 ms => self.fade_cut(ms, l.clock_min, self.current_end_min),
             };
-            if sky == k || develops(sky, k) && !(dry && k.is_wet()) {
+            // (The other weather of a mix is as much its own: a storm beside the sun, found as the mod starts.)
+            let own = sky == k || self.partner.is_some_and(|p| p.weather.kind == sky);
+            if own || develops(sky, k) && !(dry && k.is_wet()) {
                 self.partner = self.partner.filter(|p| !(dry && p.weather.kind.is_wet()));
                 return self.blend_in(l);
             }

@@ -30,6 +30,8 @@
 
 - After a mission with a sky of its own, the first change was missing from "Next 24 hours" in Weather+, and rain to come
   from the line under the weather now.
+- When the mod started without a loading screen while the sun shared the sky with a storm, another weather could come in
+  between for a while, and the next one came late.
 
 ## 1.2.0 (29 December 2026)
 

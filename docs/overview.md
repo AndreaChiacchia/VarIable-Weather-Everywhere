@@ -81,7 +81,8 @@ summer, least in winter, more before thunder than before heavy rain. Tropical st
 
 **Weathers that belong together.** Some pairs have more of their odds next to each other, others less (`flow::leads`): the sun
 and a shower under an open sky, mist and fog, a tropical storm and a hurricane. After a hurricane its storm system goes on
-for a while, and ends with that (`AFTER_HURRICANE_MIN`).
+for a while, and ends with that (`AFTER_HURRICANE_MIN`). A tropical storm is not the last of its storm system, so it can grow
+into one.
 
 The hour counts: mist towards dawn, fog overnight, haze at midday, thunderstorms in the afternoon. The
 [season](#seasons) moves the odds in steps 1, 2, 5 and 6. The rest is the same all year.
@@ -147,7 +148,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 
 ## What the weather is like: a simulation
 
-4,000 years, which are 224,000 in-game days, with the default settings, played by the mod's own engine without the game.
+3,600 years, which are 201,600 in-game days, with the default settings, played by the mod's own engine without the game.
 A mix counts for both of its weathers, by their shares.
 
 | Share of the time | Winter | Spring | Summer | Autumn | Year |
@@ -169,16 +170,16 @@ A mix counts for both of its weathers, by their shares.
 
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Hours of rain a day | 3½ | 5½ | 6½ | 8 | 6 |
-| Thunder and storms with building clouds before them | 60% | 75% | 78% | 69% | 73% |
-| Heavy rain with building clouds before it | 34% | 57% | 66% | 50% | 54% |
-| Storms and heavy rain straight out of the sun, in a season | 0.7 | 0.7 | 0.9 | 0.7 | 0.8 |
+| Hours of rain a day | 3½ | 5½ | 7 | 8½ | 6 |
+| Thunder and storms with building clouds before them | 61% | 74% | 79% | 67% | 72% |
+| Heavy rain with building clouds before it | 38% | 56% | 67% | 51% | 55% |
+| Storms and heavy rain straight out of the sun, in a season | 0.6 | 0.6 | 0.8 | 0.6 | 0.7 |
 | Days with fog | 6% | 5% | 2% | 8% | 5% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 119 | 85 | 32 | 27 | 45 |
-| Hours of play from one hurricane to the next | 460 | 340 | 52 | 46 | 86 |
+| Hours of play from one tropical storm to the next | 122 | 89 | 32 | 27 | 45 |
+| Hours of play from one hurricane to the next | 267 | 242 | 58 | 51 | 89 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 6% | 8% | 40% | 44% | 25% |
+| Seasons with a hurricane | 10% | 11% | 38% | 42% | 25% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |

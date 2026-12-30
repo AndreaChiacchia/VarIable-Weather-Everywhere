@@ -75,7 +75,7 @@ pub fn leads(from: Kind, to: Kind) -> u64 {
         (Kind::Misty, Kind::Fog) => 1_800,
         (Kind::Fog, Kind::Misty) => 2_500,
         (Kind::Fog, other) | (other, Kind::Fog) if grey(other) => 35,
-        (Kind::TropicalStorm, Kind::Hurricane) => 1_900,
+        (Kind::TropicalStorm, Kind::Hurricane) => 2_300,
         (Kind::Hurricane, Kind::TropicalStorm) => 900,
         (sun, Kind::Hurricane) if sun.is_fair() => 2,
         (_, Kind::Hurricane) => 3,
@@ -286,7 +286,7 @@ const FITTED: [[u16; 24]; 7] = [
     // StormSystem
     [
         2_180, 2_800, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_590, 3_650,
-        820, 2_040, 1_000, 1_000, 2_290, 2_180, 1_530, 1_720, 1_710, 1_550, 1_950, 7_500,
+        820, 2_040, 1_000, 1_000, 2_290, 2_180, 1_530, 1_720, 1_710, 1_550, 1_980, 15_800,
     ],
     // LongRainy
     [
