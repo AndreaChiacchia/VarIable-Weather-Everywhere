@@ -15,6 +15,11 @@
   clouds mix with a dark overcast, in all shares, and before slower storms it may close in altogether. Quick storms have one
   short phase of clouds, and often the clouds just fade without a storm. Storms take as much time as before, but are spread
   over a few more days: 6 in 14 instead of 5. Today and tomorrow stay as told.
+- Weathers come in a more natural order, each still about as common as before. Showers under an open sky mostly come out of the
+  sun, and it is back more often after them (before, one in sixteen came out of it). Fog comes with mist before or after it far
+  more often. Hurricanes mostly grow out of a tropical storm and die down into one; four in ten had none near them. A summer's
+  heat haze can end in a storm as the sun does, high pressure does so less, and heat haze hardly begins at night. Today and
+  tomorrow stay as told.
 - Half as much extra lightning and thunder as before (`extra_lightning = normal`).
 - The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
   LB and RB, and how to share the mod's log without your user name in it (#28).
@@ -25,6 +30,9 @@
 
 - After a mission with a sky of its own, the first change was missing from "Next 24 hours" in Weather+, and rain to come
   from the line under the weather now.
+- The sky could jump during a mission when the game changed to the very weather the mod was fading to.
+- When the mod started without a loading screen while the sun shared the sky with a storm, another weather could come in
+  between for a while, and the next one came late.
 
 ## 1.2.0 (29 December 2026)
 

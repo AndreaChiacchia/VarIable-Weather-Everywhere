@@ -19,7 +19,7 @@ use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
 use crate::season::shifted;
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 12;
+pub const ODDS: u32 = 14;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.
@@ -60,6 +60,28 @@ pub const LONGEST_RAIN_MIN: i64 = MAX_STORMY_MIN * 5;
 /// ([`crate::brain`]'s `develops` says which do).
 pub fn straight(to: Kind) -> u64 {
     if to.has_open_sky() || matches!(to, Kind::Haze) { 5 } else { 12 }
+}
+
+/// Percent of its odds that `to` has where it comes out of `from`, or joins it in a mix, beside how close the two are:
+/// some weathers belong together. A shower under an open sky comes out of the sun and leaves it behind, fog thickens
+/// out of mist and thins into it, a hurricane has a tropical storm around it, and high pressure holds storms down. All of
+/// them can still come otherwise.
+pub fn leads(from: Kind, to: Kind) -> u64 {
+    let grey = |k: Kind| k.is_wet() || (2..=3).contains(&k.level());
+    match (from, to) {
+        (Kind::ShowerClear, _) if to.is_fair() => 600,
+        (_, Kind::ShowerClear) if from.is_fair() => 800,
+        (Kind::ShowerClear, other) | (other, Kind::ShowerClear) if grey(other) => 35,
+        (Kind::Misty, Kind::Fog) => 1_800,
+        (Kind::Fog, Kind::Misty) => 2_500,
+        (Kind::Fog, other) | (other, Kind::Fog) if grey(other) => 35,
+        (Kind::TropicalStorm, Kind::Hurricane) => 2_300,
+        (Kind::Hurricane, Kind::TropicalStorm) => 900,
+        (sun, Kind::Hurricane) if sun.is_fair() => 2,
+        (_, Kind::Hurricane) => 3,
+        (Kind::HighPressure, other) if storms(other) => 40,
+        _ => 100,
+    }
 }
 
 /// How willing a weather is to be part of a mix, against the others.
@@ -132,6 +154,17 @@ pub fn out_of_the_sun(spell: SpellKind, unrest: f64) -> u64 {
         SpellKind::LongRainy | SpellKind::LongGrey => 40.0,
     };
     (odds * (0.2 + 1.6 * unrest)) as u64
+}
+
+/// How readily a storm builds up straight out of such a sky, against a sunny one (percent; 0 if it isn't one to build out
+/// of): the warm, damp air of a heat haze feeds it as well, high pressure mostly holds it down.
+pub fn brings_storms(sky: Kind) -> u64 {
+    match sky {
+        Kind::HighPressure => 20,
+        Kind::Haze => 260,
+        k if k.is_fair() => 100,
+        _ => 0,
+    }
 }
 
 /// How often clouds build up before a storm or heavy rain comes, in thousandths: almost always before thunder, a bit less
@@ -237,37 +270,37 @@ pub fn fitted(spell: SpellKind, k: Kind, mixes: u64) -> u64 {
 const FITTED: [[u16; 24]; 7] = [
     // Fair
     [
-        840, 850, 910, 1_060, 1_000, 1_350, 860, 1_400, 1_000, 1_000, 1_000, 1_000,
+        840, 840, 910, 1_000, 1_000, 1_820, 900, 1_440, 1_000, 1_000, 1_000, 1_000,
         1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000,
     ],
     // Light
     [
-        800, 790, 1_000, 1_400, 1_000, 1_460, 990, 1_060, 1_000, 1_120, 1_000, 1_000,
+        790, 770, 1_000, 1_320, 1_000, 1_640, 1_000, 1_070, 1_000, 1_130, 1_000, 1_000,
         1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000,
     ],
     // Mixed
     [
-        450, 530, 1_000, 1_550, 1_850, 1_620, 1_070, 1_600, 2_050, 1_600, 1_760, 1_000,
-        980, 1_660, 1_660, 1_670, 1_660, 1_710, 2_650, 2_000, 2_450, 1_960, 1_700, 1_000,
+        400, 470, 1_000, 1_080, 1_770, 2_010, 1_270, 1_580, 2_050, 1_660, 1_820, 1_000,
+        1_110, 1_640, 1_120, 1_660, 1_630, 1_670, 2_520, 1_840, 2_310, 1_780, 1_670, 1_000,
     ],
     // StormSystem
     [
-        2_350, 2_950, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_500, 3_500,
-        800, 2_000, 1_000, 1_000, 2_200, 2_100, 1_450, 1_670, 1_640, 1_450, 2_370, 3_600,
+        2_020, 2_520, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_520, 3_540,
+        1_020, 1_970, 1_000, 1_000, 2_130, 2_070, 1_460, 1_590, 1_560, 1_380, 1_880, 14_900,
     ],
     // LongRainy
     [
-        1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_820, 1_000,
-        1_220, 1_530, 1_000, 1_000, 1_760, 1_370, 1_360, 1_700, 1_650, 1_900, 1_000, 1_000,
+        1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_870, 1_000,
+        1_220, 1_520, 1_000, 1_000, 1_750, 1_380, 1_260, 1_680, 1_700, 1_970, 1_000, 1_000,
     ],
     // LongGrey
     [
-        1_000, 1_000, 1_000, 940, 1_000, 1_000, 1_000, 930, 1_000, 790, 900, 1_000,
-        950, 1_000, 1_000, 1_000, 1_000, 1_000, 1_650, 3_200, 1_400, 1_870, 1_000, 1_000,
+        1_000, 1_000, 1_000, 960, 1_000, 1_000, 1_000, 920, 1_000, 810, 900, 1_000,
+        920, 1_000, 1_000, 1_000, 1_000, 1_000, 1_920, 4_160, 1_760, 1_960, 1_000, 1_000,
     ],
     // LongSunny
     [
-        820, 840, 660, 1_000, 1_000, 1_000, 620, 1_540, 1_000, 1_000, 1_000, 1_000,
+        820, 840, 680, 1_000, 1_000, 1_000, 640, 1_580, 1_000, 1_000, 1_000, 1_000,
         1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000,
     ],
 ];

@@ -58,7 +58,8 @@ After a fair or light spell comes a changeable one or a storm system. A long spe
 When a weather is over, the next one is drawn in this order:
 
 1. **Spell.** If it is over too, a new one is drawn.
-2. **Storm out of the sun.** Now and then a sunny sky goes over into a storm or heavy rain within one weather.
+2. **Storm out of the sun.** Now and then a sunny sky goes over into a storm or heavy rain within one weather. A heat haze
+   does as well, and high pressure less often (`flow::brings_storms`).
 3. **Alone or mixed.** About one weather in three is a mix of two (`mixes`).
 4. **Out of the sky before.** After a mix, the next sky keeps one of its two weathers in 78 to 100% of the cases.
 5. **Which weather.** There are 24 kinds. The odds are the spell's table × the season × the hour of the day × how close
@@ -77,6 +78,11 @@ When a weather is over, the next one is drawn in this order:
 overcast, in a front or a slower storm that may be there alone, and a quick storm has one short phase of clouds
 (`flow::before_a_storm`). Now and then all that goes by without a storm (`flow::passes_by`). It is odds here too: most in
 summer, least in winter, more before thunder than before heavy rain. Tropical storms build out of them as well.
+
+**Weathers that belong together.** Some pairs have more of their odds next to each other, others less (`flow::leads`): the sun
+and a shower under an open sky, mist and fog, a tropical storm and a hurricane. After a hurricane its storm system goes on
+for a while, and ends with that (`AFTER_HURRICANE_MIN`). A tropical storm is not the last of its storm system, so it can grow
+into one.
 
 The hour counts: mist towards dawn, fog overnight, haze at midday, thunderstorms in the afternoon. The
 [season](#seasons) moves the odds in steps 1, 2, 5 and 6. The rest is the same all year.
@@ -142,7 +148,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 
 ## What the weather is like: a simulation
 
-4,000 years, which are 224,000 in-game days, with the default settings, played by the mod's own engine without the game.
+3,600 years, which are 201,600 in-game days, with the default settings, played by the mod's own engine without the game.
 A mix counts for both of its weathers, by their shares.
 
 | Share of the time | Winter | Spring | Summer | Autumn | Year |
@@ -164,16 +170,16 @@ A mix counts for both of its weathers, by their shares.
 
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Hours of rain a day | 3½ | 5½ | 6½ | 8 | 6 |
-| Thunder and storms with building clouds before them | 60% | 75% | 78% | 69% | 73% |
-| Heavy rain with building clouds before it | 34% | 57% | 66% | 50% | 54% |
-| Storms and heavy rain straight out of the sun, in a season | 0.7 | 0.7 | 0.9 | 0.7 | 0.8 |
+| Hours of rain a day | 3½ | 5½ | 7 | 8½ | 6 |
+| Thunder and storms with building clouds before them | 59% | 76% | 78% | 68% | 72% |
+| Heavy rain with building clouds before it | 36% | 59% | 66% | 50% | 55% |
+| Storms and heavy rain straight out of the sun, in a season | 0.6 | 0.6 | 0.8 | 0.6 | 0.7 |
 | Days with fog | 6% | 5% | 2% | 8% | 5% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 119 | 85 | 32 | 27 | 45 |
-| Hours of play from one hurricane to the next | 460 | 340 | 52 | 46 | 86 |
+| Hours of play from one tropical storm to the next | 130 | 91 | 30 | 26 | 44 |
+| Hours of play from one hurricane to the next | 315 | 259 | 56 | 47 | 86 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 6% | 8% | 40% | 44% | 25% |
+| Seasons with a hurricane | 9% | 10% | 39% | 46% | 26% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |
@@ -302,7 +308,7 @@ the highest temperature of each day, in °C.
 |---|---|---|
 | How likely a weather is in a spell, or by the hour | `base_weight`, `hour_percent` in `src/brain.rs` | The new shares go into the test `each_weather_is_as_common_as_without_all_that`, and `FITTED` in `src/flow.rs` is fitted by simulating until it passes. Raise `ODDS` there, which redraws the draft |
 | Which spell comes, and how often | `draw_spell_kind`, `draw_long` in `src/brain.rs` | Raise `ODDS`, simulate |
-| What follows what, mixes, storms out of the sun | `src/flow.rs`, `draw_on` and `draw_storm` in `src/brain.rs` | The same as in the first line |
+| What follows what, mixes, storms out of the sun | `src/flow.rs` (`leads` for two that belong together), `draw_on` and `draw_storm` in `src/brain.rs` | The same as in the first line |
 | What a season is like | `Climate::made_of`, `percent`, `tropics`, `Stretch` and, for the moods, `Traits` in `src/season.rs` | `examples/seasons.rs`: what it says goes into `Cycle::against_the_year`, `USUAL`, `usual_share` and `FRONTS` in `src/app/recap.rs` and the tables in `weather.md`. Raise `ODDS`. `FITTED` stays |
 | Sunrise and sunset | `sun_at` in `src/season.rs`, `src/sun.rs` | Look at the log's lines "the sun:" in the game |
 | How long weathers and fades last | `weather_minutes`, `fade_ms` in `src/brain.rs` | `examples/clock_speeds.rs` |
