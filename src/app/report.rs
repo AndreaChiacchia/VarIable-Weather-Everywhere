@@ -110,7 +110,10 @@ pub struct Report {
     /// How fast the wind is, in that unit.
     pub wind: Option<u32>,
     pub whose: Whose,
+    /// `None` for one the mod doesn't know.
     pub sky: Option<Sky>,
+    /// That is one of the game's own for certain missions. It stays for a while after them.
+    pub mission_sky: bool,
     /// The weathers from now on, in order, the first one from now; empty where there is no plan.
     pub spans: Vec<Span>,
     /// The in-game minute the last one ends, as far as is known.
@@ -601,6 +604,22 @@ impl Report {
         rows
     }
 
+    /// The rows that are still to come. (The first one is the weather now only where that is known: a mission's own sky
+    /// has no row.)
+    pub fn coming(&self, end: i64) -> impl Iterator<Item = (i64, &Sky)> {
+        self.rows(end).into_iter().enumerate().filter(|&(i, (from, ..))| i > 0 || from > self.now).map(|(_, (from, _, sky))| (from, sky))
+    }
+
+    /// What a mission's own sky is called, while there is one.
+    pub fn mission_name(&self) -> Option<&'static str> {
+        self.mission_sky.then(|| self.language.say("Mission sky", "Cielo della missione"))
+    }
+
+    /// Whether there still is a mission's own sky at this minute, now or later.
+    pub fn mission_sky_at(&self, min: i64) -> bool {
+        self.mission_sky && self.spans.first().is_some_and(|s| s.sky.is_none()) && self.spans.get(1).is_none_or(|s| min < s.from)
+    }
+
     pub fn at(&self, min: i64) -> Option<&Sky> {
         if min >= self.end {
             return None;
@@ -697,7 +716,8 @@ impl Report {
 
     /// When the rain stops or starts within a day.
     pub fn rain_change(&self) -> Option<Change> {
-        let raining = self.spans.first()?.sky.as_ref()?.rains();
+        // (Of a mission's own sky it isn't known: then it is the first rain of the plan that counts.)
+        let raining = self.spans.first()?.sky.as_ref().is_some_and(Sky::rains);
         let (from, _, span, sky) = self.until(self.now + DAY).find(|(.., sky)| sky.rains() != raining)?;
         Some(Change { stops: raining, storm: sky.is_stormy(), at: from, play: span.play })
     }
@@ -706,6 +726,7 @@ impl Report {
     pub fn headline(&self) -> String {
         let l = self.language;
         match (self.whose, self.rain_change()) {
+            (Whose::Mission, _) if self.mission_sky => String::new(),
             (Whose::Mission, _) => l.say("A mission has the weather", "Meteo scelto dalla missione").into(),
             (_, Some(c)) if c.stops => l.rain_stops(&self.time(c.at), self.day(c.at)),
             (_, Some(c)) => l.rain_comes(c.storm, &self.time(c.at), self.day(c.at)),
@@ -885,6 +906,7 @@ pub mod tests {
             wind: Some(24),
             whose: Whose::Mod,
             sky: spans[0].sky.clone(),
+            mission_sky: false,
             spans: spans.to_vec(),
             end: NOW + 2 * DAY,
             later: Vec::new(),
@@ -900,6 +922,13 @@ pub mod tests {
         let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)), spell: None });
         let spans: Vec<Span> = spans.collect();
         Report { sky: spans.first().and_then(|s| s.sky.clone()), spans, ..stormy() }
+    }
+
+    /// Just after a mission that left one of the game's own skies for them, with these weathers behind it.
+    pub fn after_a_mission(list: &[(i64, Kind)]) -> Report {
+        let mut r = with(list);
+        r.spans.insert(0, Span { from: NOW, play: 0, sky: None, spell: None });
+        Report { whose: Whose::Game, sky: None, mission_sky: true, ..r }
     }
 
     /// The same on that day of a season of 14 days.
@@ -992,6 +1021,33 @@ pub mod tests {
         assert_eq!(with(&[]).headline(), "");
         assert_eq!(Report { whose: Whose::Mission, ..stormy() }.headline(), "A mission has the weather");
         assert_eq!(Report { clock24: false, ..stormy() }.headline(), "Rain stops at 6:33 PM");
+    }
+
+    #[test]
+    fn the_first_change_after_a_mission_is_among_those_to_come() {
+        use Kind::*;
+        let coming = |r: &Report| r.coming(NOW + DAY).map(|(from, sky)| (from - NOW, sky.kind)).collect::<Vec<_>>();
+        // As in Andrea's game (2026-12-30): the mission's sky at 8:59, high pressure from 9:46, then 13:05 and 14:09.
+        let left = after_a_mission(&[(47, HighPressure), (246, ScatteredClouds), (310, Sunny)]);
+        assert_eq!(coming(&left), [(47, HighPressure), (246, ScatteredClouds), (310, Sunny)]);
+        // The weather now is none of them, where it is known.
+        assert_eq!(coming(&with(&[(0, Clear), (47, HighPressure), (246, Sunny)])), [(47, HighPressure), (246, Sunny)]);
+        assert_eq!(coming(&with(&[])), []);
+        // It is there until the first change, and only where it is one.
+        assert_eq!([0, 46, 47, 246].map(|min| left.mission_sky_at(NOW + min)), [true, true, false, false]);
+        assert!(!Report { mission_sky: false, ..left.clone() }.mission_sky_at(NOW));
+        assert_eq!((left.mission_name(), stormy().mission_name()), (Some("Mission sky"), None));
+    }
+
+    #[test]
+    fn rain_behind_a_missions_sky_is_told() {
+        use Kind::*;
+        assert_eq!(after_a_mission(&[(47, Clear), (428, Thunder)]).headline(), "Storms from 01:11 tonight");
+        assert_eq!(after_a_mission(&[(47, Rain), (428, Clear)]).headline(), "Rain from 18:50");
+        assert_eq!(after_a_mission(&[(47, Clear)]).headline(), "No rain for 24 hours");
+        // While the mission runs, the name of its sky says it all.
+        let on = Report { whose: Whose::Mission, ..after_a_mission(&[(47, Rain)]) };
+        assert_eq!((on.headline().as_str(), on.mission_name()), ("", Some("Mission sky")));
     }
 
     #[test]

@@ -112,7 +112,7 @@ pub(super) fn days_page(r: &Report) -> Layout<'_> {
     }
     let (words, line) = r.tomorrow_words();
     let label = l.say("Tomorrow afternoon", "Domani pomeriggio");
-    let hero = Hero { label, sky: r.at(day + AFTERNOON), at: day + AFTERNOON, night: false, words: vec![words], line };
+    let hero = Hero { label, sky: r.at(day + AFTERNOON), instead: None, at: day + AFTERNOON, night: false, words: vec![words], line };
     page.add(0.0, 294.0, None, move |c, y| hero.paint(c, y, 294.0));
     page.add(28.0, TIMES, None, move |c, y| {
         let names = [("Night", "Notte", 3), ("Morning", "Mattina", 9), ("Midday", "Mezzodì", 13), ("Evening", "Sera", 19)];

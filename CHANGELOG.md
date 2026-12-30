@@ -16,6 +16,13 @@
 - The ZIP of a release is built from exactly the versions in `Cargo.lock`, and GitHub's key is only there for the step
   that uploads it (#28).
 
+### Fixes
+
+- After a mission with a sky of its own, Weather+ showed only a dash for the weather now. It says "Mission sky" until the
+  mod's first weather has taken over.
+- The first change after such a mission was missing from "Next 24 hours", and rain to come from the line under the
+  weather now.
+
 ## 1.2.0 (29 December 2026)
 
 **The mod is called Weather Evolved now**, and its folder and files have that name. PengVIn takes it for a new mod:
