@@ -75,10 +75,10 @@ pub fn leads(from: Kind, to: Kind) -> u64 {
         (Kind::Misty, Kind::Fog) => 1_800,
         (Kind::Fog, Kind::Misty) => 2_500,
         (Kind::Fog, other) | (other, Kind::Fog) if grey(other) => 35,
-        (Kind::TropicalStorm, Kind::Hurricane) => 12_000,
+        (Kind::TropicalStorm, Kind::Hurricane) => 1_900,
         (Kind::Hurricane, Kind::TropicalStorm) => 900,
         (sun, Kind::Hurricane) if sun.is_fair() => 2,
-        (_, Kind::Hurricane) => 4,
+        (_, Kind::Hurricane) => 3,
         (Kind::HighPressure, other) if storms(other) => 40,
         _ => 100,
     }

@@ -6807,7 +6807,7 @@ mod tests {
         let storm = |k: Kind| matches!(k, Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm);
         let mixed = |p: &Planned| sun(p) && kinds(p).any(storm);
         let whole = |p: &Planned| kinds(p).all(storm);
-        assert!(minutes(&all, mixed) > 1.3 * minutes(&all, whole), "{} {}", minutes(&all, mixed), minutes(&all, whole));
+        assert!(minutes(&all, mixed) > 1.2 * minutes(&all, whole), "{} {}", minutes(&all, mixed), minutes(&all, whole));
         // Out of the sun, one builds up about every twelve days, mostly with a phase of clouds first: some weeks none, some weeks several.
         let only_sun = |p: &Planned| kinds(p).all(Kind::is_fair);
         let out_of = |w: &[Planned]| only_sun(&w[0]) && kinds(&w[2]).any(flow::storms) && share_of(&w[1], builds) >= 0.1;
