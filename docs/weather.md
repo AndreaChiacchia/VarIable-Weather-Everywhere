@@ -53,19 +53,19 @@ three times in the other seasons.) Over 4,000 simulated years, with the default 
 
 | | Winter | Spring | Summer | Autumn |
 |---|---|---|---|---|
-| Sunny, clear or high pressure | 43% | 34% | 34% | 25% |
+| Sunny, clear or high pressure | 43% | 33% | 34% | 25% |
 | Clouds and haze | 22% | 26% | 25% | 19% |
-| Overcast | 17% | 16% | 13% | 19% |
+| Overcast | 17% | 16% | 14% | 19% |
 | Mist and fog | 4.5% | 3% | 1.5% | 4% |
 | Drizzle and showers | 6% | 11% | 9% | 13% |
-| Rain and heavy rain | 5% | 6% | 8% | 11% |
+| Rain and heavy rain | 5% | 6% | 7% | 11% |
 | Thunder and storms | 2.5% | 4.5% | 10% | 9% |
 | Days of the 14 with a storm or heavy rain | 3 (1 to 6) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) |
-| Storms and heavy rain straight out of the sun, without other clouds first | 0.7 | 0.7 | 1 | 0.7 |
-| Hours of play from one tropical storm to the next | 116 | 81 | 31 | 27 |
-| Hours of play from one hurricane to the next | 410 | 320 | 51 | 45 |
+| Storms and heavy rain straight out of the sun, without other clouds first | 0.7 | 0.7 | 0.9 | 0.7 |
+| Hours of play from one tropical storm to the next | 119 | 85 | 32 | 27 |
+| Hours of play from one hurricane to the next | 460 | 340 | 52 | 46 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 |
-| Seasons with a hurricane | 7% | 8% | 40% | 45% |
+| Seasons with a hurricane | 6% | 8% | 40% | 44% |
 | Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
 | How well the days ahead can be told | best | as usual | as usual | worst |
 
@@ -135,31 +135,52 @@ or a late one is up to 9 days off.
 
 ### How storms come
 
-What the sky was like before thunder, thunderstorms or heavy rain began, over 1,200 simulated years with the default settings:
+It gets darker as a storm gets close: clouds build, a dark overcast joins them, and now and then it closes in altogether. What
+the sky was like right before thunder, thunderstorms or heavy rain began, over 1,200 simulated years with the default
+settings:
 
 | Before thunder and storms | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Building clouds, right before | 51% | 62% | 63% | 60% | 61% |
-| Building clouds, then a dark overcast | 4% | 6% | 6% | 4% | 5% |
-| Building clouds, then something else, such as sun or a shower | 4% | 7% | 10% | 5% | 7% |
-| Straight out of the sun | 12% | 7% | 6% | 5% | 7% |
-| Out of rain or showers | 22% | 15% | 12% | 22% | 17% |
-| Out of a dark overcast, or other clouds, mist or haze | 7% | 3% | 3% | 4% | 4% |
+| Building clouds and dark overcast in one sky | 31% | 37% | 38% | 36% | 36% |
+| A dark overcast, with building clouds before it | 13% | 17% | 16% | 17% | 16% |
+| Building clouds, alone or with another weather | 12% | 14% | 16% | 13% | 14% |
+| Something else, such as sun or a shower, with building clouds before it | 4% | 6% | 8% | 4% | 6% |
+| Straight out of the sun | 11% | 8% | 7% | 5% | 7% |
+| Out of rain or showers | 24% | 15% | 13% | 21% | 17% |
+| Out of a dark overcast, or other clouds, mist or haze | 5% | 3% | 2% | 4% | 3% |
 
 | Before heavy rain | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Building clouds, right before | 26% | 47% | 51% | 42% | 43% |
-| Building clouds, then a dark overcast | 5% | 8% | 11% | 7% | 8% |
-| Building clouds, then something else | 3% | 4% | 4% | 3% | 3% |
-| Straight out of the sun | 12% | 8% | 7% | 6% | 8% |
-| Out of rain or showers | 24% | 19% | 14% | 22% | 20% |
-| Out of a dark overcast, or other clouds, mist or haze | 29% | 15% | 13% | 20% | 18% |
+| Building clouds and dark overcast in one sky | 16% | 28% | 30% | 24% | 25% |
+| A dark overcast, with building clouds before it | 10% | 15% | 21% | 16% | 16% |
+| Building clouds, alone or with another weather | 6% | 10% | 11% | 8% | 9% |
+| Something else, with building clouds before it | 1% | 4% | 5% | 2% | 3% |
+| Straight out of the sun | 15% | 8% | 8% | 6% | 9% |
+| Out of rain or showers | 24% | 18% | 14% | 26% | 20% |
+| Out of a dark overcast, or other clouds, mist or haze | 28% | 17% | 12% | 18% | 18% |
 
-Tropical storms and hurricanes mostly come out of rain and overcast skies. About one in five has such clouds before it.
+Quick storms skip steps. Of those that come out of a sunny sky by way of such clouds, about two in three have one short phase of
+them, and one in five gets as far as a dark overcast alone. Out of other skies that is about two in five.
+
+Tropical storms and hurricanes build out of them too, often with some rain or thunder in between: 71% of the tropical storms and
+61% of the hurricanes have building clouds among the six skies before them.
+
+It doesn't always end in a storm. What comes after a phase of such clouds, by how dark it got:
+
+| | Winter | Spring | Summer | Autumn | Year |
+|---|---|---|---|---|---|
+| Building clouds: a storm or heavy rain | 11% | 16% | 27% | 29% | 21% |
+| Building clouds: other rain | 5% | 8% | 6% | 9% | 7% |
+| Building clouds: they just fade | 84% | 76% | 67% | 62% | 72% |
+| With a dark overcast beside them: a storm or heavy rain | 46% | 50% | 56% | 61% | 55% |
+| With a dark overcast beside them: other rain | 5% | 8% | 6% | 8% | 7% |
+| With a dark overcast beside them: they just fade | 49% | 42% | 38% | 31% | 38% |
+| Up to a dark overcast alone: a storm or heavy rain | 19% | 34% | 46% | 35% | 34% |
+| Up to a dark overcast alone: other rain | 20% | 22% | 21% | 27% | 23% |
+| Up to a dark overcast alone: it just fades | 61% | 44% | 33% | 38% | 42% |
 
 A storm or heavy rain that shares the sky does so with the sun most often, then with other rain, clouds or a second storm.
-One in twelve skies with a storm in them has building clouds beside it. Of what begins as a phase of
-those clouds, 45% goes over into a storm next in summer, half in autumn, a third in spring and a quarter in winter.
+One in twelve skies with a storm in them has building clouds beside it.
 
 ## From one weather to the next
 
@@ -171,11 +192,11 @@ those clouds, 45% goes over into a storm next in summer, half in autumn, a third
 * **Changes mostly develop.** The sun goes in behind clouds, mist or an overcast, and comes back out of
   clouds or a passing shower. Clouds mostly come before rain, and steady rain mostly eases off first. Once in
   a while they don't.
-* **Clouds build before a storm.** Mostly big clouds tower up first, for some ten minutes of play, by themselves or beside
-  what was there. [How often](#how-storms-come) goes with the season. In a front or a slower storm the sky may close to a
-  dark overcast in between. A storm can come fast all the same, out of a blue sky by way of those clouds,
-  and now and then it does without them. They don't always bring one either: in summer a storm comes next about
-  every other time, in winter less than one time in three.
+* **Clouds build before a storm, and it gets darker.** Mostly big clouds tower up first, for some ten minutes of play, by
+  themselves or beside what was there. Then a dark overcast joins them, a little of it or most of the sky, and in a front or
+  a slower storm it may close in altogether. A quick storm out of a blue sky has only one short phase of that, and now and then
+  one comes without. [How often](#how-storms-come) goes with the season. They don't always bring one either: they
+  often just fade.
 * **The sun beside a storm.** A storm is mostly seen over a part of the sky, together with the sun, and less often
   over the whole map.
 * **The day has a shape.** Mist gathers towards dawn and thins by day, fog forms overnight and is mostly gone

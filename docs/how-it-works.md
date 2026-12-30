@@ -89,11 +89,18 @@ until each weather was as common as before, and tests hold them against the plai
 or heavy rain straight out of the sun begins as a small part of the sky and grows: its shares are picked for that.
 
 Before most storms clouds build up (`Engine::build_up`, odds in `flow::builds_up`). A storm is drawn as ever, by the
-same odds. Where one begins and there are no such clouds yet, a second draw says whether they come first. If so, they
-take the storm's place in the plan, for 35 to 75% of a weather's usual time, and the storm is planned right behind them, now
-and then with a dark overcast in between. Out of steady rain or a dark overcast the clouds come beside that, as a mix.
-All of it is planned at once, so what is told ahead has the storm in it. `FITTED` makes up for the room they take: the
-storms keep theirs, and the dry weathers give it, ordinary scattered clouds first.
+same odds. Where one begins and there are no such clouds yet, a second draw says whether they come first. If so, a
+third one picks the last sky before the storm (`flow::before_a_storm`): the clouds and a dark overcast in one sky (the most
+common), a dark overcast alone, or the clouds alone. The first two mostly have a phase of clouds before them, or of both
+(`flow::builds_first`). A storm system leans to the dark ones, a bright spell and a sunny sky to a single short phase, and in a bright
+spell a dark overcast never comes alone. A last phase takes 35 to 75% of a weather's usual time, one before it 25 to 50%, and
+the storm is planned right behind them. Out of steady rain the clouds come beside that or in the overcast, as a mix. The shares of
+a mix are drawn as for any other, but its waves are picked so that it mostly gets darker. All of it is planned at once, so
+what is told ahead has the storm in it. `FITTED` makes up for the room they take: ordinary scattered clouds and dark
+overcasts give the most of it.
+
+With small odds the same comes before a weather that is no storm (`flow::passes_by`), and the clouds break up again. So a sky that
+gets darker doesn't tell for sure that a storm comes.
 
 The six days behind that are a draft. At each midnight the mod draws a number: with odds of 10% the draft is
 drawn anew from its first day on (the one that is sure from then on), with 8% from the second, with 8% from the
