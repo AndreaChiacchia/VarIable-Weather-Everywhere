@@ -88,6 +88,13 @@ until each weather was as common as before, and tests hold them against the plai
 `mixes`, as do the odds of a weather to be a mix, so that the share of mixes is the one that is set. A storm
 or heavy rain straight out of the sun begins as a small part of the sky and grows: its shares are picked for that.
 
+Before most storms clouds build up (`Engine::build_up`, odds in `flow::builds_up`). A storm is drawn as ever, by the
+same odds. Where one begins and there are no such clouds yet, a second draw says whether they come first. If so, they
+take the storm's place in the plan, for 35 to 75% of a weather's usual time, and the storm is planned right behind them, now
+and then with a dark overcast in between. Out of steady rain or a dark overcast the clouds come beside that, as a mix.
+All of it is planned at once, so what is told ahead has the storm in it. `FITTED` makes up for the room they take: the
+storms keep theirs, and the dry weathers give it, ordinary scattered clouds first.
+
 The six days behind that are a draft. At each midnight the mod draws a number: with odds of 10% the draft is
 drawn anew from its first day on (the one that is sure from then on), with 8% from the second, with 8% from the
 third and so on, and with 50% it stays (`Engine::new_day`). So the plan for the day after tomorrow would come as it

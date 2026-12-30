@@ -143,10 +143,11 @@ or a late one is up to 9 days off.
 * **Changes mostly develop.** The sun goes in behind clouds, mist or an overcast, and comes back out of
   clouds or a passing shower. Clouds mostly come before rain, and steady rain mostly eases off first. Once in
   a while they don't.
-* **Storms build up slowly, or grow straight out of the sun.** Mostly a storm or heavy rain comes as it should:
-  clouds thicken, rain starts, then it thunders. And now and then one grows out of a blue sky, over a part of it at
-  first: about every four in-game days in summer, every seven to nine in spring and autumn, every twelve in
-  winter. That is an average, and they come at random: some weeks have none, some three.
+* **Clouds build before a storm.** Mostly big clouds tower up first, for some ten minutes of play, by themselves or beside
+  what was there. [How often](#how-storms-come) goes with the season. In a front or a slower storm the sky may close to a
+  dark overcast in between. A storm can come fast all the same, out of a blue sky by way of those clouds,
+  and now and then it does without them. They don't always bring one either: in summer a storm comes next about
+  every other time, in winter less than one time in three.
 * **The sun beside a storm.** A storm is mostly seen over a part of the sky, together with the sun, and less often
   over the whole map.
 * **The day has a shape.** Mist gathers towards dawn and thins by day, fog forms overnight and is mostly gone

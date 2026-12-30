@@ -4,7 +4,7 @@ How Weather Evolved works, what its weather is like, and what to keep in mind wh
 are in [weather.md](weather.md) (how it plays), [how-it-works.md](how-it-works.md) (what it does inside the game) and
 [development.md](development.md) (building, tests, tools).
 
-State: 1.2.0 (29 December 2026).
+State: 1.2.0 (29 December 2026), and what is new since ([changelog](../CHANGELOG.md)).
 
 1. [What it does](#what-it-does)
 2. [How a weather is drawn](#how-a-weather-is-drawn)
@@ -58,7 +58,7 @@ After a fair or light spell comes a changeable one or a storm system. A long spe
 When a weather is over, the next one is drawn in this order:
 
 1. **Spell.** If it is over too, a new one is drawn.
-2. **Storm out of the sun.** Now and then a sunny sky goes straight into a storm or heavy rain.
+2. **Storm out of the sun.** Now and then a sunny sky goes over into a storm or heavy rain within one weather.
 3. **Alone or mixed.** About one weather in three is a mix of two (`mixes`).
 4. **Out of the sky before.** After a mix, the next sky keeps one of its two weathers in 78 to 100% of the cases.
 5. **Which weather.** There are 24 kinds. The odds are the spell's table × the season × the hour of the day × how close
@@ -70,6 +70,11 @@ When a weather is over, the next one is drawn in this order:
    next to it.
 7. **Length, shares and fade.** Usually 8 to 24 minutes of play. The shares of a mix wander while it lasts. A typical
    fade takes about 6 minutes, a quick one 2.5, one in nine 10 to 24, and a longer way takes longer.
+
+**Clouds that build before a storm.** If what was drawn begins a storm or heavy rain, scattered clouds that build
+(`Sort::Building`) mostly come first, for some 10 minutes of play, and the storm waits behind them in the plan
+(`build_up`, `flow::builds_up`). In a front or a slower storm a dark overcast may come between the two. It is odds here too: most in
+summer, least in winter, more before thunder than before heavy rain, and seldom before a tropical storm.
 
 The hour counts: mist towards dawn, fog overnight, haze at midday, thunderstorms in the afternoon. The
 [season](#seasons) moves the odds in steps 1, 2, 5 and 6. The rest is the same all year.
@@ -83,7 +88,7 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 |---|---|
 | Winter | Mostly fair and easy to foretell. Rain comes in bands, often with clear cool days behind it. Mist and fog |
 | Spring | Mild and changeable: showers, and sun in between |
-| Summer | Hot and sunny, with a storm every couple of days, many of them straight out of the sun |
+| Summer | Hot and sunny, with a storm every couple of days, many of them out of a sunny sky within an hour or two |
 | Autumn | The wettest and the hardest to foretell, often grey, with some sun in between |
 
 * **Odds, not rules.** A season adds to the odds or takes from them (`Climate`): sun, storm systems, long spells, storms

@@ -1363,7 +1363,8 @@ fn fits_in(k: Kind, spell: SpellKind, hour: u32, mix: Mix, calm: bool) -> bool {
 fn joins(kept: Kind, k: Kind, spell: SpellKind, hour: u32, mix: Mix) -> u64 {
     let storm = [kept, k].into_iter().find(|&k| flow::storms(k)).filter(|_| kept.is_fair() || k.is_fair());
     // Sun beside a storm: at the storm's hours, and in a storm system as in a changeable spell.
-    let of = if storm.is_some() && k.is_fair() && spell == SpellKind::StormSystem { SpellKind::Mixed } else { spell };
+    let clouds = k == Kind::ScatteredClouds && flow::storms(kept);
+    let of = if (storm.is_some() && k.is_fair() || clouds) && spell == SpellKind::StormSystem { SpellKind::Mixed } else { spell };
     let own = base_weight(of, k, mix);
     let hour = storm.map_or_else(|| hour_weight(k, hour, mix), |storm| hour_percent(storm, hour));
     let strange = if spell == SpellKind::LongSunny { 2 } else { 30 };
@@ -2700,16 +2701,16 @@ impl Engine {
             return false;
         }
         if over || self.sure_min > then.sure_min {
-            // It goes on from the weather now or one of the next two, the first that the plan of then has too, by when it
-            // ends. (In a mission the one now is still that of its beginning, and after a jump there may be one that wasn't
-            // planned, which leaves less of the next.)
+            // It goes on from the weather now or one of the next three, the first that the plan of then has too, by when it
+            // ends. (In a mission the one now is still that of its beginning, and after a jump there may be some that weren't
+            // planned, up to where a storm can come, and those leave less of the next.)
             let all = |e: &Engine| -> Vec<Option<(Weather, Option<Partner>, i64)>> {
                 let now = e.current.map(|w| (w, e.partner, e.current_end_min));
                 std::iter::once(now).chain(e.planned.iter().map(|p| Some((p.weather, p.partner, p.end_min)))).collect()
             };
             let theirs = all(&then);
             let joint = |(m, one): (usize, &Option<_>)| Some((m, theirs.iter().position(|t| one.is_some() && t == one)?));
-            match all(self).iter().take(3).enumerate().find_map(joint) {
+            match all(self).iter().take(4).enumerate().find_map(joint) {
                 Some((m, n)) => {
                     then.planned.truncate(n);
                     then.planned.extend(self.planned.iter().skip(m).copied());
@@ -3110,7 +3111,7 @@ impl Engine {
                 let k = first.or_else(|| self.draw_out_of(from, out, spell.kind, at, calm, dry, Draw::Orderly(None)))?;
                 return Some(self.draw_weather(spell, k, from, at, since, false, dry));
             }
-            return self.draw_on(spell, first, from, out, at, since);
+            return self.draw_on(spell, first, from, out, at, since, rest);
         };
         let k = p.weather.kind;
         // (What is told ahead stays as long as it can: only rain beyond all bounds goes.)
@@ -3516,6 +3517,24 @@ impl Engine {
         self.rng.pick(&table).unwrap_or(k.into())
     }
 
+    /// As [`Engine::draw_version`], for one that shares the sky with `other`: beside a storm, scattered clouds are
+    /// mostly those that build.
+    fn draw_beside(&mut self, k: Kind, other: Kind, at: Here) -> Weather {
+        let builds = k == Kind::ScatteredClouds && flow::storms(other) && self.rng.chance(80);
+        builds.then(|| self.draw_building(at)).flatten().unwrap_or_else(|| self.draw_version(k, at))
+    }
+
+    /// Clouds that build, at any hour: those of the season or the general ones. Where the game or the settings have none
+    /// of them, plain scattered clouds do. `None` without those.
+    fn draw_building(&mut self, at: Here) -> Option<Weather> {
+        if !self.available.contains(&Kind::ScatteredClouds) {
+            return None;
+        }
+        let building = self.versions(Kind::ScatteredClouds).filter(|w| w.sort() == Some(Sort::Building));
+        let table: Vec<(Weather, u64)> = building.map(|w| (w, at.air.weight(w))).collect();
+        self.rng.pick(&table).or_else(|| Some(self.draw_version(Kind::ScatteredClouds, at)))
+    }
+
     /// A weather that stays on, in another version if the settings, the season or the hour leave this one out by now.
     fn as_let_in(&mut self, w: Weather, at: Here) -> Weather {
         let stays = at.air.has(w) && w.hour_percent(at.hour) > OUT_OF_HOURS && self.versions(w.kind).any(|v| v == w);
@@ -3535,7 +3554,7 @@ impl Engine {
         let weight = |k: Kind| if dry && k.is_wet() { 0 } else { partner_weight(main.kind, k, spell, at.hour, at.mix, calm) };
         let table: Vec<(Kind, u64)> = self.kinds(at.air).into_iter().map(|k| (k, weight(k))).collect();
         let k = self.rng.pick(&table)?;
-        let weather = self.draw_version(k, at);
+        let weather = self.draw_beside(k, main.kind, at);
         Some(self.draw_shares(main.kind, weather))
     }
 
@@ -3557,10 +3576,26 @@ impl Engine {
     }
 
     /// The weather that comes at `at` beyond the plan, out of `from` (and of `out`, one of the two if that is a
-    /// mix). `first`: what a new spell begins with, if that is to be clouds. Now and then it is a sandstorm.
+    /// mix). `first`: what a new spell begins with, if that is to be clouds. Now and then it is a sandstorm. Before a
+    /// storm clouds mostly build up: then they come, and the storm waits in `rest`, the plan from there on.
     #[allow(clippy::too_many_arguments)]
-    fn draw_on(&mut self, spell: Spell, first: Option<Kind>, from: Parts, out: Kind, at: Here, since: Option<i64>) -> Option<Planned> {
-        let mut p = self.draw_flowing(spell, first, from, out, at, since)?;
+    fn draw_on(
+        &mut self,
+        spell: Spell,
+        first: Option<Kind>,
+        from: Parts,
+        out: Kind,
+        at: Here,
+        since: Option<i64>,
+        rest: &mut VecDeque<Planned>,
+    ) -> Option<Planned> {
+        let drawn = self.draw_flowing(spell, first, from, out, at, since)?;
+        if !from.main.is_sandstorm()
+            && let Some(p) = self.build_up(spell, drawn, from, at, since, rest)
+        {
+            return Some(p);
+        }
+        let mut p = self.put(spell, drawn, from, at, since);
         if !from.main.is_sandstorm() {
             return Some(if self.is_to_be_sandstorm(&p, from, at) { self.as_sandstorm(p) } else { p });
         }
@@ -3570,7 +3605,8 @@ impl Engine {
             if !wet(&p) {
                 return Some(p);
             }
-            p = self.draw_flowing(spell, first, from, out, at, since)?;
+            let drawn = self.draw_flowing(spell, first, from, out, at, since)?;
+            p = self.put(spell, drawn, from, at, since);
         }
         if wet(&p) {
             let haze = self.draw_version(Kind::Haze, at);
@@ -3608,10 +3644,10 @@ impl Engine {
 
     /// As [`Engine::draw_on`], but for the sandstorms: mostly the sky before goes over into it ([`crate::flow`]).
     #[allow(clippy::too_many_arguments)]
-    fn draw_flowing(&mut self, spell: Spell, first: Option<Kind>, from: Parts, out: Kind, at: Here, since: Option<i64>) -> Option<Planned> {
+    fn draw_flowing(&mut self, spell: Spell, first: Option<Kind>, from: Parts, out: Kind, at: Here, since: Option<i64>) -> Option<Drawn> {
         let calm = too_stormy(since, at.min);
         if let Some(drawn) = self.draw_storm(spell.kind, from, out, at, calm) {
-            return Some(self.put(spell, drawn, from, at, since));
+            return Some(drawn);
         }
         let mixed = self.draw_mixed(from.each());
         // (With one weather before it and one now there is nothing to pass on.)
@@ -3619,7 +3655,7 @@ impl Engine {
         let flows = self.rng.chance(flow::strength(spell.start_min));
         if flows && !alone && self.mixes() > 0 {
             if let Some(drawn) = self.draw_linked(spell.kind, first, from, at, mixed, calm) {
-                return Some(self.put(spell, drawn, from, at, since));
+                return Some(drawn);
             }
         }
         let k = first.or_else(|| self.draw_out_of(from, out, spell.kind, at, calm, false, Draw::Any))?;
@@ -3632,11 +3668,110 @@ impl Engine {
                 && at.air.has(kept)
                 && fits_in(kept.kind, spell.kind, at.hour, mix, calm);
             let drawn = if beside { self.join(kept, weather, true) } else { weather.into() };
-            return Some(self.put(spell, drawn, from, at, since));
+            return Some(drawn);
         }
         let mixed = if flows { mixed } else { self.draw_mixed([(weather, 1.0)].into_iter()) };
         let partner = if mixed { self.draw_partner(weather, spell.kind, at, calm, false) } else { None };
-        Some(self.put(spell, Drawn { partner, ..weather.into() }, from, at, since))
+        Some(Drawn { partner, ..weather.into() })
+    }
+
+    /// Before a storm or heavy rain (`drawn`, for `at`) clouds mostly build up ([`flow::builds_up`]): a phase of them,
+    /// alone or beside what was there, and now and then a dark overcast behind it. Then those come at `at`, and the rest
+    /// of it up to the storm goes into `rest`. `None`: it comes without, or they are there already.
+    fn build_up(
+        &mut self,
+        spell: Spell,
+        drawn: Drawn,
+        from: Parts,
+        at: Here,
+        since: Option<i64>,
+        rest: &mut VecDeque<Planned>,
+    ) -> Option<Planned> {
+        let severe = |k: Kind| k.is_stormy() || k == Kind::HeavyRain;
+        let has_them = self.versions(Kind::ScatteredClouds).any(|w| w.sort() == Some(Sort::Building));
+        let builds = |w: Weather| if has_them { w.sort() == Some(Sort::Building) } else { w.kind == Kind::ScatteredClouds };
+        let with = drawn.partner.map(|p| (p.weather, p.percent as f32 / 100.0));
+        let all = Parts { main: drawn.weather, with };
+        let storm = all.each().filter(|&(w, share)| severe(w.kind) && share >= 0.12).max_by(|a, b| a.1.total_cmp(&b.1))?.0;
+        let there = |is: &dyn Fn(Weather) -> bool| from.each().filter(|&(w, _)| is(w)).map(|(_, share)| share).sum::<f32>();
+        if there(&|w| severe(w.kind)) > 0.3 || there(&builds) > 0.1 {
+            return None;
+        }
+        let sky = from.each().max_by(|a, b| a.1.total_cmp(&b.1))?.0;
+        let odds = flow::builds_up(storm.kind, sky.kind, at.mix.lean.of_sort(Sort::Building), at.hour);
+        if self.rng.below(1_000) >= odds {
+            return None;
+        }
+        let clouds = self.draw_building(at)?;
+        // Out of steady rain or a dark overcast, only beside that.
+        let (mixes, whole) = (at.mix.mixes > 0, develops(sky.kind, clouds.kind));
+        let kept = self.as_let_in(sky, at);
+        let stays = mixes && kept.kind != clouds.kind && at.air.has(kept) && fits_in(kept.kind, spell.kind, at.hour, at.mix, false);
+        let mixed = self.draw_mixed([(clouds, 1.0)].into_iter());
+        let lasts = self.rng.between(35, 75);
+        let first = if stays && (mixed || !whole) {
+            let (percent, swing) = (self.rng.between(38, 50) as u8, self.rng.between(12, 36) as u8);
+            // (One that the spell doesn't have by itself, rain in a fair one say, isn't the stronger.)
+            let own = base_weight(spell.kind, kept.kind, at.mix) > 0;
+            let (main, weather, grows) = if own { (kept, clouds, 12) } else { (clouds, kept, -12) };
+            Drawn { partner: Some(Partner { weather, percent, swing, seed: 0 }), lasts, grows, ..main.into() }
+        } else if whole {
+            let partner = if mixed { self.draw_partner(clouds, spell.kind, at, false, true) } else { None };
+            Drawn { partner, lasts, ..clouds.into() }
+        } else {
+            return None;
+        };
+        // Some storms take their time.
+        let slowly = sky.kind.level() <= 2 && self.rng.chance(flow::by_way_of_dark(storm.kind, sky.kind, spell.kind)) && self.kinds(at.air).contains(&Kind::DarkOvercast);
+
+        // (All of it is the same spell, which goes on for as long as that takes.)
+        let (_, most) = self.tuning.variance.usual_minutes();
+        let long = Spell { end_min: spell.end_min.max(at.min + self.hours.lasting(at.min, 6 * most)), ..spell };
+        let mut p = self.put(long, first, from, at, since);
+        let mut before = VecDeque::from([p]);
+        let next = |e: &Engine, p: &Planned, since| {
+            let on = At { min: p.end_min, hour: (at.hour + ((e.hours.game_min(p.end_min) - e.hours.game_min(at.min)) / 60) as u32) % 24 };
+            (Parts::at(p.weather, p.partner, p.end_min), e.here(spell, on), stormy_since(since, p.weather.kind, p.start_min))
+        };
+        let (mut from, mut at, mut since) = next(self, &p, since);
+        if slowly {
+            let dark = self.draw_version(Kind::DarkOvercast, at);
+            let partner = (mixes && self.rng.chance(at.mix.mixes.max(40))).then(|| self.draw_shares(Kind::DarkOvercast, clouds));
+            let lasts = self.rng.between(45, 80);
+            p = self.put(long, Drawn { partner, lasts, grows: -3, ..dark.into() }, from, at, since);
+            before.push_back(p);
+            (from, at, since) = next(self, &p, since);
+        }
+        let drawn = self.beside_building(drawn, clouds, mixes);
+        let last = self.put(spell, drawn, from, at, since);
+        before.push_back(last);
+        before.iter_mut().for_each(|p| p.spell = last.spell);
+        let first = before.pop_front();
+        rest.extend(before);
+        first
+    }
+
+    /// The storm `drawn` as it comes out of `clouds` that built up: mostly it shares the sky with them, if it does
+    /// with something, and now and then also if it was to be alone.
+    fn beside_building(&mut self, drawn: Drawn, clouds: Weather, mixes: bool) -> Drawn {
+        let severe = |w: Weather| w.kind.is_stormy() || w.kind == Kind::HeavyRain;
+        match drawn.partner {
+            Some(p) if severe(p.weather) && severe(drawn.weather) => drawn,
+            Some(p) => {
+                let other = if severe(drawn.weather) { p.weather } else { drawn.weather };
+                if other.kind != clouds.kind && !self.rng.chance(flow::beside_building(other.kind)) {
+                    drawn
+                } else if severe(drawn.weather) {
+                    Drawn { partner: Some(Partner { weather: clouds, ..p }), ..drawn }
+                } else {
+                    Drawn { weather: clouds, ..drawn }
+                }
+            }
+            None if mixes && !drawn.slow && self.rng.chance(flow::STORM_KEEPS_BUILDING) => {
+                Drawn { partner: Some(self.draw_shares(drawn.weather.kind, clouds)), grows: -3, ..drawn }
+            }
+            None => drawn,
+        }
     }
 
     /// Now and then a storm or heavy rain builds up straight out of a sunny sky: it shows beside the sun and grows,
@@ -3700,7 +3835,7 @@ impl Engine {
         let weight = |k: Kind| if there(k) || !fits_in(k, kind, at.hour, mix, calm) { 0 } else { joins(kept.kind, k, kind, at.hour, mix) };
         let table: Vec<(Kind, u64)> = comes.iter().map(|&k| (k, weight(k))).collect();
         let k = first.filter(|&k| kept.kind.is_fair() && !there(k)).or_else(|| self.rng.pick(&table))?;
-        let new = self.draw_version(k, at);
+        let new = self.draw_beside(k, kept.kind, at);
         // The stronger one is one that the spell has, and of two far apart mostly the brighter.
         let new_leads = match () {
             _ if !own(k) => false,
@@ -4845,7 +4980,8 @@ mod tests {
     fn changeable_spells_have_short_sunny_breaks_and_storm_systems_none() {
         let sun = |breaks| {
             let runs = simulate_spells(shipped().with_sun(20, breaks), 32, 4000);
-            assert!(runs.iter().all(|r| r.0 != SpellKind::StormSystem || !r.1.has_open_sky()));
+            // (But for the clouds that build before a storm.)
+            assert!(runs.iter().all(|r| r.0 != SpellKind::StormSystem || !r.1.has_open_sky() || r.1 == Kind::ScatteredClouds));
             let mixed: Vec<_> = runs.iter().filter(|r| r.0 == SpellKind::Mixed).collect();
             let sunny: Vec<i64> = mixed.iter().filter(|r| r.1.is_fair()).map(|r| r.2).collect();
             // A few minutes each (the spell's end or a second kind of clear sky can add to it).
@@ -5467,7 +5603,10 @@ mod tests {
             // One that never ends is waited for only so long.
             let mut stuck = e.clone();
             let late = Look { clock_min: l.clock_min + 150, now_ms: l.now_ms + 1_000, ..l };
-            assert!(matches!(stuck.tick(&late), Act::Step { .. }));
+            // (By then the plan may have the same one again.)
+            let act = stuck.tick(&late);
+            let same = (stuck.current, stuck.partner) == (current, e.partner) && stuck.current_end_min > late.clock_min;
+            assert!(matches!(act, Act::Step { .. }) || same, "seed {seed}: {act:?}");
             // It is over, and it was no mission's: ours comes now.
             e.others_change = false;
             assert!(e.current == current && matches!(e.tick(&l), Act::Step { .. }), "seed {seed}");
@@ -6468,7 +6607,11 @@ mod tests {
             e.tick(&l);
             e.plan_days(&l);
             let sure = e.sure_min.unwrap();
-            let new_day = |e: &Engine| Vec::from_iter(e.planned.iter().filter(|p| (before..sure).contains(&p.start_min)).copied());
+            // (By when each ends: those that weren't planned may have left less of the one behind them.)
+            let new_day = |e: &Engine| {
+                let there = e.planned.iter().filter(|p| (before..sure).contains(&p.start_min));
+                Vec::from_iter(there.map(|p| (p.spell.kind, p.weather, p.partner, p.end_min)))
+            };
             let told = new_day(&e);
             let back = Look { clock_min: min + hours(4), ..l };
             assert!(sure > before && !told.is_empty() && e.go_back(saved, min, &back, false));
@@ -6566,10 +6709,11 @@ mod tests {
 
     #[test]
     fn each_weather_is_as_common_as_without_all_that() {
-        // Percent of the time, in the order of Kind::ALL, by the tables alone (1.1.0 played for 16,000 days).
+        // Percent of the time, in the order of Kind::ALL, by the tables alone (1.1.0 played for 16,000 days). But for
+        // scattered clouds, 7.2 there: the ones that build before storms come on top, and the dry weathers make room.
         #[rustfmt::skip]
         const BEFORE: [f64; 24] = [
-            12.1, 12.7, 6.7, 2.8, 0.9, 2.3, 7.2, 10.0, 2.3, 4.7, 7.3, 2.1,
+            12.1, 12.7, 6.7, 2.8, 0.9, 2.3, 9.9, 10.0, 2.3, 4.7, 7.3, 2.1,
             4.5, 3.9, 1.1, 1.1, 4.6, 4.9, 2.9, 1.9, 1.5, 1.9, 0.8, 0.1,
         ];
         let all: Vec<Planned> = (1..=4).flat_map(|seed| skies(shipped(), seed, 1_000)).collect();
@@ -6590,12 +6734,92 @@ mod tests {
         let mixed = |p: &Planned| sun(p) && kinds(p).any(storm);
         let whole = |p: &Planned| kinds(p).all(storm);
         assert!(minutes(&all, mixed) > 1.3 * minutes(&all, whole), "{} {}", minutes(&all, mixed), minutes(&all, whole));
-        // Straight out of the sun, one builds up about every nine days: some weeks none, some weeks several.
+        // Out of the sun, one builds up about every five days, mostly with a phase of clouds first: some weeks none, some weeks several.
         let only_sun = |p: &Planned| kinds(p).all(Kind::is_fair);
-        let sudden: Vec<i64> = all.windows(2).filter(|w| only_sun(&w[0]) && kinds(&w[1]).any(flow::storms)).map(|w| w[1].start_min / DAY_MIN).collect();
+        let out_of = |w: &[Planned]| only_sun(&w[0]) && kinds(&w[2]).any(flow::storms) && share_of(&w[1], builds) >= 0.1;
+        let slowly = all.windows(3).filter(|w| out_of(w)).map(|w| w[2].start_min / DAY_MIN);
+        let at_once = all.windows(2).filter(|w| only_sun(&w[0]) && kinds(&w[1]).any(flow::storms)).map(|w| w[1].start_min / DAY_MIN);
+        let (slowly, at_once): (Vec<i64>, Vec<i64>) = (slowly.collect(), at_once.collect());
+        println!("{} with clouds that build first, {} at once", slowly.len(), at_once.len());
+        assert!(slowly.len() > at_once.len() * 3 / 2 && at_once.len() > 20);
+        let sudden: Vec<i64> = slowly.into_iter().chain(at_once).collect();
         let weeks: Vec<usize> = (0..1_000 / 7).map(|week| sudden.iter().filter(|&&day| day / 7 == week).count()).collect();
         println!("{} of them; by week {weeks:?}", sudden.len());
         assert!((4_000 / 12..4_000 / 5).contains(&sudden.len()), "{}", sudden.len());
+    }
+
+    /// How much of a sky is so.
+    fn share_of(p: &Planned, is: impl Fn(Weather) -> bool) -> f64 {
+        let with = p.partner.map_or(0.0, |x| x.percent as f64 / 100.0);
+        [Some((p.weather, 1.0 - with)), p.partner.map(|x| (x.weather, with))].into_iter().flatten().filter(|x| is(x.0)).map(|x| x.1).sum()
+    }
+
+    fn builds(w: Weather) -> bool {
+        w.sort() == Some(Sort::Building)
+    }
+
+    #[test]
+    fn before_most_storms_clouds_build_up() {
+        let all: Vec<Planned> = (1..=4).flat_map(|seed| skies(shipped(), seed, 1_000)).collect();
+        let severe = |w: Weather| w.kind.is_stormy() || w.kind == Kind::HeavyRain;
+        // Those that begin, by what they are, in percent: with such clouds right before, and with a dark overcast between.
+        let begin = |is: &dyn Fn(Kind) -> bool| {
+            let of = |w: &&[Planned]| share_of(&w[2], |w| is(w.kind)) >= 0.35 && share_of(&w[1], severe) < 0.2;
+            let all: Vec<&[Planned]> = all.windows(3).filter(of).collect();
+            let part = |so: &dyn Fn(&[Planned]) -> bool| all.iter().filter(|w| so(w)).count() * 100 / all.len();
+            let dark = |w: &[Planned]| share_of(&w[1], |w| w.kind == Kind::DarkOvercast) >= 0.3 && share_of(&w[0], builds) >= 0.1;
+            (part(&|w| share_of(&w[1], builds) >= 0.1 && !dark(w)), part(&dark))
+        };
+        let thunder = begin(&|k| matches!(k, Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm));
+        let heavy = begin(&|k| k == Kind::HeavyRain);
+        let tropical = begin(&|k| matches!(k, Kind::TropicalStorm | Kind::Hurricane));
+        println!("thunder {thunder:?}, heavy rain {heavy:?}, tropical {tropical:?}");
+        assert!((55..85).contains(&thunder.0) && (35..65).contains(&heavy.0) && thunder.0 > heavy.0 + 8, "{thunder:?} {heavy:?}");
+        // The slower way is the rarer one, and is there more often before heavy rain.
+        assert!((2..15).contains(&thunder.1) && (4..20).contains(&heavy.1), "{thunder:?} {heavy:?}");
+        assert!((3..35).contains(&tropical.0), "{tropical:?}");
+        // They don't always bring one.
+        let clouds: Vec<&[Planned]> = all.windows(3).filter(|w| share_of(&w[0], builds) >= 0.2 && share_of(&w[0], severe) < 0.2).collect();
+        let storms = clouds.iter().filter(|w| w[1..].iter().any(|p| share_of(p, severe) >= 0.35)).count() * 100 / clouds.len();
+        assert!((25..80).contains(&storms), "{storms}");
+        // All of it goes on without a gap, and nobody's spell ends before its weathers do.
+        assert!(all.windows(2).all(|w| w[1].start_min == w[0].end_min || w[1].start_min == 0 || w[1].start_min < w[0].start_min));
+        assert!(all.iter().all(|p| p.end_min > p.start_min && p.fade_ms > 0));
+    }
+
+    #[test]
+    fn without_clouds_that_build_plain_ones_come_before_storms() {
+        for versions in [false, true] {
+            let t = shipped().with_mixes(0);
+            let mut e = if versions { versioned(t, 3) } else { Engine::new(t, 3, Kind::ALL.to_vec()) };
+            let l = look(0, 0, false, Holder::Nobody);
+            e.tick(&l);
+            e.plan(&l, 100 * DAY_MIN, hour_at);
+            let storms = e.planned.iter().filter(|p| p.weather.kind.is_stormy()).count();
+            let building = e.planned.iter().filter(|p| builds(p.weather)).count();
+            assert!(storms > 5 && (building > 5) == versions, "{versions}: {storms}, {building}");
+            // Plain ones do then.
+            let clouds = e.planned.iter().zip(e.planned.iter().skip(1)).filter(|(a, b)| a.weather.kind == Kind::ScatteredClouds && b.weather.kind.is_stormy());
+            let clouds = clouds.count();
+            assert!(clouds > storms / 8, "{versions}: {clouds} of {storms}");
+            assert!(e.planned.iter().all(|p| p.partner.is_none()));
+        }
+    }
+
+    #[test]
+    fn a_storm_that_waits_for_its_clouds_is_kept_in_the_plan() {
+        // The clouds may come with the storm behind them already told, also after a restart.
+        let mut e = versioned(shipped(), 11);
+        let l = look(0, 0, false, Holder::Nobody);
+        e.tick(&l);
+        e.plan(&l, PLANNED, hour_at);
+        assert!(e.planned.iter().zip(e.planned.iter().skip(1)).all(|(a, b)| a.end_min == b.start_min));
+        let told: Vec<Planned> = e.planned.iter().copied().collect();
+        let mut again = versioned(shipped(), 99);
+        assert!(again.restore(e.saved(), 0));
+        again.tick(&l);
+        again.plan(&l, PLANNED, hour_at);
+        assert_eq!(again.planned.iter().take(told.len()).copied().collect::<Vec<_>>(), told);
     }
 
     #[test]
@@ -8100,8 +8324,10 @@ mod tests {
                 wet[season] += part(|k| k.is_wet() && !k.is_stormy());
                 thunder[season] += part(Kind::is_stormy);
                 all[season] += part(|_| true);
+                // (Mostly with a phase of clouds that build in between.)
                 let light = |p: &Planned| kinds(p).all(Kind::is_fair);
-                sudden[season] += (i > 0 && light(&plan[i - 1]) && kinds(p).any(|k| k.is_stormy() || k == Kind::HeavyRain)) as usize;
+                let before = i.saturating_sub(if i > 0 && share_of(&plan[i - 1], builds) >= 0.1 { 2 } else { 1 });
+                sudden[season] += (i > 0 && light(&plan[before]) && kinds(p).any(|k| k.is_stormy() || k == Kind::HeavyRain)) as usize;
             }
         }
         let [winter, spring, summer, autumn] = std::array::from_fn(|i| (sun[i] / all[i], storms[i] / all[i], sudden[i]));
