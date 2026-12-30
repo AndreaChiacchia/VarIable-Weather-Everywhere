@@ -58,7 +58,8 @@ After a fair or light spell comes a changeable one or a storm system. A long spe
 When a weather is over, the next one is drawn in this order:
 
 1. **Spell.** If it is over too, a new one is drawn.
-2. **Storm out of the sun.** Now and then a sunny sky goes over into a storm or heavy rain within one weather.
+2. **Storm out of the sun.** Now and then a sunny sky goes over into a storm or heavy rain within one weather. A heat haze
+   does as well, and high pressure less often (`flow::brings_storms`).
 3. **Alone or mixed.** About one weather in three is a mix of two (`mixes`).
 4. **Out of the sky before.** After a mix, the next sky keeps one of its two weathers in 78 to 100% of the cases.
 5. **Which weather.** There are 24 kinds. The odds are the spell's table × the season × the hour of the day × how close
@@ -75,6 +76,10 @@ When a weather is over, the next one is drawn in this order:
 (`Sort::Building`) mostly come first, for some 10 minutes of play, and the storm waits behind them in the plan
 (`build_up`, `flow::builds_up`). In a front or a slower storm a dark overcast may come between the two. It is odds here too: most in
 summer, least in winter, more before thunder than before heavy rain, and seldom before a tropical storm.
+
+**Weathers that belong together.** Some pairs have more of their odds next to each other, others less (`flow::leads`): the sun
+and a shower under an open sky, mist and fog, a tropical storm and a hurricane. After a hurricane its storm system goes on
+for a while, and ends with that (`AFTER_HURRICANE_MIN`).
 
 The hour counts: mist towards dawn, fog overnight, haze at midday, thunderstorms in the afternoon. The
 [season](#seasons) moves the odds in steps 1, 2, 5 and 6. The rest is the same all year.
@@ -300,7 +305,7 @@ the highest temperature of each day, in °C.
 |---|---|---|
 | How likely a weather is in a spell, or by the hour | `base_weight`, `hour_percent` in `src/brain.rs` | The new shares go into the test `each_weather_is_as_common_as_without_all_that`, and `FITTED` in `src/flow.rs` is fitted by simulating until it passes. Raise `ODDS` there, which redraws the draft |
 | Which spell comes, and how often | `draw_spell_kind`, `draw_long` in `src/brain.rs` | Raise `ODDS`, simulate |
-| What follows what, mixes, storms out of the sun | `src/flow.rs`, `draw_on` and `draw_storm` in `src/brain.rs` | The same as in the first line |
+| What follows what, mixes, storms out of the sun | `src/flow.rs` (`leads` for two that belong together), `draw_on` and `draw_storm` in `src/brain.rs` | The same as in the first line |
 | What a season is like | `Climate::made_of`, `percent`, `tropics`, `Stretch` and, for the moods, `Traits` in `src/season.rs` | `examples/seasons.rs`: what it says goes into `Cycle::against_the_year`, `USUAL`, `usual_share` and `FRONTS` in `src/app/recap.rs` and the tables in `weather.md`. Raise `ODDS`. `FITTED` stays |
 | Sunrise and sunset | `sun_at` in `src/season.rs`, `src/sun.rs` | Look at the log's lines "the sun:" in the game |
 | How long weathers and fades last | `weather_minutes`, `fade_ms` in `src/brain.rs` | `examples/clock_speeds.rs` |

@@ -15,6 +15,10 @@
   come between the two. They share the sky with a storm more often, too. No other weather gives up more than about half a
   percent of the time for them. Storms take as much time as before, but are spread over a few more days: 6 in 14 instead of
   5. Today and tomorrow stay as told.
+- Weathers come in a more natural order, each still about as common as before. Showers under an open sky mostly come out of the sun
+  and leave it behind (before, one in fifteen did). Fog comes out of mist and thins into it more often. Hurricanes mostly have a tropical storm around them, where
+  four in ten had none. A summer's heat haze can end in a storm as the sun does, high pressure does so less, and heat haze
+  hardly begins at night. Today and tomorrow stay as told.
 - Half as much extra lightning and thunder as before (`extra_lightning = normal`).
 - The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
   LB and RB, and how to share the mod's log without your user name in it (#28).

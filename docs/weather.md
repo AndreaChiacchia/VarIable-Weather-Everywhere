@@ -176,11 +176,18 @@ those clouds, 45% goes over into a storm next in summer, half in autumn, a third
   dark overcast in between. A storm can come fast all the same, out of a blue sky by way of those clouds,
   and now and then it does without them. They don't always bring one either: in summer a storm comes next about
   every other time, in winter less than one time in three.
+* **Some weathers belong together.** They mostly come one after the other, and now and then they don't:
+  * a shower under an open sky comes out of the sun, and mostly goes back to it;
+  * fog thickens out of mist and thins into mist again;
+  * a hurricane has a tropical storm before or after it, or both, and is seldom the end of a storm system: that goes on
+    for some hours more and dies down with it;
+  * a summer's heat haze ends in a storm about as readily as the sun does, mostly by way of the clouds that build, and
+    under high pressure it takes about half as often.
 * **The sun beside a storm.** A storm is mostly seen over a part of the sky, together with the sun, and less often
   over the whole map.
 * **The day has a shape.** Mist gathers towards dawn and thins by day, fog forms overnight and is mostly gone
   by mid-morning (10 o'clock; about one day in 150 has some around midday), heat haze hangs over the midday
-  hours. Thunderstorms build through the afternoon and fade overnight, showers favour the morning and the
+  hours and hardly ever begins at night. Thunderstorms build through the afternoon and fade overnight, showers favour the morning and the
   afternoon, and heavy rain comes in the afternoon.
 * **Fair and light spells stay dry.** They have no rain and no storm of their own, only as a part of a mix now
   and then: a storm beside the sun, or a few drops.
