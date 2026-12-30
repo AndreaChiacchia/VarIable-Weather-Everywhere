@@ -18,10 +18,8 @@
 
 ### Fixes
 
-- After a mission with a sky of its own, Weather+ showed only a dash for the weather now. It says "Mission sky" until the
-  mod's first weather has taken over.
-- The first change after such a mission was missing from "Next 24 hours", and rain to come from the line under the
-  weather now.
+- After a mission with a sky of its own, the first change was missing from "Next 24 hours" in Weather+, and rain to come
+  from the line under the weather now.
 
 ## 1.2.0 (29 December 2026)
 

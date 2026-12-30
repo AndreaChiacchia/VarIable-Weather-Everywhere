@@ -598,7 +598,8 @@ pub const GAME_TYPE_NAMES: &[&str] = &[
     "am_highpressure_cooln_w", "am_highpressure_cooln_sp", "am_clear_cooln_w",
 ];
 
-/// The game's types for certain missions. What each looks like isn't known, so the mod makes none of its weathers of them.
+/// The game's types for certain missions. What each looks like isn't known, so they only have a name
+/// for the log.
 const MISSION_TYPE_NAMES: [&str; 13] = [
     "am_mission_stealsafe", "am_mission_confront", "am_mission_escort", "am_mission_escortmb", "am_mission_wheelchair",
     "am_mission_launchparty", "am_mission_penthouse", "am_mission_confront02", "am_mission_confront03", "am_mission_kidnap",
@@ -607,11 +608,6 @@ const MISSION_TYPE_NAMES: [&str; 13] = [
 
 fn mission_type_name(h: u32) -> Option<&'static str> {
     MISSION_TYPE_NAMES.into_iter().find(|n| joaat(n) == h)
-}
-
-/// Whether this is one of the game's own skies for certain missions.
-pub fn is_mission_type(h: u32) -> bool {
-    mission_type_name(h).is_some()
 }
 
 fn type_name(h: u32) -> Option<&'static str> {
@@ -4298,9 +4294,8 @@ mod tests {
         // The one that one of Andrea's missions left, and all of them: named, and none of the mod's weathers.
         assert_eq!(hash_name(0x8547_D6E5), "am_mission_escortmb");
         for n in MISSION_TYPE_NAMES {
-            assert!(is_mission_type(joaat(n)) && Kind::of_sky(joaat(n)).is_none(), "{n}");
+            assert!(hash_name(joaat(n)) == n && Kind::of_sky(joaat(n)).is_none(), "{n}");
         }
-        assert!(!is_mission_type(joaat("am_clear")) && !is_mission_type(0));
     }
 
     #[test]

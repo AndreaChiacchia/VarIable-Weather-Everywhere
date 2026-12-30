@@ -1462,7 +1462,6 @@ impl Runtime {
             moon,
             wind: wind.filter(|v| (0.0..200.0).contains(v)).map(|v| (v * if metric { 3.6 } else { 2.237 }).round() as u32),
             whose,
-            mission_sky: sky.is_none() && brain::is_mission_type(shown),
             sky,
             spans,
             end,

@@ -316,8 +316,6 @@ fn time(c: &mut Canvas, t: &Time, x: f32, y: f32, line: f32, size: f32, w: Weigh
 struct Hero<'a> {
     label: &'a str,
     sky: Option<&'a Sky>,
-    /// What stands in place of the degrees, where a mission's own sky has none.
-    instead: Option<&'static str>,
     /// The in-game minute it is of.
     at: i64,
     night: bool,
@@ -332,10 +330,7 @@ impl Hero<'_> {
         let lines = !self.line.is_empty();
         let (up, words, icon) = if lines { (40.0, 206.0, (54.0, 148.0)) } else { (50.0, 222.0, (66.0, 148.0)) };
         c.text(self.label, 28.0, y + 16.0, 32.0, 26.0, Weight::Medium, Align::Left);
-        match self.instead {
-            Some(name) => c.text_in(&[name], WIDTH as f32 - 56.0, 28.0, y + up, 156.0, 52.0, Weight::Bold),
-            None => _ = c.text(&degrees(self.sky, self.at), 20.0, y + up, 156.0, 156.0, Weight::Regular, Align::Left),
-        }
+        c.text(&degrees(self.sky, self.at), 20.0, y + up, 156.0, 156.0, Weight::Regular, Align::Left);
         if let Some(sky) = self.sky {
             c.icon(sky.icon(self.night), WIDTH as f32 - 28.0 - icon.1, y + icon.0, icon.1);
         }
@@ -361,10 +356,6 @@ fn times(c: &mut Canvas, y: f32, r: &Report, all: &[(Time, i64, Option<&Sky>)]) 
         c.fading_card(x, y + 50.0, wide, 156.0, ROUND, glass(0.17));
         if let Some(sky) = sky {
             c.icon(sky.icon(r.night(*min)), middle - 33.0, y + 68.0, 66.0);
-        }
-        if r.mission_sky_at(*min) {
-            c.text(r.language.say("Mission", "Missione"), middle, y + 50.0, 156.0, 18.0, Weight::Bold, Align::Middle);
-            continue;
         }
         let known = sky.is_some();
         c.text(&degrees(*sky, *min), middle + if known { 3.0 } else { 0.0 }, y + 146.0, 34.0, 28.0, Weight::Bold, Align::Middle);
@@ -493,7 +484,6 @@ fn first_page(r: &Report) -> Layout<'_> {
     let hero = Hero {
         label: l.say("Now", "Adesso"),
         sky: r.sky.as_ref(),
-        instead: r.mission_name(),
         at: r.now,
         night: r.night(r.now),
         words: r.sky.as_ref().map_or(Vec::new(), |s| vec![s.shares(l), s.short_shares(l)]),
@@ -746,7 +736,7 @@ fn no_weather<'a>() -> Layout<'a> {
 mod tests {
     use super::super::outlook::Chances;
     use super::super::recap::tests::{SUMMER, recap};
-    use super::super::report::tests::{NOW, after_a_mission, in_season, stormy, with, with_days};
+    use super::super::report::tests::{NOW, in_season, stormy, with, with_days};
     use super::super::report::{DAYS, Seasons, Whose};
     use super::*;
     use crate::season::{Cycle, First};
@@ -786,22 +776,6 @@ mod tests {
         assert_eq!(cards(&hurricane), [Card::Warning, Card::Rain, Card::Hours, Card::Days]);
         assert_eq!(cards(&Report { spans: Vec::new(), ..stormy() }), []);
         assert_eq!(cards(&in_season(stormy(), Season::Summer, 10)), [Card::Rain, Card::Hours, Card::Days, Card::Season]);
-    }
-
-    #[test]
-    fn a_missions_own_sky_is_told_as_one() {
-        use Kind::*;
-        for (language, page) in [Language::English, Language::Italian].into_iter().flat_map(|l| [Page::Now, Page::Rain, Page::Hours, Page::Temperature].map(|p| (l, p))) {
-            let left = Report { language, ..after_a_mission(&[(48, HighPressure), (247, ScatteredClouds), (900, Rain)]) };
-            let dash = Report { mission_sky: false, ..left.clone() };
-            let differs = shown(&left, at(page, Card::Rain)).0 != shown(&dash, at(page, Card::Rain)).0;
-            assert_eq!(differs, matches!(page, Page::Now | Page::Temperature), "{page:?}");
-        }
-        // Its name fits in one line, and large.
-        let font = Font::new().unwrap();
-        let c = Canvas::new(&font, 8, 8).unwrap();
-        assert_eq!(c.fitting("Mission sky", 456.0, 46.0, Weight::Bold), Some(46.0));
-        assert_eq!(c.fitting("Cielo della missione", 456.0, 46.0, Weight::Bold), Some(46.0));
     }
 
     #[test]

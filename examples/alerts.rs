@@ -90,7 +90,6 @@ fn main() {
             seasons: None,
             wind: None,
             whose: Whose::Mod,
-            mission_sky: false,
             sky: spans.first().and_then(|s| s.sky.clone()),
             spans,
             end,

@@ -50,7 +50,7 @@ pub(super) fn temperature_page(r: &Report) -> Layout<'_> {
         Some(sky) if first.is_empty() => vec![sky.shares(l), sky.short_shares(l)],
         _ => vec![first],
     };
-    let hero = Hero { label: l.say("Now", "Adesso"), sky: r.sky.as_ref(), instead: r.mission_name(), at: r.now, night: r.night(r.now), words, line };
+    let hero = Hero { label: l.say("Now", "Adesso"), sky: r.sky.as_ref(), at: r.now, night: r.night(r.now), words, line };
     page.add(0.0, 294.0, None, move |c, y| hero.paint(c, y, 294.0));
     let Some((high, low)) = ends(&all) else {
         no_forecast(&mut page, l);

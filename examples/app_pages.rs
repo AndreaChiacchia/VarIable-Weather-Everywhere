@@ -93,7 +93,6 @@ mod linux {
             seasons: None,
             wind: Some(24),
             whose: Whose::Mod,
-            mission_sky: false,
             sky: spans[0].sky.clone(),
             spans,
             end: over + (DAYS - 1) * DAY,
@@ -208,7 +207,7 @@ mod linux {
         // As it was after one of Andrea's missions: its sky is still there, and the first change is on its way.
         let mut left = report(8 * 60 + 58, &[(0, Clear, None, 25), (48, HighPressure, None, 26), (247, ScatteredClouds, Some((Sunny, 40)), 31), (311, Sunny, None, 32), (900, Rain, None, 25)]);
         left.spans[0].sky = None;
-        let left = Report { whose: Whose::Game, sky: None, mission_sky: true, ..left };
+        let left = Report { whose: Whose::Game, sky: None, ..left };
 
         // Every kind, and two that came the day before.
         let samples = Alerts::samples(&storm);
