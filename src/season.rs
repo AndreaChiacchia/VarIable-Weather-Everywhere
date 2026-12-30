@@ -836,7 +836,7 @@ fn hurricane_time(of_year: f64) -> f64 {
 /// hurricane about every 85 (`examples/seasons.rs` tells how many there are).
 fn tropics(of_year: f64, busy: Trait) -> [(Kind, f64); 2] {
     let much = |by: f64| hurricane_time(of_year) * busy.by(by).exp();
-    [(Kind::TropicalStorm, 0.68 + 1.4 * much(1.0)), (Kind::Hurricane, 2.2 + 31.0 * much(1.8))].map(|(k, times)| (k, times.ln()))
+    [(Kind::TropicalStorm, 0.6 + 1.8 * much(1.0)), (Kind::Hurricane, 1.0 + 31.0 * much(1.8))].map(|(k, times)| (k, times.ln()))
 }
 
 /// How common each weather is, in percent of what the spells have, in the order of [`Kind::ALL`], and each sort of its
@@ -1127,7 +1127,7 @@ mod tests {
             // (The way an axis goes: the middle is the likeliest.)
             let mean = |i: usize| (-100..=100).map(|x| x as f64 / 100.0).map(|x| odds(x, i) * (1.0 - x.abs())).sum::<f64>() / 100.0;
             let of = |by: [f64; 2]| by[0] + by[1] * hurricane_time(of_year);
-            assert!((mean(0) / of([0.68, 1.4]) - 1.0).abs() < 0.01 && (mean(1) / of([2.2, 31.0]) - 1.0).abs() < 0.01);
+            assert!((mean(0) / of([0.6, 1.8]) - 1.0).abs() < 0.01 && (mean(1) / of([1.0, 31.0]) - 1.0).abs() < 0.01);
             assert!(odds(0.7, 1) > odds(-0.7, 1) * 4.0);
         }
     }
@@ -1254,9 +1254,9 @@ mod tests {
         for day in 0..56 {
             let odds = |busy: f64| tropics(c.at(day * DAY, DAY).of_year(), Trait(busy, 1.0)).map(|(_, odds)| odds);
             let [storm, hurricane] = odds(0.0);
-            assert!(storm > -0.4 && storm < 0.8 && hurricane > 0.7 && hurricane < 3.6);
+            assert!(storm > -0.6 && storm < 0.9 && hurricane > -0.1 && hurricane < 3.6);
             // Also in the quietest year.
-            assert!(odds(-1.0).iter().all(|&odds| odds > -0.4) && odds(1.0)[1] < 5.2);
+            assert!(odds(-1.0).iter().all(|&odds| odds > -0.6) && odds(1.0)[1] < 5.2);
             if hurricane > most.0 {
                 most = (hurricane, day);
             }
