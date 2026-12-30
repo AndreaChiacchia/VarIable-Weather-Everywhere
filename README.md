@@ -215,6 +215,7 @@ while the game is closed.
 | `fades` | `varied` | How long a change takes: `varied` (2.5 to 24 minutes, a typical one about 6) or `even` (always 45 to 90 seconds). |
 | `mixes` | `33` | Percent of the weathers that are a mix of two. `0`: none. |
 | `hurricanes` | `1` | Now and then a hurricane in a storm system: with the seasons about one in 85 hours of play. |
+| `extra_lightning` | `normal` | Lightning and thunder that the mod adds to the game's own in a storm: `off`, `low`, `normal` or `high` (as it was up to 1.2.0). It doesn't change how often storms come. |
 | `seasons` | `1` | The mod's own [seasons][seasons]. `0`: the same odds all year. |
 | `season_days` | `14` | How many in-game days a season lasts, 4 to 120. |
 | `first_season` | `chapter` | The one it begins with: that of your `chapter`, `winter`, `spring`, `summer`, `autumn` or `random`. Changing it begins the year anew. |

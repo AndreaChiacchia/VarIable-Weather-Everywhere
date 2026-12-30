@@ -180,7 +180,7 @@ pub struct Runtime {
     held_under_mix: Option<i32>,
     mixes_given_up_logged: bool,
     tour: Option<Tour>,
-    /// Lightning: how long until the next flash (real ms, of a sky that is all thunder), and when that
+    /// Lightning: how long until the next flash (real ms, of a sky that is all thunder, at the highest pace), and when that
     /// was last counted.
     flash_in: Option<f32>,
     flash_counted: u64,
@@ -649,7 +649,7 @@ impl Runtime {
         self.possible = can_step && can_hold && can_clear && can_check && can_clock;
         if self.possible {
             log!(
-                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; long spells {}; variance {}; fades {}; {}% of the weathers a mix{}",
+                "weather spells: {}% fair, {}% light, the rest changeable or storm systems; sunny breaks {}; spells of {} to {} minutes of play; long spells {}; variance {}; fades {}; {}% of the weathers a mix; extra lightning {}{}",
                 self.cfg.fair_share,
                 self.cfg.light_share,
                 self.cfg.sunny_breaks.name(),
@@ -659,6 +659,7 @@ impl Runtime {
                 self.cfg.variance.name(),
                 self.cfg.fades.name(),
                 self.cfg.mixes,
+                self.cfg.extra_lightning.name(),
                 if self.fast() { "; DEVELOPMENT FAST CLOCK: the weather runs twice as fast" } else { "" }
             );
             log!(
@@ -1936,12 +1937,12 @@ impl Runtime {
         true
     }
 
-    /// Lightning while a thundery weather of the mod's is up: now and then in plain thunder, close
-    /// together in a thunderstorm, a tropical storm or a hurricane. In a mix as much less often as there
-    /// is less of it.
+    /// Extra lightning while a thundery weather of the mod's is up, on top of the game's own: now and then
+    /// in plain thunder, close together in a thunderstorm, a tropical storm or a hurricane. In a mix as much
+    /// less often as there is less of it. With `extra_lightning = off` the mod does nothing here.
     fn lightning(&mut self, l: &Look) {
-        let thunder = self.weather.as_ref().and_then(|w| w.thunder(l.now_ms));
-        let Some((k, share)) = thunder.filter(|_| !l.busy && !l.quiet && self.n.has(id::FORCE_LIGHTNING_FLASH)) else {
+        let thunder = self.weather.as_ref().and_then(|w| w.thunder(l.now_ms)).zip(self.cfg.extra_lightning.pace());
+        let Some(((k, share), pace)) = thunder.filter(|_| !l.busy && !l.quiet && self.n.has(id::FORCE_LIGHTNING_FLASH)) else {
             self.flash_in = None;
             return;
         };
@@ -1949,7 +1950,7 @@ impl Runtime {
         let some = (l.now_ms.wrapping_mul(2_654_435_761) % spread) as f32;
         let since = l.now_ms.saturating_sub(std::mem::replace(&mut self.flash_counted, l.now_ms)) as f32;
         // The first flash comes sooner than the next ones.
-        let left = self.flash_in.map_or(least as f32 / 2.0 + some, |left| left - since * share);
+        let left = self.flash_in.map_or(least as f32 / 2.0 + some, |left| left - since * share * pace);
         self.flash_in = Some(left);
         if left <= 0.0 {
             // SAFETY: no arguments.

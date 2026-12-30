@@ -24,7 +24,7 @@ fn groups(page: Page, l: Language) -> Vec<(&'static str, usize)> {
         Page::WeatherSettings => vec![
             (l.say("Seasons", "Stagioni"), 4),
             (l.say("How much sun", "Quanto sole"), 3),
-            (l.say("Now and then", "Ogni tanto"), 2),
+            (l.say("Now and then", "Ogni tanto"), 3),
             (l.say("Changes", "Cambiamenti"), 5),
         ],
         _ => vec![
@@ -48,6 +48,7 @@ const fn name(s: Setting, l: Language) -> &'static str {
         Setting::SunnyBreaks => l.say("Sunny breaks", "Schiarite"),
         Setting::LongSpells => l.say("Long spells", "Periodi lunghi"),
         Setting::Hurricanes => l.say("Hurricanes", "Uragani"),
+        Setting::ExtraLightning => l.say("Extra lightning", "Fulmini extra"),
         Setting::Variance => l.say("How often", "Frequenza"),
         Setting::Mixes => l.say("Mixed weathers", "Tempo misto"),
         Setting::Fades => l.say("Speed", "Velocità"),
@@ -99,6 +100,8 @@ fn hint(s: Setting, c: &Config, l: Language) -> String {
         (Setting::LongSpells, "rare") => one("About every 10 days, rain, grey skies or sun stay for a day or so.", "Ogni 10 giorni circa, pioggia, grigio o sole durano circa un giorno."),
         (Setting::LongSpells, _) => one("About every 4 days, rain, grey skies or sun stay for a day or so.", "Ogni 4 giorni circa, pioggia, grigio o sole durano circa un giorno."),
         (Setting::Hurricanes, _) => one("Now and then a hurricane when the weather is stormy.", "Ogni tanto un uragano quando il tempo è burrascoso."),
+        (Setting::ExtraLightning, "off") => one("Only the game's own lightning and thunder.", "Solo i fulmini e i tuoni del gioco."),
+        (Setting::ExtraLightning, _) => one("Lightning and thunder on top of the game's own while a storm is there.", "Fulmini e tuoni in più, oltre a quelli del gioco, durante i temporali."),
         (Setting::Variance, "low") => one("A weather lasts 12 to 32 minutes of play. Few storms.", "Un tempo dura da 12 a 32 minuti di gioco. Pochi temporali."),
         (Setting::Variance, "medium") => one("A weather lasts 10 to 28 minutes of play. Some storms.", "Un tempo dura da 10 a 28 minuti di gioco. Qualche temporale."),
         (Setting::Variance, "high") => one("A weather lasts 8 to 24 minutes of play. Storms come often.", "Un tempo dura da 8 a 24 minuti di gioco. Temporali frequenti."),
@@ -168,6 +171,9 @@ fn value(s: Setting, c: &Config, l: Language, metric: bool) -> String {
     };
     match (s, v.as_str()) {
         (Setting::SunnyBreaks, "off") => l.say("None", "Nessuna"),
+        (Setting::ExtraLightning, "off") => l.say("Off", "Disattivati"),
+        (Setting::ExtraLightning, "low") => l.say("Low", "Pochi"),
+        (Setting::ExtraLightning, "high") => l.say("High", "Molti"),
         _ => word,
     }
     .into()

@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### Features
+
+- A setting for the lightning and thunder that the mod adds to the game's own in a storm: `extra_lightning`, also in the
+  settings of Weather+. `off` adds none and leaves it all to the game, `high` is as it was. How often storms come stays
+  the same.
+
 ### Improvements
 
+- Half as much extra lightning and thunder as before (`extra_lightning = normal`).
 - The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
   LB and RB, and how to share the mod's log without your user name in it (#28).
 - The ZIP of a release is built from exactly the versions in `Cargo.lock`, and GitHub's key is only there for the step

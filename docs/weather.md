@@ -175,10 +175,21 @@ or a late one is up to 9 days off.
   summer and autumn, whose own are the warmest, those come most. The cool ones keep together in spells of cooler air,
   most of the spells in winter and one in seven in summer. Some are rare or have [their hours](#the-rarer-versions).
   How likely each weather is stays the same (`seasonal`). [Their names](#names-of-the-weathers) are below.
-* **Lightning.** Thundery weathers add flashes, each at its own pace: now and then in plain thunder,
-  closer together in thunder and lightning, and close and steady in a thunderstorm, a tropical storm
-  or a hurricane. They start and stop halfway through a fade. In a mix they come further apart, the
-  smaller the thundery share.
+* **Extra lightning.** In thundery weathers the mod adds flashes to the game's own, each weather at its own
+  pace: now and then in plain thunder, closer together in thunder and lightning, and close and steady in a
+  thunderstorm, a tropical storm or a hurricane. They start and stop halfway through a fade. In a mix they come
+  further apart, the smaller the thundery share. `extra_lightning` sets how many there are. On average one comes
+  every so many seconds:
+
+  | | `low` | `normal` | `high` (up to 1.2.0) |
+  |---|---|---|---|
+  | Thunder | 152 | 76 | 38 |
+  | Thunder and lightning | 88 | 44 | 22 |
+  | Tropical storm | 68 | 34 | 17 |
+  | Hurricane | 52 | 26 | 13 |
+  | Thunderstorm | 48 | 24 | 12 |
+
+  With `off` the mod adds none, and there is only the game's own lightning. How often storms come stays the same.
 
 The game doesn't thicken the sky everywhere at once. It spreads the clouds of the new weather over its
 whole map in a fixed order, and the rain falls from the clouds there are. That takes exactly as long as
@@ -364,7 +375,7 @@ it, and Accept goes to its next value, or turns it on and off.
 
 | List | What is in it |
 |---|---|
-| Weather | The seasons, how long they are, which is the first, and whether sunrise and sunset go by them; the time in sunny spells and in sun and clouds, sunny breaks, long spells, hurricanes, how often the weather changes, mixes, how fast it changes, more versions of each weather, and whether it moves on while you sleep |
+| Weather | The seasons, how long they are, which is the first, and whether sunrise and sunset go by them; the time in sunny spells and in sun and clouds, sunny breaks, long spells, hurricanes, extra lightning, how often the weather changes, mixes, how fast it changes, more versions of each weather, and whether it moves on while you sleep |
 | Alerts | All of them on or off, how they look, a switch for each kind, and from how many degrees on heat is told |
 
 * **They count without a restart.** For the weather that means the days that may still change: today and
