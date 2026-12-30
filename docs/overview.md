@@ -74,8 +74,10 @@ When a weather is over, the next one is drawn in this order:
 
 **Clouds that build before a storm.** If what was drawn begins a storm or heavy rain, scattered clouds that build
 (`Sort::Building`) mostly come first, for some 10 minutes of play, and the storm waits behind them in the plan
-(`build_up`, `flow::builds_up`). In a front or a slower storm a dark overcast may come between the two. It is odds here too: most in
-summer, least in winter, more before thunder than before heavy rain, and seldom before a tropical storm.
+(`build_up`, `flow::builds_up`). It gets darker as it gets close: right before a storm those clouds mostly share the sky with a dark
+overcast, in a front or a slower storm that may be there alone, and a quick storm has one short phase of clouds
+(`flow::before_a_storm`). Now and then all that goes by without a storm (`flow::passes_by`). It is odds here too: most in
+summer, least in winter, more before thunder than before heavy rain. Tropical storms build out of them as well.
 
 **Weathers that belong together.** Some pairs have more of their odds next to each other, others less (`flow::leads`): the sun
 and a shower under an open sky, mist and fog, a tropical storm and a hurricane. After a hurricane its storm system goes on
@@ -150,12 +152,12 @@ A mix counts for both of its weathers, by their shares.
 
 | Share of the time | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Sunny, clear, high pressure | 43% | 34% | 34% | 25% | 34% |
-| Clouds and haze | 22% | 26% | 25% | 19% | 23% |
-| Overcast | 17% | 16% | 13% | 19% | 16% |
+| Sunny, clear, high pressure | 43% | 33% | 34% | 25% | 33% |
+| Clouds and haze | 22% | 26% | 25% | 19% | 24% |
+| Overcast | 17% | 16% | 14% | 19% | 17% |
 | Mist and fog | 4.5% | 3% | 1.5% | 4% | 3.5% |
 | Drizzle and showers | 6% | 11% | 9% | 13% | 10% |
-| Rain and heavy rain | 5% | 6% | 8% | 11% | 7% |
+| Rain and heavy rain | 5% | 6% | 7% | 11% | 7% |
 | Thunder and storms | 2.5% | 4.5% | 10% | 9% | 6.5% |
 
 | Of a season's 14 days | Winter | Spring | Summer | Autumn | Year |
@@ -167,16 +169,16 @@ A mix counts for both of its weathers, by their shares.
 
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Hours of rain a day | 3½ | 5½ | 7 | 8½ | 6 |
-| Thunder and storms with building clouds before them | 59% | 75% | 79% | 68% | 73% |
-| Heavy rain with building clouds before it | 34% | 59% | 66% | 52% | 55% |
-| Storms and heavy rain straight out of the sun, in a season | 0.7 | 0.7 | 1 | 0.7 | 0.8 |
+| Hours of rain a day | 3½ | 5½ | 6½ | 8 | 6 |
+| Thunder and storms with building clouds before them | 60% | 75% | 78% | 69% | 73% |
+| Heavy rain with building clouds before it | 34% | 57% | 66% | 50% | 54% |
+| Storms and heavy rain straight out of the sun, in a season | 0.7 | 0.7 | 0.9 | 0.7 | 0.8 |
 | Days with fog | 6% | 5% | 2% | 8% | 5% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 116 | 81 | 31 | 27 | 44 |
-| Hours of play from one hurricane to the next | 410 | 320 | 51 | 45 | 84 |
+| Hours of play from one tropical storm to the next | 119 | 85 | 32 | 27 | 45 |
+| Hours of play from one hurricane to the next | 460 | 340 | 52 | 46 | 86 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 7% | 8% | 40% | 45% | 25% |
+| Seasons with a hurricane | 6% | 8% | 40% | 44% | 25% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |

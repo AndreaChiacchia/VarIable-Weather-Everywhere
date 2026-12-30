@@ -10,15 +10,16 @@
 
 ### Improvements
 
-- Before most storms big clouds build up now (the game's "convection" clouds): before about three thunderstorms in four, a bit
-  less often before heavy rain, most in summer. Before, it was one in fifty. In a front or a slower storm a dark overcast may
-  come between the two. They share the sky with a storm more often, too. No other weather gives up more than about half a
-  percent of the time for them. Storms take as much time as before, but are spread over a few more days: 6 in 14 instead of
-  5. Today and tomorrow stay as told.
-- Weathers come in a more natural order, each still about as common as before. Showers under an open sky mostly come out of the sun
-  and leave it behind (before, one in fifteen did). Fog comes out of mist and thins into it more often. Hurricanes mostly have a tropical storm around them, where
-  four in ten had none. A summer's heat haze can end in a storm as the sun does, high pressure does so less, and heat haze
-  hardly begins at night. Today and tomorrow stay as told.
+- Before most storms big clouds build up now (the game's "convection" clouds): before about three thunderstorms in four and
+  seven tropical storms in ten, and before half of all heavy rain. It was one in fifty. It gets darker as a storm gets close: the
+  clouds mix with a dark overcast, in all shares, and before slower storms it may close in altogether. Quick storms have one
+  short phase of clouds, and often the clouds just fade without a storm. Storms take as much time as before, but are spread
+  over a few more days: 6 in 14 instead of 5. Today and tomorrow stay as told.
+- Weathers come in a more natural order, each still about as common as before. Showers under an open sky mostly come out of the
+  sun, and it is back more often after them (before, one in sixteen came out of it). Fog comes with mist before or after it far
+  more often. Hurricanes mostly grow out of a tropical storm and die down into one; four in ten had none near them. A summer's
+  heat haze can end in a storm as the sun does, high pressure does so less, and heat haze hardly begins at night. Today and
+  tomorrow stay as told.
 - Half as much extra lightning and thunder as before (`extra_lightning = normal`).
 - The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
   LB and RB, and how to share the mod's log without your user name in it (#28).

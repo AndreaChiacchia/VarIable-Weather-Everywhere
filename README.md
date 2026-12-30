@@ -30,7 +30,8 @@ there.
 * You get [alerts](#alerts) before rain, storms, heat or fog, and hours before a hurricane.
 * The app also lists the [best moments](#best-moments) of the day, like a good sunset or a clear night for stargazing.
 * Weather changes slowly. Clouds usually build up before it rains, and a typical change takes about 6 minutes of play. Before
-  a storm you mostly see big clouds building up, though now and then one comes straight out of a blue sky.
+  a storm you mostly see big clouds building up and the sky getting darker, though now and then one comes straight out of a
+  blue sky, and sometimes the clouds just fade.
 * It uses all 139 weathers the game has for free roam, plus its sandstorm. About one in three is a mix of two, for example
   a storm over part of the sky with the sun next to it.
 * The weather moves on when you sleep, and it picks up where it was when you load a save or restart the game.
