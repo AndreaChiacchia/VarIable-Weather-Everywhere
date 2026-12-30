@@ -1,6 +1,6 @@
 //! `WeatherEvolved.ini`, beside the DLL: read at start, written with the defaults when missing.
 
-use crate::brain::{Fades, Kind, LongSpells, MOST_SPELL_MINUTES, Partner, SunnyBreaks, Variance, Weather};
+use crate::brain::{ExtraLightning, Fades, Kind, LongSpells, MOST_SPELL_MINUTES, Partner, SunnyBreaks, Variance, Weather};
 use crate::season;
 
 /// Which alerts the phone shows of the weather to come (PengVIn), and how.
@@ -87,6 +87,8 @@ pub struct Config {
     /// Percent of the weathers that are a mix of two.
     pub mixes: u64,
     pub hurricanes: bool,
+    /// Flashes on top of the game's own in thundery weathers.
+    pub extra_lightning: ExtraLightning,
     /// The mod's own seasons: the odds and the versions of the weathers go by the time of the year.
     pub seasons: bool,
     /// In-game days that each of them lasts.
@@ -163,6 +165,7 @@ impl Default for Config {
             fades: Fades::Varied,
             mixes: 33,
             hurricanes: true,
+            extra_lightning: ExtraLightning::Normal,
             seasons: true,
             season_days: 14,
             first_season: season::First::Chapter,
@@ -273,6 +276,15 @@ mixes = 33
 
 ; 1 = now and then a hurricane in a storm system: with the seasons about one in 85 hours of play.
 hurricanes = 1
+
+; Flashes of lightning, with their thunder, that the mod adds while the weather is thundery. The game
+; has its own there too.
+;   off    = the mod adds none: only the game's own
+;   low    = one in about 2.5 minutes in plain thunder, 50 seconds in a thunderstorm
+;   normal = twice as many: 75 and 25 seconds
+;   high   = twice as many again: 40 and 12 seconds, as it always was up to 1.2.0
+; It changes nothing about how often storms come.
+extra_lightning = normal
 
 ; 1 = the mod's own seasons: winter, spring, summer and autumn follow each other. Every weather stays
 ; possible in all of them, only the odds shift:
@@ -515,6 +527,7 @@ pub fn set(c: &mut Config, key: &str, v: &str) -> Option<bool> {
             None => v.trim_end_matches('%').trim().parse::<u64>().ok().filter(|&p| p <= 100).map(|p| c.mixes = p).is_some(),
         },
         "hurricanes" => flag(v).map(|b| c.hurricanes = b).is_some(),
+        "extra_lightning" => ExtraLightning::parse(v).map(|x| c.extra_lightning = x).is_some(),
         "seasons" => flag(v).map(|b| c.seasons = b).is_some(),
         "season_days" => v.parse::<u32>().ok().filter(|d| season::DAYS.contains(d)).map(|d| c.season_days = d).is_some(),
         "first_season" => season::First::parse(v).map(|x| c.first_season = x).is_some(),
@@ -694,7 +707,7 @@ mod tests {
     fn values_are_read() {
         let mut p = Vec::new();
         let c = parse(
-            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nfades = Even\nspell_minutes_max = 72\nlong_spells = Sometimes\nschedule = 0\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
+            "[weather]\nvariance = Extreme ; storms\nfair_share=35\nlight_share = 15\nsunny_breaks = Many\nfades = Even\nspell_minutes_max = 72\nlong_spells = Sometimes\nextra_lightning = High\nschedule = 0\n[dev]\ndev = 1\nkey_storm = F7\nstorm = rain\nkey_next_weather=0x6B\n",
             &mut p,
         );
         assert!(p.is_empty(), "{p:?}");
@@ -704,6 +717,7 @@ mod tests {
         assert_eq!(c.fades, Fades::Even);
         assert_eq!(c.spell_minutes_max, 72);
         assert_eq!(c.long_spells, LongSpells::Sometimes);
+        assert_eq!(c.extra_lightning, ExtraLightning::High);
         assert!(!c.schedule);
         assert!(c.dev);
         assert_eq!(c.key_storm, 0x76);
@@ -760,14 +774,15 @@ mod tests {
     #[test]
     fn bad_values_keep_defaults_and_say_so() {
         let mut p = Vec::new();
-        let c = parse("variance = wild\nfair_share = 140\nsunny_breaks = 7\nlong_spells = 9\nfades = slow\nfoo = 1\nnonsense\nstorm = sunny\n", &mut p);
+        let c = parse("variance = wild\nfair_share = 140\nsunny_breaks = 7\nlong_spells = 9\nfades = slow\nextra_lightning = lots\nfoo = 1\nnonsense\nstorm = sunny\n", &mut p);
         assert_eq!(c.variance, Variance::High);
         assert_eq!(c.fair_share, 25);
         assert_eq!(c.sunny_breaks, SunnyBreaks::Normal);
         assert_eq!(c.long_spells, LongSpells::Rare);
         assert_eq!(c.fades, Fades::Varied);
+        assert_eq!(c.extra_lightning, ExtraLightning::Normal);
         assert_eq!(c.storm_kind, Kind::TropicalStorm);
-        assert_eq!(p.len(), 8, "{p:?}");
+        assert_eq!(p.len(), 9, "{p:?}");
         let mut p = Vec::new();
         let c = parse("spell_minutes_min = 10\nspell_minutes_max = 5\n", &mut p);
         assert_eq!((c.spell_minutes_min, c.spell_minutes_max), (10, 10));

@@ -18,6 +18,7 @@ pub enum Setting {
     SunnyBreaks,
     LongSpells,
     Hurricanes,
+    ExtraLightning,
     Variance,
     Mixes,
     Fades,
@@ -58,7 +59,7 @@ const HEATS: std::ops::RangeInclusive<i32> = 20..=42;
 
 impl Setting {
     /// Those of the weather and those of the alerts, in the order the phone has them.
-    pub const WEATHER: [Setting; 14] = [
+    pub const WEATHER: [Setting; 15] = [
         Setting::Seasons,
         Setting::SeasonDays,
         Setting::FirstSeason,
@@ -68,6 +69,7 @@ impl Setting {
         Setting::SunnyBreaks,
         Setting::LongSpells,
         Setting::Hurricanes,
+        Setting::ExtraLightning,
         Setting::Variance,
         Setting::Mixes,
         Setting::Fades,
@@ -114,6 +116,7 @@ impl Setting {
             Setting::SunnyBreaks => "sunny_breaks",
             Setting::LongSpells => "long_spells",
             Setting::Hurricanes => "hurricanes",
+            Setting::ExtraLightning => "extra_lightning",
             Setting::Variance => "variance",
             Setting::Mixes => "mixes",
             Setting::Fades => "fades",
@@ -185,6 +188,7 @@ impl Setting {
             Setting::LightShare => c.light_share.to_string(),
             Setting::SunnyBreaks => c.sunny_breaks.name().into(),
             Setting::LongSpells => c.long_spells.name().into(),
+            Setting::ExtraLightning => c.extra_lightning.name().into(),
             Setting::Variance => c.variance.name().into(),
             Setting::SeasonDays => c.season_days.to_string(),
             Setting::FirstSeason => c.first_season.name().into(),
@@ -205,6 +209,7 @@ impl Setting {
             Setting::LightShare => shares(c.fair_share),
             Setting::SunnyBreaks => words(&["off", "few", "normal", "many"]),
             Setting::LongSpells => words(&["off", "rare", "sometimes"]),
+            Setting::ExtraLightning => words(&["off", "low", "normal", "high"]),
             Setting::Variance => words(&["low", "medium", "high", "extreme"]),
             Setting::SeasonDays => SEASON_DAYS.map(|v| v.to_string()).into(),
             Setting::FirstSeason => words(&["chapter", "winter", "spring", "summer", "autumn", "random"]),
@@ -377,7 +382,7 @@ mod tests {
         let mut keys: Vec<_> = Setting::all().map(Setting::key).collect();
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), 35);
+        assert_eq!(keys.len(), 36);
     }
 
     #[test]

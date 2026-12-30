@@ -849,9 +849,51 @@ pub const fn fog_burns(hour: u32) -> bool {
     hour >= 10 && hour <= 21
 }
 
-/// How often lightning flashes in a thundery weather (real ms): the least wait, then the spread
-/// of the random part. A plain thunder rumbles every half minute or so; a thunderstorm keeps it
-/// up, and a tropical storm or a hurricane is close behind.
+/// Flashes that the mod adds in thundery weathers, on top of the game's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtraLightning {
+    /// None: the game's own only.
+    Off,
+    Low,
+    Normal,
+    /// As many as [`flash_gap`] has. (Up to 1.2.0 it was always that.)
+    High,
+}
+
+impl ExtraLightning {
+    pub fn parse(s: &str) -> Option<ExtraLightning> {
+        match s.to_ascii_lowercase().as_str() {
+            "0" | "off" | "none" | "no" => Some(ExtraLightning::Off),
+            "low" => Some(ExtraLightning::Low),
+            "1" | "on" | "normal" | "yes" => Some(ExtraLightning::Normal),
+            "high" => Some(ExtraLightning::High),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            ExtraLightning::Off => "off",
+            ExtraLightning::Low => "low",
+            ExtraLightning::Normal => "normal",
+            ExtraLightning::High => "high",
+        }
+    }
+
+    /// How fast the wait for the next flash goes by. `None`: there is no next one.
+    pub const fn pace(self) -> Option<f32> {
+        match self {
+            ExtraLightning::Off => None,
+            ExtraLightning::Low => Some(0.25),
+            ExtraLightning::Normal => Some(0.5),
+            ExtraLightning::High => Some(1.0),
+        }
+    }
+}
+
+/// How often the mod adds a flash in a thundery weather with [`ExtraLightning::High`] (real ms): the
+/// least wait, then the spread of the random part. A plain thunder rumbles every half minute or so; a
+/// thunderstorm keeps it up, and a tropical storm or a hurricane is close behind.
 pub const fn flash_gap(k: Kind) -> (u64, u64) {
     match k {
         Kind::Thunder => (18_000, 40_000),
@@ -5136,6 +5178,15 @@ mod tests {
         assert!(pace(Kind::ThunderLightning) > pace(Kind::TropicalStorm));
         assert!(pace(Kind::TropicalStorm) > pace(Kind::Thunderstorm));
         assert!(pace(Kind::Hurricane) >= pace(Kind::Thunderstorm) && pace(Kind::Hurricane) < pace(Kind::TropicalStorm));
+    }
+
+    #[test]
+    fn extra_lightning_is_the_old_pace_half_or_a_quarter_of_it_or_none() {
+        use ExtraLightning::*;
+        assert_eq!([Off, Low, Normal, High].map(ExtraLightning::pace), [None, Some(0.25), Some(0.5), Some(1.0)]);
+        for x in [Off, Low, Normal, High] {
+            assert_eq!(ExtraLightning::parse(x.name()), Some(x));
+        }
     }
 
     #[test]
