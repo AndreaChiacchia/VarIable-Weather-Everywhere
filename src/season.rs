@@ -849,6 +849,12 @@ pub struct Lean {
 
 impl Lean {
     pub const EVEN: Lean = Lean { kinds: [100; KINDS], sorts: [100; SORTS] };
+    /// Without the seasons: hurricanes have no time of the year in which most of them come, and are rarer.
+    pub const NO_SEASONS: Lean = {
+        let mut kinds = [100; KINDS];
+        kinds[Kind::Hurricane as usize] = 1;
+        Lean { kinds, sorts: [100; SORTS] }
+    };
     /// Well above what hurricanes, which are rare in the spells, get in the middle of their time in a busy year.
     const MOST: f64 = 60_000.0;
 
