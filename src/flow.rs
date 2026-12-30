@@ -19,7 +19,7 @@ use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
 use crate::season::shifted;
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 11;
+pub const ODDS: u32 = 12;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.
@@ -135,13 +135,13 @@ pub fn out_of_the_sun(spell: SpellKind, unrest: f64) -> u64 {
 }
 
 /// How often clouds build up before a storm or heavy rain comes, in thousandths: almost always before thunder, a bit less
-/// before heavy rain. A tropical storm comes out of an overcast and rain by itself. `sky` is what is there before, `building`
+/// before heavy rain and a tropical storm. A hurricane mostly has those of the storm it grows from. `sky` is what is there before, `building`
 /// how common such clouds are at that time of the year, in percent: a winter's storm often does without them, a summer's
 /// hardly ever.
 pub fn builds_up(storm: Kind, sky: Kind, building: u64, hour: u32) -> u64 {
     let odds = match storm {
-        Kind::TropicalStorm => 0.25,
-        Kind::Hurricane => 0.12,
+        Kind::TropicalStorm => 0.85,
+        Kind::Hurricane => 0.4,
         Kind::HeavyRain => 0.72,
         _ => 0.9,
     };
@@ -152,26 +152,70 @@ pub fn builds_up(storm: Kind, sky: Kind, building: u64, hour: u32) -> u64 {
         k if k.level() >= 5 => 0.72,
         _ => 1.0,
     };
-    // They grow in the warmth of the day, but a storm in the night has its own too.
-    let warmth = match hour {
+    (shifted(odds, season).min(0.95) * seen * warmth(hour) * 1_000.0) as u64
+}
+
+/// Clouds grow in the warmth of the day, but a storm in the night has its own too.
+fn warmth(hour: u32) -> f64 {
+    match hour {
         7..=18 => 1.0,
         5..=6 | 19..=21 => 0.9,
         _ => 0.75,
-    };
-    (shifted(odds, season).min(0.95) * seen * warmth * 1_000.0) as u64
+    }
 }
 
-/// How often a `storm` takes its time, and a dark overcast comes between the clouds that build and it (percent): the
-/// rarer way, but not too rare where a front comes through, a storm system. An overcast is more for rain, so heavy rain
-/// comes that way more often than thunder. Straight out of a sunny `sky` a storm is mostly there sooner.
-pub fn by_way_of_dark(storm: Kind, sky: Kind, spell: SpellKind) -> u64 {
-    let front = match spell {
-        SpellKind::StormSystem | SpellKind::LongRainy | SpellKind::LongGrey => 40,
-        SpellKind::Mixed => 18,
-        SpellKind::Fair | SpellKind::Light | SpellKind::LongSunny => 6,
+/// How often clouds build up and it gets darker, and then it all goes by without a storm, in thousandths of the times
+/// that another weather comes. `building` as for [`builds_up`].
+pub fn passes_by(spell: SpellKind, building: u64, hour: u32) -> u64 {
+    let odds = match spell {
+        SpellKind::Mixed => 24.0,
+        SpellKind::StormSystem | SpellKind::LongRainy | SpellKind::LongGrey => 20.0,
+        SpellKind::Fair | SpellKind::Light | SpellKind::LongSunny => 11.0,
     };
-    let rain = if storm.is_stormy() { 0 } else { 8 };
-    (front + rain) * if sky.is_fair() { 60 } else { 100 } / 100
+    (odds * (building as f64 / 100.0).clamp(0.5, 1.6) * warmth(hour)) as u64
+}
+
+/// The sky right before a storm that clouds build up to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Before {
+    /// The clouds that build.
+    Building,
+    /// Those and a dark overcast in one sky, which mostly gets darker.
+    Darkening,
+    /// A dark overcast, once the clouds have closed in.
+    Dark,
+}
+
+/// How often each of them is the last sky before a `storm` that clouds build up to, with their weights: the closer it
+/// is, the darker mostly. Where a front comes through (a storm system) it takes its time, up to a dark overcast. A quick
+/// one, in a bright spell or out of a sunny `sky`, mostly breaks before that. Heavy rain and a tropical storm come out of
+/// an overcast more often than thunder. `mixes` as set.
+pub fn before_a_storm(storm: Kind, sky: Kind, spell: SpellKind, mixes: u64) -> [(Before, u64); 3] {
+    let [building, darkening, dark] = match spell {
+        SpellKind::StormSystem | SpellKind::LongRainy | SpellKind::LongGrey => [11, 50, 39],
+        SpellKind::Mixed => [16, 52, 32],
+        SpellKind::Fair | SpellKind::Light | SpellKind::LongSunny => [30, 55, 15],
+    };
+    let sunny = sky.is_fair();
+    let (building, dark) = (if sunny { building * 3 / 2 } else { building }, if sunny { dark / 2 } else { dark });
+    let dark = match storm {
+        Kind::HeavyRain | Kind::TropicalStorm | Kind::Hurricane => dark * 5 / 4,
+        _ => dark,
+    };
+    // (With few mixes, one or the other of the two alone.)
+    let together = darkening * mixes.min(33) / 33;
+    let alone = (darkening - together) / 2;
+    [(Before::Building, building + alone), (Before::Darkening, together), (Before::Dark, dark + alone)]
+}
+
+/// How often the clouds are there by themselves before a dark overcast joins them (percent): the quickest storms have
+/// but one short phase.
+pub fn builds_first(sky: Kind, spell: SpellKind) -> u64 {
+    match () {
+        _ if sky.is_fair() || spell.is_bright() => 25,
+        _ if spell == SpellKind::Mixed => 35,
+        _ => 45,
+    }
 }
 
 /// How often a storm that was to share the sky with `other` does so with the clouds it built up from (percent).
@@ -203,18 +247,18 @@ const FITTED: [[u16; 24]; 7] = [
     ],
     // Mixed
     [
-        430, 530, 1_000, 1_550, 1_750, 1_510, 1_100, 1_560, 1_980, 1_630, 1_640, 1_000,
-        1_540, 1_640, 1_720, 1_670, 1_620, 1_610, 2_400, 1_850, 2_300, 1_830, 1_700, 1_000,
+        450, 530, 1_000, 1_550, 1_850, 1_620, 1_070, 1_600, 2_050, 1_600, 1_760, 1_000,
+        980, 1_660, 1_660, 1_670, 1_660, 1_710, 2_650, 2_000, 2_450, 1_960, 1_700, 1_000,
     ],
     // StormSystem
     [
-        2_200, 2_600, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_200, 3_400,
-        1_550, 2_000, 1_000, 1_000, 2_200, 1_920, 1_500, 1_540, 1_690, 1_370, 2_370, 3_600,
+        2_350, 2_950, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_500, 3_500,
+        800, 2_000, 1_000, 1_000, 2_200, 2_100, 1_450, 1_670, 1_640, 1_450, 2_370, 3_600,
     ],
     // LongRainy
     [
         1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_820, 1_000,
-        1_580, 1_530, 1_000, 1_000, 1_760, 1_370, 1_360, 1_700, 1_650, 1_900, 1_000, 1_000,
+        1_220, 1_530, 1_000, 1_000, 1_760, 1_370, 1_360, 1_700, 1_650, 1_900, 1_000, 1_000,
     ],
     // LongGrey
     [
