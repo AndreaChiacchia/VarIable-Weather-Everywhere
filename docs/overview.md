@@ -145,31 +145,33 @@ A mix counts for both of its weathers, by their shares.
 
 | Share of the time | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Sunny, clear, high pressure | 43% | 34% | 36% | 26% | 35% |
-| Clouds and haze | 21% | 24% | 21% | 17% | 21% |
-| Overcast | 17% | 16% | 13% | 20% | 17% |
-| Mist and fog | 5% | 3.5% | 1.5% | 4.5% | 3.5% |
-| Drizzle and showers | 6% | 11% | 10% | 13% | 10% |
-| Rain and heavy rain | 5% | 6% | 8% | 11% | 7.5% |
-| Thunder and storms | 2.5% | 5% | 10.5% | 8.5% | 6.5% |
+| Sunny, clear, high pressure | 43% | 34% | 34% | 25% | 34% |
+| Clouds and haze | 22% | 26% | 25% | 19% | 23% |
+| Overcast | 17% | 16% | 13% | 19% | 16% |
+| Mist and fog | 4.5% | 3% | 1.5% | 4% | 3.5% |
+| Drizzle and showers | 6% | 11% | 9% | 13% | 10% |
+| Rain and heavy rain | 5% | 6% | 8% | 11% | 7% |
+| Thunder and storms | 2.5% | 4.5% | 10% | 9% | 6.5% |
 
 | Of a season's 14 days | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| With a storm or heavy rain at some time | 2 (0 to 5) | 4 (2 to 8) | 7 (4 to 11) | 6 (3 to 10) | 5 (2 to 9) |
+| With a storm or heavy rain at some time | 3 (1 to 6) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) | 6 (2 to 10) |
 | Without any rain | 7 (4 to 10) | 4 (1 to 7) | 3 (1 to 6) | 3 (1 to 5) | 4 (1 to 8) |
-| Sunny for half of the daytime or more | 6 (4 to 9) | 4 (2 to 7) | 5 (2 to 7) | 3 (1 to 6) | 5 (2 to 7) |
-| Without sun in the daytime | 3 (1 to 5) | 3 (1 to 6) | 4 (2 to 6) | 6 (4 to 9) | 4 (1 to 7) |
+| Sunny for half of the daytime or more | 6 (4 to 9) | 4 (2 to 6) | 4 (2 to 7) | 3 (1 to 5) | 4 (2 to 7) |
+| Without sun in the daytime | 3 (1 to 5) | 4 (2 to 6) | 4 (2 to 6) | 6 (4 to 9) | 4 (2 to 7) |
 
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Hours of rain a day | 3½ | 5½ | 7½ | 8½ | 6 |
-| Storms and heavy rain straight out of the sun, in a season | 1.2 | 2 | 3.4 | 1.8 | 2 |
-| Days with fog | 6% | 5% | 2% | 9% | 5% |
+| Hours of rain a day | 3½ | 5½ | 7 | 8½ | 6 |
+| Thunder and storms with building clouds before them | 59% | 75% | 79% | 68% | 73% |
+| Heavy rain with building clouds before it | 34% | 59% | 66% | 52% | 55% |
+| Storms and heavy rain straight out of the sun, in a season | 0.7 | 0.7 | 1 | 0.7 | 0.8 |
+| Days with fog | 6% | 5% | 2% | 8% | 5% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 | 45 |
-| Hours of play from one hurricane to the next | 440 | 360 | 49 | 45 | 85 |
+| Hours of play from one tropical storm to the next | 116 | 81 | 31 | 27 | 44 |
+| Hours of play from one hurricane to the next | 410 | 320 | 51 | 45 | 84 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 6% | 7% | 42% | 45% | 25% |
+| Seasons with a hurricane | 7% | 8% | 40% | 45% | 25% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |
@@ -189,7 +191,7 @@ A mix counts for both of its weathers, by their shares.
 | Tropical | Summer and autumn of one year | About two hurricanes in that year. The average is 1.3, and a quiet year has 0.7 |
 | Electric | Summer, now and then spring, autumn | 8.5% thunder and lightning instead of 5%, and less rain |
 | Crisp, mild | Winter | 2.4 cold fronts on average, or 0.8, instead of 1.5 |
-| Dramatic | Any | Half as much again of big broken clouds and mixed skies |
+| Dramatic | Any | About 40% more big broken clouds and mixed skies |
 | Drizzly | Autumn, now and then winter | 10% drizzle instead of 5% |
 | Early, late | Any | Its weather comes 2 to 4 days before the calendar's day, or after it |
 
@@ -204,8 +206,8 @@ seasons is about 112 hours of play.
 
 All of these but one came up in one simulated run of two years, picked out of 400 because it has cold fronts, a heat
 wave, late summer days, hurricanes and seasons with different moods. More than half of all pairs of years lack one of
-the first four. The run is from before the sandstorms and the rare sorts of versions came in; the shares of the weathers
-are the same since.
+the first four. The run is from before the sandstorms, the rare sorts of versions and the clouds that build before storms
+came in: today most of its storms would have a phase of those before them.
 
 ### Two years at a glance
 

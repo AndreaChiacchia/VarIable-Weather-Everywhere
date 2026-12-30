@@ -12,8 +12,9 @@
 
 - Before most storms big clouds build up now (the game's "convection" clouds): before about three thunderstorms in four, a bit
   less often before heavy rain, most in summer. Before, it was one in fifty. In a front or a slower storm a dark overcast may
-  come between the two. They share the sky with a storm more often, too. Storms and all other weathers stay about as
-  common as before, and today and tomorrow stay as told.
+  come between the two. They share the sky with a storm more often, too. No other weather gives up more than about half a
+  percent of the time for them. Storms take as much time as before, but are spread over a few more days: 6 in 14 instead of
+  5. Today and tomorrow stay as told.
 - Half as much extra lightning and thunder as before (`extra_lightning = normal`).
 - The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
   LB and RB, and how to share the mod's log without your user name in it (#28).

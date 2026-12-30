@@ -53,19 +53,19 @@ three times in the other seasons.) Over 4,000 simulated years, with the default 
 
 | | Winter | Spring | Summer | Autumn |
 |---|---|---|---|---|
-| Sunny, clear or high pressure | 43% | 34% | 36% | 26% |
-| Clouds and haze | 21% | 24% | 21% | 17% |
-| Overcast | 17% | 16% | 13% | 20% |
-| Mist and fog | 5% | 3.5% | 1.5% | 4.5% |
-| Drizzle and showers | 6% | 11% | 10% | 13% |
+| Sunny, clear or high pressure | 43% | 34% | 34% | 25% |
+| Clouds and haze | 22% | 26% | 25% | 19% |
+| Overcast | 17% | 16% | 13% | 19% |
+| Mist and fog | 4.5% | 3% | 1.5% | 4% |
+| Drizzle and showers | 6% | 11% | 9% | 13% |
 | Rain and heavy rain | 5% | 6% | 8% | 11% |
-| Thunder and storms | 2.5% | 5% | 10.5% | 8.5% |
-| Days of the 14 with a storm or heavy rain | 2 (0 to 5) | 4 (2 to 8) | 7 (4 to 11) | 6 (3 to 10) |
-| Storms and heavy rain straight out of the sun | 1.2 | 2 | 3.4 | 1.8 |
-| Hours of play from one tropical storm to the next | 120 | 80 | 30 | 28 |
-| Hours of play from one hurricane to the next | 440 | 360 | 49 | 45 |
+| Thunder and storms | 2.5% | 4.5% | 10% | 9% |
+| Days of the 14 with a storm or heavy rain | 3 (1 to 6) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) |
+| Storms and heavy rain straight out of the sun, without other clouds first | 0.7 | 0.7 | 1 | 0.7 |
+| Hours of play from one tropical storm to the next | 116 | 81 | 31 | 27 |
+| Hours of play from one hurricane to the next | 410 | 320 | 51 | 45 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 |
-| Seasons with a hurricane | 6% | 7% | 42% | 45% |
+| Seasons with a hurricane | 7% | 8% | 40% | 45% |
 | Its warmest hours | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C |
 | How well the days ahead can be told | best | as usual | as usual | worst |
 
@@ -126,12 +126,40 @@ seasons in ten are known for one thing and three for two. The rest is like most,
 | High tropical activity | About two hurricanes that year, and tropical storms more often. A quiet year has mostly one or none; the page has no word for it, but the line on hurricanes tells | Summer and autumn, both of the same year |
 | Frequent lightning | Thunder and lightning for 8.5% of the time instead of 5%, and less rain | Summer, now and then spring or autumn |
 | Frequent cold fronts, Few cold fronts | Many cold fronts, mostly two or more, with clear, cool days behind them; or few, often none, and still | Winter |
-| Towering clouds | Big, broken clouds and mixed skies, half as much again as usual | Any season |
+| Towering clouds | Big, broken clouds and mixed skies, about 40% more than usual | Any season |
 | Early onset, Late onset | It comes 2 to 4 days before its first day on the calendar, or after it. The calendar, sunrise and sunset stay as they are | Any season |
 | Frequent drizzle | Soft, light rain, twice as much as usual, rather than downpours | Autumn, now and then winter |
 
 The figures are what seasons known for it have, for 14 days and with the default settings. In longer seasons an early
 or a late one is up to 9 days off.
+
+### How storms come
+
+What the sky was like before thunder, thunderstorms or heavy rain began, over 1,200 simulated years with the default settings:
+
+| Before thunder and storms | Winter | Spring | Summer | Autumn | Year |
+|---|---|---|---|---|---|
+| Building clouds, right before | 51% | 62% | 63% | 60% | 61% |
+| Building clouds, then a dark overcast | 4% | 6% | 6% | 4% | 5% |
+| Building clouds, then something else, such as sun or a shower | 4% | 7% | 10% | 5% | 7% |
+| Straight out of the sun | 12% | 7% | 6% | 5% | 7% |
+| Out of rain or showers | 22% | 15% | 12% | 22% | 17% |
+| Out of a dark overcast, or other clouds, mist or haze | 7% | 3% | 3% | 4% | 4% |
+
+| Before heavy rain | Winter | Spring | Summer | Autumn | Year |
+|---|---|---|---|---|---|
+| Building clouds, right before | 26% | 47% | 51% | 42% | 43% |
+| Building clouds, then a dark overcast | 5% | 8% | 11% | 7% | 8% |
+| Building clouds, then something else | 3% | 4% | 4% | 3% | 3% |
+| Straight out of the sun | 12% | 8% | 7% | 6% | 8% |
+| Out of rain or showers | 24% | 19% | 14% | 22% | 20% |
+| Out of a dark overcast, or other clouds, mist or haze | 29% | 15% | 13% | 20% | 18% |
+
+Tropical storms and hurricanes mostly come out of rain and overcast skies. About one in five has such clouds before it.
+
+A storm or heavy rain that shares the sky does so with the sun most often, then with other rain, clouds or a second storm.
+One in twelve skies with a storm in them has building clouds beside it. Of what begins as a phase of
+those clouds, 45% goes over into a storm next in summer, half in autumn, a third in spring and a quarter in winter.
 
 ## From one weather to the next
 
