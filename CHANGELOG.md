@@ -30,6 +30,7 @@
 
 - After a mission with a sky of its own, the first change was missing from "Next 24 hours" in Weather+, and rain to come
   from the line under the weather now.
+- The sky could jump during a mission when the game changed to the very weather the mod was fading to.
 - When the mod started without a loading screen while the sun shared the sky with a storm, another weather could come in
   between for a while, and the next one came late.
 

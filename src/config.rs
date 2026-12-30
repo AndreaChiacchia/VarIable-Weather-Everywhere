@@ -213,7 +213,7 @@ pub const DEFAULT_INI: &str = "\
 ; The time of day shapes the weather: mist and fog gather before dawn and fog is mostly gone by
 ; mid-morning, heat haze hangs over midday, thunderstorms build in the afternoon and fade overnight.
 ; The year goes round too, with seasons of the mod's own: they only shift the odds (see seasons below).
-; Before most storms big clouds build up and it gets darker, for some ten minutes of play: most often
+; Before most storms big clouds build up and it gets darker, for a quarter of an hour of play or so: most often
 ; in summer, less in winter, and always at random. Now and then a storm or heavy rain comes without
 ; them, out of rain or straight out of the sun, and often the clouds just fade. Fair and light
 ; spells have no rain or storm of their own, only in a mix.

@@ -171,15 +171,15 @@ A mix counts for both of its weathers, by their shares.
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
 | Hours of rain a day | 3½ | 5½ | 7 | 8½ | 6 |
-| Thunder and storms with building clouds before them | 61% | 74% | 79% | 67% | 72% |
-| Heavy rain with building clouds before it | 38% | 56% | 67% | 51% | 55% |
+| Thunder and storms with building clouds before them | 59% | 76% | 78% | 68% | 72% |
+| Heavy rain with building clouds before it | 36% | 59% | 66% | 50% | 55% |
 | Storms and heavy rain straight out of the sun, in a season | 0.6 | 0.6 | 0.8 | 0.6 | 0.7 |
 | Days with fog | 6% | 5% | 2% | 8% | 5% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 122 | 89 | 32 | 27 | 45 |
-| Hours of play from one hurricane to the next | 267 | 242 | 58 | 51 | 89 |
+| Hours of play from one tropical storm to the next | 130 | 91 | 30 | 26 | 44 |
+| Hours of play from one hurricane to the next | 315 | 259 | 56 | 47 | 86 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 10% | 11% | 38% | 42% | 25% |
+| Seasons with a hurricane | 9% | 10% | 39% | 46% | 26% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |

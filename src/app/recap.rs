@@ -26,18 +26,18 @@ const SHORT: usize = 24;
 
 /// How many days of 14 each season has as a rule that are sunny, cloudy, rainy and stormy, by the weather that makes
 /// most of them. From 3,600 years of `examples/seasons.rs`, with the default settings.
-const USUAL: [[f64; 4]; 4] = [[7.0, 4.2, 2.1, 0.7], [5.3, 4.2, 3.3, 1.2], [5.5, 2.9, 3.1, 2.5], [3.7, 3.8, 4.2, 2.3]];
+const USUAL: [[f64; 4]; 4] = [[7.0, 4.1, 2.1, 0.8], [5.3, 4.1, 3.2, 1.4], [5.5, 2.7, 3.0, 2.8], [3.7, 3.6, 4.2, 2.5]];
 
 /// How much of the time each season has the weathers of a mood ([`Mood::weathers`]) as a rule, in percent. From the same
 /// years.
 const fn usual_share(mood: Mood) -> [f64; 4] {
     match mood {
-        Mood::Foggy => [4.5, 3.3, 1.2, 4.2],
-        Mood::Showery => [3.2, 7.4, 6.9, 7.3],
-        Mood::Hazy => [0.7, 1.7, 3.7, 1.2],
-        Mood::Tropical => [0.6, 0.8, 2.5, 3.0],
-        Mood::Electric => [1.3, 2.6, 4.6, 3.9],
-        Mood::Dramatic => [11.4, 15.2, 15.0, 11.8],
+        Mood::Foggy => [4.6, 3.2, 1.2, 4.1],
+        Mood::Showery => [3.2, 7.5, 6.9, 7.3],
+        Mood::Hazy => [0.7, 1.6, 3.5, 1.1],
+        Mood::Tropical => [0.6, 0.7, 2.7, 3.3],
+        Mood::Electric => [1.3, 2.6, 4.8, 3.9],
+        Mood::Dramatic => [11.5, 15.1, 14.7, 11.5],
         Mood::Drizzly => [3.0, 3.8, 2.1, 5.3],
         _ => [0.0; 4],
     }
@@ -616,7 +616,7 @@ pub mod tests {
         let year = (0..).find(|&y| summer(y).stretches(0, DAY).next().is_none() && summer(y).known_for(0, DAY).is_empty()).unwrap();
         let r = recap(Season::Summer, year, &SUMMER, 1);
         let (was, l) = (r.recap.as_ref().unwrap(), Language::English);
-        assert_eq!((was.season, was.counts(), was.usual()), (Season::Summer, [7, 1, 2, 4], [6, 3, 3, 2]));
+        assert_eq!((was.season, was.counts(), was.usual()), (Season::Summer, [7, 1, 2, 4], [5, 3, 3, 3]));
         assert_eq!(was.line(l), "7 sunny days, 4 stormy");
         assert_eq!(was.line(Language::Italian), "7 giorni di sole, 4 di temporali");
         assert_eq!((was.short_line(l).as_str(), was.short_line(Language::Italian).as_str()), ("7 sunny days, 4 stormy", "Sole 7, temporali 4"));

@@ -119,7 +119,7 @@ Since the plan is known, the app can look through it for things you might want t
 are 21 kinds and you'll see about four a day. Beach weather, a top-down drive or a clear sunset come up a lot. You can also
 get neon on wet streets, a lightning show, the calm before a storm, or sun between two showers.
 
-A few are rare. Big clouds at sunset come about once in 35 in-game days, a sunset after a sandstorm once in 125, a night of
+A few are rare. Big clouds at sunset come about once in 20 in-game days, a sunset after a sandstorm once in 125, a night of
 really dense fog once in 130 and sea fog at dawn once in 160.
 
 [Here][moments] is the whole list, with what each one needs.

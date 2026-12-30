@@ -19,7 +19,7 @@ use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
 use crate::season::shifted;
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 13;
+pub const ODDS: u32 = 14;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.
@@ -280,13 +280,13 @@ const FITTED: [[u16; 24]; 7] = [
     ],
     // Mixed
     [
-        410, 500, 1_000, 1_120, 1_830, 1_960, 1_060, 1_640, 2_100, 1_730, 1_900, 1_000,
-        970, 1_710, 1_150, 1_730, 1_700, 1_730, 2_630, 1_910, 2_330, 1_800, 1_670, 1_000,
+        400, 470, 1_000, 1_080, 1_770, 2_010, 1_270, 1_580, 2_050, 1_660, 1_820, 1_000,
+        1_110, 1_640, 1_120, 1_660, 1_630, 1_670, 2_520, 1_840, 2_310, 1_780, 1_670, 1_000,
     ],
     // StormSystem
     [
-        2_180, 2_800, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_590, 3_650,
-        820, 2_040, 1_000, 1_000, 2_290, 2_180, 1_530, 1_720, 1_710, 1_550, 1_980, 15_800,
+        2_020, 2_520, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_520, 3_540,
+        1_020, 1_970, 1_000, 1_000, 2_130, 2_070, 1_460, 1_590, 1_560, 1_380, 1_880, 14_900,
     ],
     // LongRainy
     [
