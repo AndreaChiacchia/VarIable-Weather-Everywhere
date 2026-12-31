@@ -38,6 +38,7 @@
   change that brought the other weather first, an hour of the game's or more too early, and until the next weather came,
   though it had gone long before.
 - In a mission of more than 20 minutes that holds one weather, the mod could take the sky back before it was over.
+- The sky could jump a little as a mission ended, when its script let go of the weather some seconds before that.
 - When the mod started without a loading screen while the sun shared the sky with a storm, another weather could come in
   between for a while, and the next one came late.
 

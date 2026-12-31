@@ -40,7 +40,9 @@ fn one_state(sky: Sky, over: Option<(u32, f32)>) -> Sky {
 /// The same where the type laid over it is taken off: without it, as long as that is the smaller part.
 pub fn without(sky: Sky, over: Option<(u32, f32)>) -> Sky {
     let laid_over = over.map_or(0.0, |o| o.1);
-    let (least, state) = (sky.2.min(1.0 - sky.2), (sky.0, sky.1, sky.2.min(NOT_DONE)));
+    // (One weather on both sides is all of the sky, however far the state is: a type laid over that shows at once.)
+    let least = if sky.0 == sky.1 { 0.0 } else { sky.2.min(1.0 - sky.2) };
+    let state = (sky.0, sky.1, sky.2.min(NOT_DONE));
     if laid_over <= least * (1.0 - laid_over) || laid_over < NOTHING_YET { state } else { one_state(sky, over) }
 }
 
@@ -363,6 +365,9 @@ mod tests {
         // Out of a mix, all of that stays as long as nothing is seen of what comes.
         let mix = |weight| Seen { sky: (CLEAR, RAIN, 0.4), ..going_back(1_030, weight) };
         assert_eq!([0.0, 0.2, 0.6].map(|w| mix(w).stopped()), [(CLEAR, RAIN, 0.4), (CLEAR, RAIN, 0.4), (CLEAR, HAZE, 0.6)]);
+        // One weather on both sides of a change is no mix, whatever is left of the way: what shows over it stays.
+        let one = |weight| Seen { sky: (CLEAR, CLEAR, 0.4), ..going_back(1_030, weight) };
+        assert_eq!([0.0, 0.2].map(|w| one(w).stopped()), [(CLEAR, CLEAR, 0.4), (CLEAR, HAZE, 0.2)]);
         // One that was never the mission's goes its way, and one the state can't be set to.
         assert_eq!(LeftSky::default().look(Seen { theirs: false, ..going_back(0, 0.0) }, Phase::Maybe, |_| true), Do::Nothing);
         assert_eq!(in_a_mission().look(going_back(1_030, 0.0), Phase::Maybe, |w| w != CLEAR), Do::Nothing);
