@@ -1486,6 +1486,31 @@ impl Comes {
     }
 }
 
+/// The weathers told, in order, up to a last minute.
+struct Told {
+    all: Vec<Coming>,
+    last: i64,
+}
+
+impl Told {
+    fn push(&mut self, c: Coming) {
+        // (In order: with the clock set on during a change, the plan is ahead of what is left of it.)
+        let c = Coming { from_min: self.all.last().map_or(c.from_min, |b| c.from_min.max(b.from_min)), ..c };
+        let same = |b: &Coming| (b.weather, b.mix.map(|m| m.0)) == (c.weather, c.mix.map(|m| m.0));
+        if c.from_min <= self.last && !self.all.last().is_some_and(same) {
+            self.all.push(c);
+        }
+    }
+
+    fn add(&mut self, list: Vec<Coming>, spell: Option<SpellKind>) {
+        list.into_iter().for_each(|c| self.push(Coming { spell, ..c }));
+    }
+
+    fn unknown(&mut self, from_min: i64) {
+        self.push(Coming { from_min, weather: None, mix: None, spell: None, passing: false });
+    }
+}
+
 /// One weather of the plan as the player is told of it ([`Engine::ahead`]), until `end`.
 fn told(w: Weather, partner: Option<Partner>, comes: Comes, end: i64) -> Vec<Coming> {
     let coming = |from_min: i64, h: u32| Coming { from_min, weather: Some(h), mix: None, spell: None, passing: false };
@@ -3276,23 +3301,14 @@ impl Engine {
     /// `hour_after` gives the hour of day so many minutes from now. Nothing here changes.
     pub fn ahead(&self, l: &Look, minutes: i64, minute_ms: u64, hour_after: impl Fn(i64) -> u32) -> Vec<Coming> {
         let mut e = self.clone();
-        let mut out: Vec<Coming> = Vec::new();
         let last = l.clock_min + minutes;
-        let mut tell = |c: Coming| {
-            // (In order: with the clock set on during a change, the plan is ahead of what is left of it.)
-            let c = Coming { from_min: out.last().map_or(c.from_min, |b| c.from_min.max(b.from_min)), ..c };
-            let same = |b: &Coming| (b.weather, b.mix.map(|m| m.0)) == (c.weather, c.mix.map(|m| m.0));
-            if c.from_min <= last && !out.last().is_some_and(same) {
-                out.push(c);
-            }
-        };
-        let unknown = |from_min| Coming { from_min, weather: None, mix: None, spell: None, passing: false };
+        let mut out = Told { all: Vec::new(), last };
         let mut at = Look { busy: false, quiet: false, ..*l };
         if !e.is_up() {
             e.others_change = false;
             e.tick(&at);
             if let Some(until) = e.settle_until {
-                tell(unknown(at.clock_min));
+                out.unknown(at.clock_min);
                 at.clock_min += self.hours.clock_ms(at.clock_min, until.saturating_sub(l.now_ms)).div_ceil(minute_ms) as i64;
                 (at.now_ms, at.hour) = (until, hour_after(at.clock_min - l.clock_min));
                 e.tick(&at);
@@ -3300,7 +3316,6 @@ impl Engine {
         }
         let gone = at.clock_min - l.clock_min;
         e.plan(&at, minutes - gone, |m| hour_after(gone + m));
-        let mut tell_all = |list: Vec<Coming>, spell| list.into_iter().for_each(|c| tell(Coming { spell, ..c }));
         // The weather now, with what is left of the change to it.
         if let Some(w) = e.current.filter(|_| e.is_up()) {
             let end = if e.forced.is_some() { last } else { e.current_end_min.min(last) };
@@ -3312,22 +3327,45 @@ impl Engine {
                 };
                 comes = Comes::by(&b.route, Some(b.t(at.now_ms)), at.clock_min, after);
             }
-            tell_all(told(w, e.partner, comes, end), e.spell_kind());
+            out.add(told(w, e.partner, comes, end), e.spell_kind());
         }
-        let mut before = e.current.zip(Some(e.partner));
-        for p in e.planned.iter().take_while(|p| p.start_min <= last) {
+        if e.forced.is_none() {
+            e.tell_planned(&mut out);
+        }
+        out.all
+    }
+
+    /// The same as the plan has it, whatever is up instead: in a mission, which has a sky of its own, what there would be
+    /// without it. (The weather now is still that of its beginning then, and the rest of the plan stays behind it.)
+    /// Empty where there is no plan.
+    pub fn as_planned(&self, now: i64, minutes: i64) -> Vec<Coming> {
+        let Some(w) = self.current.filter(|_| self.on && self.forced.is_none()) else { return Vec::new() };
+        let mut out = Told { all: Vec::new(), last: now + minutes };
+        let there = now.min(self.current_end_min - 1);
+        let comes = Comes { way: Vec::new(), is_on_the_way: false, from: there, there };
+        out.add(told(w, self.partner, comes, self.current_end_min.min(out.last)), self.spell_kind());
+        self.tell_planned(&mut out);
+        // (Those that are over by now go.)
+        let mut all = out.all;
+        all.drain(..all.iter().rposition(|c| c.from_min <= now).unwrap_or(0));
+        all.iter_mut().for_each(|c| c.from_min = c.from_min.max(now));
+        all
+    }
+
+    /// Tells of the weathers that come after the one now.
+    fn tell_planned(&self, out: &mut Told) {
+        let last = out.last;
+        let mut before = self.current.zip(Some(self.partner));
+        for p in self.planned.iter().take_while(|p| p.start_min <= last) {
             let (w, x) = before.replace((p.weather, p.partner)).unwrap_or((p.weather, None));
             let now = Parts::at(w, x, p.start_min);
             let from = way_out(w, now.with, p.weather, p.partner).hash;
-            let (_, route, due) = e.change(now.sky(), from, p);
+            let (_, route, due) = self.change(now.sky(), from, p);
             let comes = Comes::by(&route, None, p.start_min, |t| due.min_at(t));
-            tell_all(told(p.weather, p.partner, comes, p.end_min.min(last)), Some(p.spell.kind));
+            out.add(told(p.weather, p.partner, comes, p.end_min.min(last)), Some(p.spell.kind));
         }
-        if e.forced.is_none() {
-            // Further than it plans.
-            tell(unknown(e.planned.back().map_or(e.current_end_min, |p| p.end_min)));
-        }
-        out
+        // Further than it plans.
+        out.unknown(self.planned.back().map_or(self.current_end_min, |p| p.end_min));
     }
 
     /// A change to `p` from a sky, by way of weather `from`: the partner of a mix with its share when it
@@ -7636,6 +7674,42 @@ mod tests {
         }
         // (The first change out of the mission's sky can be a few minutes off.)
         assert!(off <= 4, "{off}");
+    }
+
+    #[test]
+    fn in_a_mission_the_plan_is_told_as_it_was() {
+        let (mut minutes, mut off) = (0, 0);
+        for seed in 1..=60 {
+            let mut e = versioned(shipped(), seed);
+            e.snap_next();
+            e.tick(&look(0, 1_000, false, Holder::Nobody));
+            let l = look(2_000, 1_001, false, Holder::Us);
+            e.plan(&l, PLANNED, |m| hour_at(1_001 + m));
+            let told = e.ahead(&l, 2_400, 2_000, |m| hour_at(1_001 + m));
+            assert!(told.iter().all(|c| c.weather.is_some()), "{told:?}");
+            // For most of the time that is told, in steps, and planned on every minute as it is in the game.
+            let at = |list: &[Coming], min: i64| list.iter().rev().find(|c| c.from_min <= min).and_then(|c| c.weather);
+            let mut planned = e.as_planned(1_001, 2_400);
+            for min in 1_002..3_000 {
+                let l = Look { hour: hour_at(min), ..look(min as u64 * 2_000, min, true, Holder::Nobody) };
+                e.tick(&l);
+                e.plan(&l, PLANNED, |m| hour_at(min + m));
+                if min % 5 == 0 {
+                    planned = e.as_planned(min, 2_400);
+                    assert_eq!(planned[0].from_min, min);
+                }
+                (minutes, off) = (minutes + 1, off + (at(&planned, min) != at(&told, min)) as u32);
+            }
+        }
+        assert!(off * 200 <= minutes, "{off} of {minutes}");
+        // Nothing where one weather is held all along, the mod is off, or there is no plan.
+        let mut e = versioned(shipped(), 1);
+        assert!(e.as_planned(0, 100).is_empty());
+        e.tick(&look(0, 1_000, false, Holder::Nobody));
+        assert!(!e.as_planned(1_000, 100).is_empty());
+        assert!(Engine { on: false, ..e.clone() }.as_planned(1_000, 100).is_empty());
+        e.forced = Some(Kind::Rain.into());
+        assert!(e.as_planned(1_000, 100).is_empty());
     }
 
     #[test]

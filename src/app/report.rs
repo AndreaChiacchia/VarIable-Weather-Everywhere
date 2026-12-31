@@ -7,6 +7,7 @@ use super::outlook::Chances;
 use super::recap::Recap;
 use super::words::{Day, Language, capital};
 use crate::brain::{DRAFT_DAYS, Kind, SURE_DAYS, Sort as Version, SpellKind, Weather, calendar};
+use crate::clock::MOST_ON;
 use crate::heat::Heat;
 use crate::moon::Moon;
 use crate::season::{Cycle, Season, Spot, is_cold_front};
@@ -14,6 +15,9 @@ use crate::season::{Cycle, Season, Spot, is_cold_front};
 /// The days after this one that the app tells of: tomorrow by the hour, the others as the draft has them
 /// ([`Later`]).
 pub const DAYS: i64 = SURE_DAYS - 1 + DRAFT_DAYS;
+/// So long the weathers of the plan that went by are kept, in in-game minutes: the plan goes along with a clock that jumps
+/// on by up to two days, as missions have it.
+pub const BY_PLAN: i64 = MOST_ON + DAY;
 const HOUR: i64 = 60;
 pub const DAY: i64 = 24 * HOUR;
 /// The part of a day that is told of it as a whole: while most people are up.
@@ -125,6 +129,11 @@ pub struct Report {
     /// The mod's weathers of the last day, as far as they are known ([`Report::remember`]): from when, to when
     /// and what.
     pub before: Vec<(i64, i64, Sky)>,
+    /// What the plan has from now on where the sky isn't the mod's: in a mission, and until the mod's is up again after it.
+    /// Else empty.
+    pub instead: Vec<(i64, i64, Sky)>,
+    /// The weathers there were by the plan, for longer than `before` and also in those times: for the diary of the season.
+    pub by_plan: Vec<(i64, i64, Sky)>,
     /// The alerts there were, unless they are off.
     pub alerts: Option<Past>,
     /// How the season before this one was, if enough is known of it.
@@ -552,22 +561,27 @@ impl Report {
     /// what it told for the time since. (That is sure, so it holds however long ago it was.) `by`: the plan has moved
     /// by so many in-game minutes since, whole days, because the game's date has.
     pub fn remember(&mut self, old: &Report, by: i64) {
-        let mut before = old.before.clone();
-        if old.whose == Whose::Mod {
-            before.extend(old.within(old.now, self.now - by).map(|(a, b, sky)| (a, b, sky.clone())));
-        }
-        before.iter_mut().for_each(|b| (b.0, b.1) = (b.0 + by, b.1 + by));
+        let now = self.now - by;
+        let (own, planned): (Vec<_>, Vec<_>) = match old.whose {
+            Whose::Mod => (old.within(old.now, now).map(|(a, b, sky)| (a, b, sky.clone())).collect(), Vec::new()),
+            _ => (Vec::new(), old.instead.iter().map(|(a, b, sky)| (*a, (*b).min(now), sky.clone())).filter(|(a, b, _)| a < b).collect()),
+        };
+        self.before = self.went_by(old.before.iter().chain(&own), by, DAY);
+        self.by_plan = self.went_by(old.by_plan.iter().chain(&own).chain(&planned), by, BY_PLAN);
+    }
+
+    /// Those of so many minutes until now, moved by so many.
+    fn went_by<'a>(&self, all: impl Iterator<Item = &'a (i64, i64, Sky)>, by: i64, long: i64) -> Vec<(i64, i64, Sky)> {
+        let mut list: Vec<(i64, i64, Sky)> = Vec::new();
         // (The clock may have gone back, too: another save.)
-        before.retain(|&(from, to, _)| from < self.now && to > self.now - DAY);
-        self.before.clear();
-        for (from, to, sky) in before {
-            let to = to.min(self.now);
-            match self.before.last_mut() {
+        for (from, to, sky) in all.map(|(from, to, sky)| (from + by, (to + by).min(self.now), sky)).filter(|&(from, to, _)| from < to && to > self.now - long) {
+            match list.last_mut() {
                 // (The shares of a mix wander while it lasts.)
-                Some(last) if last.1 == from && last.2.is_same(&sky) => (last.1, last.2) = (to, sky),
-                _ => self.before.push((from, to, sky)),
+                Some(last) if last.1 == from && last.2.is_same(sky) => (last.1, last.2) = (to, sky.clone()),
+                _ => list.push((from, to, sky.clone())),
             }
         }
+        list
     }
 
     /// Calls each weather that comes by night, or is there now, what it is by night.
@@ -579,6 +593,9 @@ impl Report {
             }
         }
         self.spans = spans;
+        let mut instead = std::mem::take(&mut self.instead);
+        instead.iter_mut().filter(|i| self.night(i.0)).for_each(|i| i.2 = i.2.clone().by_night());
+        self.instead = instead;
         if self.night(self.now) {
             self.sky = self.sky.take().map(Sky::by_night);
         }
@@ -914,6 +931,8 @@ pub mod tests {
             end: NOW + 2 * DAY,
             later: Vec::new(),
             before: Vec::new(),
+            instead: Vec::new(),
+            by_plan: Vec::new(),
             retuned: 0,
             alerts: None,
             recap: None,
@@ -967,6 +986,36 @@ pub mod tests {
         let mut r = Report { now: NOW - DAY - 60, ..stormy() };
         r.remember(&old, -DAY);
         assert_eq!(of(&r), [(-140, 0, Kind::Rain)]);
+    }
+
+    #[test]
+    fn a_missions_time_has_the_weather_of_the_plan() {
+        use Kind::*;
+        let of = |list: &[(i64, i64, Sky)], now: i64| list.iter().map(|b| (b.0 - now, b.1 - now, b.2.kind)).collect::<Vec<_>>();
+        let before = vec![(NOW - 200, NOW, sky(Clouds, None, 25))];
+        let instead = vec![(NOW, NOW + 600, sky(Rain, None, 25)), (NOW + 600, NOW + 3 * DAY, sky(Sunny, None, 25))];
+        for whose in [Whose::Mission, Whose::Game] {
+            let old = Report { whose, before: before.clone(), by_plan: before.clone(), instead: instead.clone(), ..stormy() };
+            // Ten minutes on, and the date moved by the mission.
+            for days in [0, 40] {
+                let mut r = Report { now: NOW + 10 + days * DAY, ..stormy() };
+                r.remember(&old, days * DAY);
+                assert_eq!(of(&r.by_plan, r.now), [(-210, -10, Clouds), (-10, 0, Rain)]);
+                // What the player saw of the mod's doesn't have it.
+                assert_eq!(of(&r.before, r.now), [(-210, -10, Clouds)]);
+            }
+            // The clock two days on, and back by three hours.
+            let mut r = Report { now: NOW + 2 * DAY, ..stormy() };
+            r.remember(&old, 0);
+            assert_eq!(of(&r.by_plan, NOW), [(-200, 0, Clouds), (0, 600, Rain), (600, 2 * DAY, Sunny)]);
+            let mut r = Report { now: NOW - 180, ..stormy() };
+            r.remember(&old, 0);
+            assert_eq!(of(&r.by_plan, NOW), [(-200, -180, Clouds)]);
+        }
+        // Without a plan nothing is known of it.
+        let mut r = Report { now: NOW + 10, ..stormy() };
+        r.remember(&Report { whose: Whose::Mission, ..stormy() }, 0);
+        assert!(r.by_plan.is_empty());
     }
 
     #[test]

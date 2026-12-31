@@ -347,8 +347,9 @@ at a time and six moments ahead; this one shows the plan itself.
   is only the weather, and from 36 on only a colour for it. Under them is how many days were sunny, cloudy, rainy and
   stormy, and how many are on average, by the simulation with the default settings. Then come the notable events: a
   heat wave (three sunny days of 32 °C (90 °F) or more on end), the season's high, the low of a winter, the longest
-  rainfall, hurricanes, sandstorms. It stays until the next season is over. Only days that were played count, for eight hours
-  between 6:00 and 22:00 at least, and there is a page from three of them on. So the first one comes after the season
+  rainfall, hurricanes, sandstorms. It stays until the next season is over. A day counts if eight hours of it
+  between 6:00 and 22:00 at least are known. For time you slept or were in a mission that is the weather that was planned,
+  even if the mission had a sky of its own. There is a page from three of them on. So the first one comes after the season
   that was going on when you put this version in, and may have fewer days. If you change `season_days`, the season you
   are in is counted anew.
 * **A hurricane warning** is on top of the first page from a day before the hurricane.

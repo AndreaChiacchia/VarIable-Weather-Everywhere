@@ -67,7 +67,7 @@ struct Kept {
     /// Which one it is ([`Cycle::number`]), and how many days it has.
     number: i64,
     days: u32,
-    /// One after the other. There are gaps where missions had their own weather, or the player wasn't there.
+    /// One after the other. There are gaps where the mod wasn't there, or had no plan.
     pieces: Vec<Piece>,
     /// The minutes at which the skies cleared behind a winter's cold fronts.
     fronts: Vec<i64>,
@@ -172,15 +172,17 @@ impl Kept {
 }
 
 impl Diary {
-    /// Takes in what there was until now. (Not in a mission, which may have a time of its own for a while, nor before
-    /// the seasons have followed a load: this one would be cut to another day of it, or be gone.)
+    /// Takes in what there was until now, and for the time in a mission what the plan had. (Not before the seasons have
+    /// followed a load: this one would be cut to another day of it, or be gone.)
     pub fn look(&mut self, r: &Report) {
-        let Some(cycle) = r.seasons.map(|s| s.cycle).filter(|_| r.whose != Whose::Mission && !r.astray) else { return };
+        let Some(cycle) = r.seasons.map(|s| s.cycle).filter(|_| !r.astray) else { return };
         let long = cycle.days as i64 * DAY;
         let gone = |min: i64| (min - cycle.start).rem_euclid(long);
         let now = cycle.at(r.now, DAY).number;
+        // (A mission may have a time of its own for a while: what would be left out in the next season stays until it is over.)
+        let first = if r.whose == Whose::Mission { now - 2 } else { now - 1 };
         // (With another length its days are other ones.)
-        self.seasons.retain(|s| s.number == now && s.days == cycle.days || s.number == now - 1);
+        self.seasons.retain(|s| s.number == now && s.days == cycle.days || (first..now).contains(&s.number));
         // (While the skies clear behind a front, the spell told is the one behind it already, and the front none of those to
         // come. It is still the one told before that, if it is in this spell. Just after a mission none is told for a moment.)
         let mut told = r.spans.iter().filter_map(|s| Some((s.from, s.spell?)));
@@ -189,7 +191,7 @@ impl Diary {
             _ => 0,
         };
         self.seasons.iter_mut().filter(|s| s.number == now).for_each(|s| s.cut(gone(r.now), gone(r.now) + clears));
-        for (from, to, sky) in &r.before {
+        for (from, to, sky) in &r.by_plan {
             // (Each part in its own day, and so in its own season.)
             let mut at = *from;
             while at < *to {
@@ -202,7 +204,7 @@ impl Diary {
         for end in r.fronts_end().filter(|&end| end > r.now && end <= r.end && cycle.at(end, DAY).number == now) {
             self.season(now, cycle.days).fronts.push(gone(end));
         }
-        self.seasons.retain(|s| s.number == now || s.number == now - 1);
+        self.seasons.retain(|s| (first..=now).contains(&s.number));
     }
 
     /// What is kept of this season, from now on if there is nothing yet.
@@ -771,15 +773,74 @@ pub mod tests {
         play(&mut again, cycle, start + 3 * DAY - 1..start + 5 * DAY + 100, 480, weather);
         let slept = play(&mut again, cycle, start + 5 * DAY + 50..start + 5 * DAY + 100, 2, weather);
         assert_eq!(seen(again.recap(&slept).unwrap()), seen(was));
-        // A mission's weather isn't the season's, and without most of a day it isn't known.
-        let mut r = slept.clone();
-        (r.whose, r.now) = (Whose::Mission, r.now - 7 * HOUR);
-        let before = again.clone();
-        again.look(&r);
-        assert_eq!(again, before);
+        // Without most of a day it isn't known.
         let mut late = Diary::default();
         let r = play(&mut late, cycle, start + DAY + 16 * HOUR..start + 5 * DAY + 100, 2, weather);
         assert_eq!(late.recap(&r).unwrap().days.iter().map(Option::is_some).collect::<Vec<_>>(), [false, false, true, true, true]);
+    }
+
+    #[test]
+    fn a_missions_days_have_the_weather_planned_for_them() {
+        let start = NOW.div_euclid(DAY) * DAY;
+        let cycle = Cycle { start, number: 402, days: 5, first: First::Chapter };
+        let weather = |min: i64| match (min - start).div_euclid(DAY) {
+            1 => Rain,
+            3 => Thunder,
+            _ => Sunny,
+        };
+        // Looks at these minutes, each with whose sky it is. A mission has a hurricane of its own.
+        let play = |diary: &mut Diary, looks: &[(i64, Whose)]| {
+            let mut last: Option<Report> = None;
+            for &(at, whose) in looks {
+                let now = start + at;
+                let hours = || (0..72).map(|i| (now.div_euclid(HOUR) + i) * HOUR).map(|from| (from.max(now), from + HOUR, sky(weather(from), None, 30)));
+                let mut r = Report { now, whose, ..stormy() };
+                r.seasons = Some(Seasons { cycle, sun: true, own: true, hurricanes: true });
+                if whose == Whose::Mod {
+                    r.spans = hours().map(|(from, _, sky)| crate::app::report::Span { from, play: 0, sky: Some(sky), spell: None, passing: false }).collect();
+                    r.end = now + 3 * DAY;
+                } else {
+                    (r.sky, r.instead) = (Some(sky(Hurricane, None, 25)), hours().collect());
+                }
+                last.iter().for_each(|last| r.remember(last, 0));
+                diary.look(&r);
+                last = Some(r);
+            }
+            last.unwrap()
+        };
+        let every = |minutes: std::ops::Range<i64>, whose: Whose| minutes.step_by(2).map(move |min| (min, whose));
+        let free = |minutes| every(minutes, Whose::Mod);
+        let mission = |minutes| every(minutes, Whose::Mission);
+        let end = 5 * DAY + 100;
+        let sorts = |looks: Vec<(i64, Whose)>| {
+            let mut diary = Diary::default();
+            let r = play(&mut diary, &looks);
+            assert_eq!(Diary::parse(&diary.to_text()).recap(&r), diary.recap(&r));
+            diary.recap(&r).unwrap().days.iter().map(|d| d.map(|d| d.sort)).collect::<Vec<_>>()
+        };
+        let all = [Sort::Sun, Sort::Rain, Sort::Sun, Sort::Storms, Sort::Sun].map(Some);
+        assert_eq!(sorts(free(0..end).collect()), all);
+        // One all day long, one that jumps on through days, and one that is on for longer than a day and a half.
+        assert_eq!(sorts(free(0..DAY + 300).chain(mission(DAY + 300..DAY + 1_100)).chain(free(DAY + 1_100..end)).collect()), all);
+        assert_eq!(sorts(free(0..DAY + 300).chain(mission(DAY + 300..DAY + 400)).chain(mission(3 * DAY + 390..3 * DAY + 420)).chain(free(3 * DAY + 420..end)).collect()), all);
+        assert_eq!(sorts(free(0..DAY + 300).chain(mission(DAY + 300..3 * DAY + 1_300)).chain(free(3 * DAY + 1_300..end)).collect()), all);
+        // It is tried again, from hours before it too, and it has a time of its own for a while, on and back.
+        let again = [mission(DAY + 300..DAY + 900), mission(DAY + 310..DAY + 800), free(DAY..DAY + 300), mission(DAY + 300..DAY + 1_100)];
+        assert_eq!(sorts(free(0..DAY + 300).chain(again.into_iter().flatten()).chain(free(DAY + 1_100..end)).collect()), all);
+        let away = [mission(DAY + 300..DAY + 600), mission(2 * DAY + 600..2 * DAY + 700), mission(DAY + 700..DAY + 800), mission(300..400), mission(DAY + 800..DAY + 1_100)];
+        assert_eq!(sorts(free(0..DAY + 300).chain(away.into_iter().flatten()).chain(free(DAY + 1_100..end)).collect()), all);
+        // On to the next season for a while: the one before this one is still told of.
+        let mut diary = Diary::default();
+        play(&mut diary, &free(0..end + 4 * DAY).collect::<Vec<_>>());
+        let r = play(&mut diary, &[(9 * DAY + 1_000, Whose::Mission)]);
+        let before = diary.recap(&r);
+        assert!(before.is_some());
+        play(&mut diary, &[(9 * DAY + 1_000, Whose::Mission), (10 * DAY + 100, Whose::Mission)]);
+        let r = play(&mut diary, &[(9 * DAY + 1_010, Whose::Mission)]);
+        assert_eq!(diary.recap(&r), before);
+        // Once it is over there, that one goes.
+        play(&mut diary, &[(10 * DAY + 100, Whose::Mod)]);
+        assert_eq!(diary.seasons.iter().map(|s| s.number).collect::<Vec<_>>(), [403]);
     }
 
     #[test]

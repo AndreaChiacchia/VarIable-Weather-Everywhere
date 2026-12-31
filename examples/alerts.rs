@@ -95,6 +95,8 @@ fn main() {
             end,
             later: Vec::new(),
             before: Vec::new(),
+            instead: Vec::new(),
+            by_plan: Vec::new(),
             retuned: e.retuned,
             alerts: None,
             recap: None,
