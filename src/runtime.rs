@@ -1701,9 +1701,11 @@ impl Runtime {
             Back::Next(_) => true,
             Back::Now(_) => false,
         };
-        // (Whether a mission has just begun: only now, as it goes through all the scripts. In one with its flag on the
-        // usual look, every half second, tells when that is over.)
-        if self.mission == Mission::Yes {
+        // (Whether a mission has just begun, or is over: only now, as it goes through all the scripts. As long as the flag
+        // of one is on, that is enough to know. It often goes off as the script lets go, and the usual look, every
+        // half second, would be too late then.)
+        // SAFETY: on the tick (a game script thread); no arguments.
+        if self.mission == Mission::Yes && unsafe { self.n.bool(id::GET_MISSION_FLAG) } == Some(true) {
             return;
         }
         self.last_mission_check = 0;
