@@ -2222,9 +2222,11 @@ fn burns_off(k: Kind, spell: SpellKind) -> bool {
     k == Kind::Fog || (k == Kind::Misty && spell == SpellKind::Fair)
 }
 
-/// As [`burns_off`], also as part of a mix.
+/// As [`burns_off`], also as part of a mix. Not with rain out of a closed sky beside it: the sun doesn't get there.
 fn any_burns_off(k: Kind, partner: Option<Partner>, spell: SpellKind) -> bool {
-    burns_off(k, spell) || partner.is_some_and(|p| burns_off(p.weather.kind, spell))
+    let with = partner.map(|p| p.weather.kind);
+    let shut = [Some(k), with].into_iter().flatten().any(flow::shuts_the_sun_out);
+    !shut && (burns_off(k, spell) || with.is_some_and(|k| burns_off(k, spell)))
 }
 
 /// [`fog_burns`], but for the days on which it doesn't ([`flow::fog_lasts`]).
@@ -3236,7 +3238,8 @@ impl Engine {
         let k = p.weather.kind;
         // (What is told ahead stays as long as it can: only rain beyond all bounds goes.)
         let endless = since.is_some_and(|since| at.min - since >= flow::LONGEST_RAIN_MIN - MIN_TAIL_MIN);
-        let stays_out = |k: Kind| dry && k.is_wet() || endless && is_stormy_stretch(k) || burns_off(k, p.spell.kind) && sun_burns(at);
+        let burns = |k: Kind| burns_off(k, p.spell.kind) && any_burns_off(p.weather.kind, p.partner, p.spell.kind) && sun_burns(at);
+        let stays_out = |k: Kind| dry && k.is_wet() || endless && is_stormy_stretch(k) || burns(k);
         let can_come = (until == Some(p.start_min) || from.lead_to(k)) && !stays_out(k);
         if !can_come {
             let later = at.min + self.hours.lasting(at.min, most);
@@ -3721,6 +3724,7 @@ impl Engine {
         rest: &mut VecDeque<Planned>,
     ) -> Option<Planned> {
         let drawn = self.draw_flowing(spell, first, from, out, at, since)?;
+        let drawn = self.with_mist(spell.kind, drawn, from, at);
         if !from.main.is_sandstorm()
             && let Some(p) = self.build_up(spell, drawn, from, at, since, rest)
         {
@@ -3728,7 +3732,7 @@ impl Engine {
         }
         let mut p = self.put(spell, drawn, from, at, since);
         if !from.main.is_sandstorm() {
-            return Some(if self.is_to_be_sandstorm(&p, from, at) { self.as_sandstorm(p) } else { p });
+            return Some(if self.is_to_be_sandstorm(&p, from, at) { self.as_sandstorm(p, from) } else { p });
         }
         // Rain doesn't come straight after one.
         let wet = |p: &Planned| p.weather.kind.is_wet() || p.partner.is_some_and(|x| x.weather.kind.is_wet());
@@ -3765,11 +3769,14 @@ impl Engine {
     }
 
     /// The haze `p` as a sandstorm, for 18 to 24 minutes of play at least.
-    fn as_sandstorm(&self, mut p: Planned) -> Planned {
+    fn as_sandstorm(&self, mut p: Planned, from: Parts) -> Planned {
         let least = (18 + flow::dust_lasts(p.start_min) * 6 / 99) * WEATHER_MINUTES_PER_REAL_MINUTE;
         p.end_min = p.end_min.max(p.start_min + self.hours.lasting(p.start_min, least));
         p.spell.end_min = p.spell.end_min.max(p.end_min);
         p.weather = Weather { kind: Kind::Haze, hash: hash::SANDSTORM };
+        // (Out of a sky with another haze in it the way to it is longer than to that.)
+        let least = self.tuning.least_ms(self.hours.play_min(p.start_min, p.end_min), &from.way_to(&p));
+        p.fade_ms = p.fade_ms.max(self.hours.clock_ms(p.start_min, least));
         p
     }
 
@@ -3804,6 +3811,52 @@ impl Engine {
         let mixed = if flows { mixed } else { self.draw_mixed([(weather, 1.0)].into_iter()) };
         let partner = if mixed { self.draw_partner(weather, spell.kind, at, calm, false) } else { None };
         Some(Drawn { partner, ..weather.into() })
+    }
+
+    /// `drawn`, for `at`, with mist or fog in it now and then: beside rain that was to be alone
+    /// ([`flow::misty_rain`]), and where rain goes over into a dry sky, beside that or alone ([`flow::mist_after`]).
+    fn with_mist(&mut self, spell: SpellKind, drawn: Drawn, from: Parts, at: Here) -> Drawn {
+        let there = |is: &dyn Fn(Kind) -> bool| from.each().filter(|(w, _)| is(w.kind)).map(|(_, share)| share).sum::<f32>() >= 0.35;
+        let k = drawn.weather.kind;
+        if drawn.partner.is_some() || flow::is_mist(k) || drawn.weather.is_sandstorm() {
+            return drawn;
+        }
+        // (Something changes each time: not the same rain with it again.)
+        let has = |is: &dyn Fn(Kind) -> bool| from.each().any(|(w, _)| is(w.kind));
+        if has(&|x| x == k) && has(&flow::is_mist) {
+            return drawn;
+        }
+        let leans = [Kind::Misty, Kind::Fog].map(|k| at.mix.lean.of(k));
+        let after_a_storm = there(&|k| k.is_stormy() || k == Kind::HeavyRain);
+        let odds = match () {
+            _ if k.is_wet() => flow::misty_rain(k, leans, after_a_storm, at.hour, at.mix.mixes),
+            _ if there(&Kind::is_wet) => flow::mist_after(after_a_storm, leans, at.hour),
+            _ => 0,
+        };
+        if self.rng.below(1_000) >= odds {
+            return drawn;
+        }
+        // (The sun would burn it off at once, but not in rain.)
+        let comes = self.kinds(at.air);
+        let stays = |m: Kind| comes.contains(&m) && (flow::shuts_the_sun_out(k) || !at.mix.too_late(m, spell, at.hour));
+        let table = flow::mist_or_fog(leans).map(|(m, odds)| (m, if stays(m) { odds } else { 0 }));
+        let Some(m) = self.rng.pick(&table) else { return drawn };
+        let mist = self.draw_version(m, at);
+        // (Alone only where the spell has it, or anything: a fair one has no fog of its own, nor has a long one.)
+        let own = base_weight(spell, m, at.mix) > 0 || spell == SpellKind::StormSystem;
+        if !k.is_wet() && (at.mix.mixes == 0 || own && self.rng.chance(flow::MIST_ALONE)) {
+            return if own { mist.into() } else { drawn };
+        }
+        // In rain it is a thin veil, thinner still in a downpour. After it, it may be most of the sky.
+        let (least, most, swing) = match k {
+            _ if flow::storms(k) || k.is_stormy() => (12, 30, 12),
+            _ if k.is_wet() => (18, 46, 20),
+            _ => (25, 50, 30),
+        };
+        // (It wanders, but never away.)
+        let percent = self.rng.between(least, most);
+        let (percent, swing) = (percent as u8, self.rng.between(3, swing.min(percent * 2 / 3)) as u8);
+        Drawn { partner: Some(Partner { weather: mist, percent, swing, seed: self.rng.next_u64() as u32 }), ..drawn }
     }
 
     /// Before a storm or heavy rain (`drawn`, for `at`) clouds mostly build up ([`flow::builds_up`]), and it gets
@@ -6491,6 +6544,8 @@ mod tests {
     fn told_right(e: &Engine, l: &Look, minutes: i64, what: &str) -> usize {
         let told = e.ahead(l, minutes, 2_000, |m| hour_at(l.clock_min + m));
         let played = play_finely(&mut e.clone(), l, minutes, 400);
+        let mut all = e.clone();
+        all.plan(l, minutes, |m| hour_at(l.clock_min + m));
         for (m, sky) in played.iter().enumerate() {
             let min = l.clock_min + m as i64;
             let then = |min: i64| told[told.partition_point(|c| c.from_min <= min).max(1) - 1];
@@ -6502,7 +6557,10 @@ mod tests {
             if let Some((with, percent)) = then(min).mix {
                 let near = &played[m..(m + TOLD_APART_MIN as usize + 3).min(played.len())];
                 let there = near.iter().any(|s| s.is_some_and(|s| crate::fade::share_of(s, with) * 100.0 >= percent as f32 * 0.1));
-                assert!(there || near.len() < 3, "{what}: {sky:?} at {min}, but told {:?} in {told:?}", then(min));
+                // (Or it has wandered off almost, as some do for a while.)
+                let planned = all.planned.iter().filter(|p| (p.start_min..=p.end_min + TOLD_APART_MIN).contains(&min)).filter_map(|p| p.partner);
+                let wanders = all.partner.into_iter().chain(planned).any(|p| p.weather.hash == with && p.share_at(min) * 100.0 < percent as f32 * 0.1 + 0.5);
+                assert!(there || wanders || near.len() < 3, "{what}: {sky:?} at {min}, but told {:?} in {told:?}", then(min));
             }
         }
         told.len()
@@ -7078,17 +7136,20 @@ mod tests {
         // weathers make room.
         #[rustfmt::skip]
         const BEFORE: [f64; 24] = [
-            12.1, 12.7, 6.7, 2.8, 0.9, 2.3, 10.2, 9.8, 2.3, 4.7, 7.0, 2.0,
+            12.1, 12.7, 6.7, 3.4, 1.4, 2.3, 10.2, 9.8, 2.3, 4.7, 7.0, 2.0,
             5.0, 3.9, 1.1, 1.1, 4.6, 4.9, 2.9, 1.9, 1.5, 1.9, 0.8, 0.1,
         ];
         let all: Vec<Planned> = (1..=4).flat_map(|seed| skies(shipped(), seed, 3_000)).collect();
         let time = minutes(&all, |_| true);
+        let mut off = Vec::new();
         for (k, before) in Kind::ALL.into_iter().zip(BEFORE) {
             let share = |p: &Planned| p.partner.map_or(0.0, |x| x.percent as f64 / 100.0);
             let of = |p: &Planned| if p.weather.kind == k { 1.0 - share(p) } else if kinds(p).any(|o| o == k) { share(p) } else { 0.0 };
             let is = all.iter().map(|p| of(p) * (p.end_min - p.start_min) as f64).sum::<f64>() / time * 100.0;
-            assert!((is - before).abs() < 0.35 + before * 0.08, "{k:?}: {is:.2}, not {before}");
+            println!("{k:?}: {is:.2}, {before}");
+            off.extend(((is - before).abs() >= 0.35 + before * 0.08).then(|| format!("{k:?}: {is:.2}, not {before}")));
         }
+        assert!(off.is_empty(), "{off:?}");
     }
 
     #[test]
@@ -7190,9 +7251,14 @@ mod tests {
         let ends = |k: Kind| move |w: &[Planned]| has(&w[1], &|x| x == k) && !has(&w[2], &|x| x == k);
         let sun = |p: &Planned| has(p, &Kind::is_fair);
         let mist = |p: &Planned| has(p, &|k| k == Kind::Misty);
-        // A shower under an open sky mostly comes out of the sun and goes back to it, and mist comes before and after fog.
+        let dry = |p: &Planned| share_of(p, |w| w.kind.is_wet()) < 0.1;
+        // A shower under an open sky mostly comes out of the sun and goes back to it, and mist comes before and after fog
+        // that has nothing to do with rain.
         let shower = (share(&begins(Kind::ShowerClear), &|w| sun(&w[0])), share(&ends(Kind::ShowerClear), &|w| sun(&w[2])));
-        let fog = (share(&begins(Kind::Fog), &|w| mist(&w[0])), share(&ends(Kind::Fog), &|w| mist(&w[2])));
+        let fog = (
+            share(&|w| begins(Kind::Fog)(w) && dry(&w[0]) && dry(&w[1]), &|w| mist(&w[0])),
+            share(&|w| ends(Kind::Fog)(w) && dry(&w[1]) && dry(&w[2]), &|w| mist(&w[2])),
+        );
         println!("sun around clear-sky showers {shower:.0?}, mist around fog {fog:.0?}");
         assert!((45.0..75.0).contains(&shower.0) && (32.0..65.0).contains(&shower.1), "{shower:?}");
         assert!((28.0..60.0).contains(&fog.0) && (40.0..70.0).contains(&fog.1), "{fog:?}");
@@ -7225,6 +7291,56 @@ mod tests {
         }
         println!("{all} hurricanes, {alone} without a tropical storm, {again} back soon");
         assert!(all > 200 && (all / 100..all / 5).contains(&alone) && again < all / 6, "{all} {alone} {again}");
+    }
+
+    #[test]
+    fn rain_has_mist_or_fog_in_it_now_and_then() {
+        let all: Vec<Planned> = (1..=4).flat_map(|seed| skies(seasoned(14, season::Season::Winter), seed, 3_000)).collect();
+        let mist = |p: &Planned| share_of(p, |w| flow::is_mist(w.kind));
+        let has = |p: &Planned, is: &dyn Fn(Kind) -> bool| share_of(p, |w| is(w.kind)) >= 0.3;
+        // How much of the time of such rain there is some of it in the sky, in percent: the softer the rain, the more.
+        let with = |is: &dyn Fn(Kind) -> bool| minutes(&all, |p| has(p, is) && mist(p) > 0.05) * 100.0 / minutes(&all, |p| has(p, is));
+        let thunder = |k: Kind| matches!(k, Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm);
+        let of = [with(&|k| k == Kind::Drizzle), with(&|k| k == Kind::Rain), with(&|k| k == Kind::HeavyRain), with(&thunder)];
+        println!("drizzle, rain, heavy rain and thunder with mist or fog: {of:.1?}");
+        assert!((14.0..30.0).contains(&of[0]) && (6.0..17.0).contains(&of[1]) && (1.0..6.0).contains(&of[2]) && (0.2..3.0).contains(&of[3]), "{of:?}");
+        // Fog about as often as mist.
+        let rain = |p: &Planned| has(p, &flow::shuts_the_sun_out);
+        let fog = |p: &Planned| share_of(p, |w| w.kind == Kind::Fog) > 0.05;
+        let foggy = minutes(&all, |p| rain(p) && fog(p)) / minutes(&all, |p| rain(p) && mist(p) > 0.05);
+        assert!((0.35..0.6).contains(&foggy), "{foggy:.2}");
+        // Off the wet ground after a storm in the evening or at night it comes up too, but not as a rule.
+        let severe = |p: &Planned| has(p, &|k| k.is_stormy() || k == Kind::HeavyRain);
+        let late = |p: &Planned| !(8..=17).contains(&hour_at(p.start_min));
+        let after = || all.windows(2).filter(|w| severe(&w[0]) && !severe(&w[1]) && late(&w[1]));
+        let up = after().filter(|w| mist(&w[1]) >= 0.2).count() * 100 / after().count();
+        assert!((8..25).contains(&up), "{up}");
+    }
+
+    #[test]
+    fn the_sun_doesnt_burn_off_fog_in_the_rain() {
+        let beside = |k: Kind| Some(Partner { weather: k.into(), percent: 30, swing: 10, seed: 1 });
+        for (main, partner, burns) in [
+            (Kind::Fog, None, true),
+            (Kind::Fog, beside(Kind::Clouds), true),
+            (Kind::Overcast, beside(Kind::Fog), true),
+            // The sun shines through these showers.
+            (Kind::ShowerClear, beside(Kind::Fog), true),
+            (Kind::Rain, beside(Kind::Fog), false),
+            (Kind::Fog, beside(Kind::Drizzle), false),
+        ] {
+            assert_eq!(any_burns_off(main, partner, SpellKind::Mixed), burns, "{main:?}");
+        }
+        // One that was planned with rain stays past ten o'clock, on a day on which the sun burns it off otherwise.
+        let (ten, _) = foggy_days();
+        let mut e = versioned(shipped(), 5);
+        let spell = Spell { kind: SpellKind::Mixed, start_min: ten - 600, end_min: ten + 4_400 };
+        e.spell = Some(spell);
+        (e.current, e.current_end_min) = (Some(Kind::Overcast.into()), ten - 200);
+        let rain = Planned { spell, weather: Kind::Rain.into(), partner: beside(Kind::Fog), start_min: ten - 200, end_min: ten + 400, fade_ms: 60_000 };
+        e.planned = VecDeque::from([rain]);
+        e.plan(&look(0, ten - 300, false, Holder::Us), 600, hour_at);
+        assert_eq!(e.planned.front(), Some(&rain));
     }
 
     #[test]
@@ -7338,7 +7454,8 @@ mod tests {
                 assert!(e.planned.iter().all(|p| p.partner.is_none_or(|x| x.weather.kind != p.weather.kind)));
             }
             let share = mixed as f64 / all as f64;
-            assert!((share - wanted).abs() < 0.03, "mixes = {percent}: {share:.2} of {all}");
+            // (The mist and fog in the rain come on top of the others.)
+            assert!((-0.03..0.04).contains(&(share - wanted)), "mixes = {percent}: {share:.2} of {all}");
         }
     }
 

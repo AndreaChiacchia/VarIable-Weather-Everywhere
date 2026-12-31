@@ -19,7 +19,7 @@ use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
 use crate::season::shifted;
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 14;
+pub const ODDS: u32 = 15;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.
@@ -74,6 +74,8 @@ pub fn leads(from: Kind, to: Kind) -> u64 {
         (Kind::ShowerClear, other) | (other, Kind::ShowerClear) if grey(other) => 35,
         (Kind::Misty, Kind::Fog) => 1_800,
         (Kind::Fog, Kind::Misty) => 2_500,
+        // (Rain has fog in it more often than that: see also `misty_rain`.)
+        (mist, rain) | (rain, mist) if is_mist(mist) && shuts_the_sun_out(rain) && !storms(rain) && !rain.is_stormy() => 160,
         (Kind::Fog, other) | (other, Kind::Fog) if grey(other) => 35,
         (Kind::TropicalStorm, Kind::Hurricane) => 2_300,
         (Kind::Hurricane, Kind::TropicalStorm) => 900,
@@ -141,6 +143,70 @@ const CLOUDS_AND_STORM: u64 = 400;
 pub const fn storms(k: Kind) -> bool {
     matches!(k, Kind::HeavyRain | Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm)
 }
+
+/// Mist and fog.
+pub const fn is_mist(k: Kind) -> bool {
+    matches!(k, Kind::Misty | Kind::Fog)
+}
+
+/// Rain that comes out of a closed sky: the sun doesn't get at the fog that is there with it.
+pub const fn shuts_the_sun_out(k: Kind) -> bool {
+    k.is_wet() && !k.is_sun_shower()
+}
+
+/// How much of `k`, mist or fog, there is in rain at such a time of the year, in percent of a usual autumn or winter. It
+/// goes by how common that is then by itself (`lean`), but not all the way: a summer has about half as much, a foggy
+/// autumn some more.
+fn dampness(k: Kind, lean: u64) -> f64 {
+    let usual = if k == Kind::Fog { 235.0 } else { 195.0 };
+    (lean as f64 / usual).sqrt() * 100.0
+}
+
+/// How likely each of the two is the one that comes with rain or after it, `leans` being how common they are then: fog not
+/// much less than mist.
+pub fn mist_or_fog(leans: [u64; 2]) -> [(Kind, u64); 2] {
+    [(Kind::Misty, dampness(Kind::Misty, leans[0]) as u64 * 52), (Kind::Fog, dampness(Kind::Fog, leans[1]) as u64 * 48)]
+}
+
+/// How often rain that was to be alone in the sky has mist or fog in it, in thousandths: soft rain often, a downpour now
+/// and then, a storm hardly ever. `leans` as in [`mist_or_fog`], `after_a_storm`: heavy rain or a storm was there right
+/// before, and the air is full of water. `mixes` as set.
+pub fn misty_rain(k: Kind, leans: [u64; 2], after_a_storm: bool, hour: u32, mixes: u64) -> u64 {
+    let odds = match k {
+        Kind::Drizzle => 330.0,
+        Kind::Shower => 150.0,
+        Kind::Rain => 180.0,
+        Kind::HeavyRain => 130.0,
+        Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm => 65.0,
+        Kind::ShowerClear | Kind::ShowerMixed => 40.0,
+        Kind::TropicalStorm => 25.0,
+        Kind::Hurricane => 10.0,
+        _ => return 0,
+    };
+    let time = match hour {
+        4..=9 => 1.2,
+        10..=16 => 0.85,
+        _ => 1.0,
+    };
+    let after = if after_a_storm && !storms(k) { 1.5 } else { 1.0 };
+    let damp = (dampness(Kind::Misty, leans[0]) + dampness(Kind::Fog, leans[1])) / 200.0;
+    (odds * time * after * damp * mixes.min(33) as f64 / 33.0).min(700.0) as u64
+}
+
+/// How often mist or fog comes up as rain goes over into a dry sky, in thousandths: off the wet ground behind heavy rain
+/// or a storm (`after_a_storm`) most, from the evening to the morning. In summer not much less than in autumn.
+pub fn mist_after(after_a_storm: bool, leans: [u64; 2], hour: u32) -> u64 {
+    let odds = if after_a_storm { 330.0 } else { 120.0 };
+    let time = match hour {
+        18..=23 | 0..=7 => 1.0,
+        8..=9 | 16..=17 => 0.5,
+        _ => 0.2,
+    };
+    let damp = (dampness(Kind::Misty, leans[0]) + dampness(Kind::Fog, leans[1])) / 200.0;
+    (odds * time * (0.4 + 0.6 * damp)).min(700.0) as u64
+}
+/// How often that is there alone, and not beside what comes then (percent).
+pub const MIST_ALONE: u64 = 45;
 
 /// How likely a storm builds up straight out of the sun, in ten thousandths, before the hour of the day: `unrest`
 /// (0 to 1) is how unsettled the days are. So they come in groups: a week with three of them, then weeks with none.
@@ -270,37 +336,37 @@ pub fn fitted(spell: SpellKind, k: Kind, mixes: u64) -> u64 {
 const FITTED: [[u16; 24]; 7] = [
     // Fair
     [
-        840, 840, 910, 1_000, 1_000, 1_820, 900, 1_440, 1_000, 1_000, 1_000, 1_000,
+        820, 850, 900, 1_000, 1_000, 1_780, 920, 1_510, 1_000, 1_000, 1_000, 1_000,
         1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000,
     ],
     // Light
     [
-        790, 770, 1_000, 1_320, 1_000, 1_640, 1_000, 1_070, 1_000, 1_130, 1_000, 1_000,
+        760, 760, 1_000, 1_320, 1_000, 1_650, 1_000, 1_110, 1_000, 1_160, 1_000, 1_000,
         1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000,
     ],
     // Mixed
     [
-        400, 470, 1_000, 1_080, 1_770, 2_010, 1_270, 1_580, 2_050, 1_660, 1_820, 1_000,
-        1_110, 1_640, 1_120, 1_660, 1_630, 1_670, 2_520, 1_840, 2_310, 1_780, 1_670, 1_000,
+        390, 460, 1_000, 1_080, 1_770, 2_060, 1_220, 1_630, 2_170, 1_690, 1_840, 1_000,
+        1_150, 1_600, 1_140, 1_700, 1_630, 1_710, 2_650, 1_930, 2_560, 1_880, 1_760, 1_000,
     ],
     // StormSystem
     [
-        2_020, 2_520, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_520, 3_540,
-        1_020, 1_970, 1_000, 1_000, 2_130, 2_070, 1_460, 1_590, 1_560, 1_380, 1_880, 14_900,
+        1_890, 2_300, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_770, 3_550,
+        1_030, 1_850, 1_000, 1_000, 2_130, 2_080, 1_540, 1_670, 1_700, 1_470, 1_960, 16_560,
     ],
     // LongRainy
     [
-        1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_870, 1_000,
-        1_220, 1_520, 1_000, 1_000, 1_750, 1_380, 1_260, 1_680, 1_700, 1_970, 1_000, 1_000,
+        1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_850, 1_000,
+        1_240, 1_460, 1_000, 1_000, 1_740, 1_460, 1_230, 1_910, 1_790, 1_890, 1_000, 1_000,
     ],
     // LongGrey
     [
-        1_000, 1_000, 1_000, 960, 1_000, 1_000, 1_000, 920, 1_000, 810, 900, 1_000,
-        920, 1_000, 1_000, 1_000, 1_000, 1_000, 1_920, 4_160, 1_760, 1_960, 1_000, 1_000,
+        1_000, 1_000, 1_000, 960, 1_000, 1_000, 1_000, 920, 1_000, 820, 880, 1_000,
+        910, 1_000, 1_000, 1_000, 1_000, 1_000, 2_300, 4_790, 1_740, 2_490, 1_000, 1_000,
     ],
     // LongSunny
     [
-        820, 840, 680, 1_000, 1_000, 1_000, 640, 1_580, 1_000, 1_000, 1_000, 1_000,
+        820, 840, 690, 1_000, 1_000, 1_000, 620, 1_650, 1_000, 1_000, 1_000, 1_000,
         1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000,
     ],
 ];

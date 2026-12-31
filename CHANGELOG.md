@@ -20,6 +20,11 @@
   more often. Hurricanes mostly grow out of a tropical storm and die down into one; four in ten had none near them. A summer's
   heat haze can end in a storm as the sun does, high pressure does so less, and heat haze hardly begins at night. Today and
   tomorrow stay as told.
+- More mist and fog, with rain and after it. About a fifth of all drizzle and a tenth of all rain has some in it now, seldom a
+  heavy rain or a storm (it was next to none), and it comes up off the wet ground after one storm in six that ends between evening and
+  morning. Fog comes in rain nearly as often as mist. There is more of both on dry nights and mornings too: 7% of the time
+  in autumn and in winter instead of 4.5%, 5% in spring and 2% in summer. All other weathers give a little for it, each about
+  the same part. Today and tomorrow stay as told.
 - The season's summary in Weather+ has days spent in missions too, with the weather that was planned for them. They were
   left empty. It starts with the season you are in, from when you put this version in.
 - Half as much extra lightning and thunder as before (`extra_lightning = normal`).
@@ -30,6 +35,7 @@
 
 ### Fixes
 
+- A sandstorm that came out of a sky with another haze in it was told some seconds too early.
 - After a mission with a sky of its own, the first change was missing from "Next 24 hours" in Weather+, and rain to come
   from the line under the weather now.
 - The sky could jump during a mission when the game changed to the very weather the mod was fading to.
