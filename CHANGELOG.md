@@ -31,6 +31,14 @@
 - After a mission with a sky of its own, the first change was missing from "Next 24 hours" in Weather+, and rain to come
   from the line under the weather now.
 - The sky could jump during a mission when the game changed to the very weather the mod was fading to.
+- A game script that resets the weather in free roam no longer holds up a change of the mod's. The sky stays as it is, and a
+  change that something else does break off is done by when the plan has it, instead of starting over. The log names the
+  scripts that set the weather, by their number.
+- In a mix, a storm or rain is told for when it is there: Weather+, the alerts and the schedule file had it from the start of a
+  change that brought the other weather first, an hour of the game's or more too early, and until the next weather came,
+  though it had gone long before.
+- In a mission of more than 20 minutes that holds one weather, the mod could take the sky back before it was over.
+- The sky could jump a little as a mission ended, when its script let go of the weather some seconds before that.
 - When the mod started without a loading screen while the sun shared the sky with a storm, another weather could come in
   between for a while, and the next one came late.
 

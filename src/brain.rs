@@ -1447,12 +1447,49 @@ fn way_out(main: Weather, with: Option<(Weather, f32)>, to: Weather, partner: Op
     two.into_iter().find(stays).or_else(|| two.into_iter().find(leads)).unwrap_or(two[0])
 }
 
-/// One weather of the plan as the player is told of it ([`Engine::ahead`]), coming in by `turns` (when
-/// another weather gets the stronger one, and which), or by `half` if there are none; wholly there at
-/// `there`, until `end`.
-fn told(w: Weather, partner: Option<Partner>, turns: &[(i64, u32)], half: i64, there: i64, end: i64) -> Vec<Coming> {
-    let coming = |from_min: i64, h: u32| Coming { from_min, weather: Some(h), mix: None, spell: None };
-    let mut out: Vec<Coming> = turns.iter().map(|&(at, h)| coming(at, h)).collect();
+/// How the change to a weather goes, for whoever is told of it.
+struct Comes {
+    /// What the sky is until then: from when on, which weather is the stronger one, and what is left of a mix.
+    way: Vec<Coming>,
+    /// The first of these is the sky now.
+    is_on_the_way: bool,
+    /// From here on it is the weather itself, where nothing else comes before, and if a mix, from when both of its
+    /// weathers are there to see. (A change goes by way of one of them alone, for a good while in a slow one.)
+    from: i64,
+    /// It is wholly there.
+    there: i64,
+}
+
+impl Comes {
+    /// The change along `route`, a point of which is reached at `at`. It begins at `start`, or is under way: then it is
+    /// that minute now, and `gone` (0 to 1) of the way.
+    fn by(route: &Route, gone: Option<f32>, start: i64, at: impl Fn(f32) -> i64) -> Comes {
+        let now = gone.unwrap_or(0.0);
+        let to_come = |t: f32| gone.is_none() || t > now;
+        let min = |t: f32| if gone.is_some() { at(t).max(start + 1) } else { at(t) };
+        let row = |from_min: i64, h: u32| Coming { from_min, weather: Some(h), mix: None, spell: None, passing: true };
+        // The weaker one of a mix goes before another weather comes.
+        let turns: Vec<(f32, u32)> = route.turns().collect();
+        let leaves = route.leaves();
+        let alone = leaves.filter(|l| turns.first().is_none_or(|t| l.2 < t.0)).map(|l| (l.2, shown(route.at(0.0))));
+        let (ahead, behind): (Vec<_>, Vec<_>) = alone.into_iter().chain(turns).partition(|e| to_come(e.0));
+        let mut way: Vec<Coming> = ahead.iter().map(|&(t, h)| row(min(t), h)).collect();
+        // (Told as one with what came just before it, also once that is there.)
+        let as_one = |t: f32| way.is_empty() && behind.last().is_some_and(|e| at(t) - at(e.0) < TOLD_APART_MIN);
+        let arrives = route.arrives().filter(|&t| to_come(t) && !as_one(t));
+        let is_on_the_way = gone.is_some() && (!way.is_empty() || arrives.is_some());
+        if is_on_the_way {
+            let mix = leaves.filter(|l| to_come(l.2)).map(|(weak, share, _)| (weak, (share * 100.0).round() as u8));
+            way.insert(0, Coming { mix, ..row(start, shown(route.at(now))) });
+        }
+        Comes { way, is_on_the_way, from: arrives.map_or(start, min), there: min(1.0) }
+    }
+}
+
+/// One weather of the plan as the player is told of it ([`Engine::ahead`]), until `end`.
+fn told(w: Weather, partner: Option<Partner>, comes: Comes, end: i64) -> Vec<Coming> {
+    let coming = |from_min: i64, h: u32| Coming { from_min, weather: Some(h), mix: None, spell: None, passing: false };
+    let Comes { way: mut out, is_on_the_way, from: seen, there } = comes;
     // The stretches of a mix with the same one the stronger, and the other's share in each.
     let mut stretches: Vec<(Coming, f32, f32)> = Vec::new();
     if let Some(p) = partner {
@@ -1476,12 +1513,13 @@ fn told(w: Weather, partner: Option<Partner>, turns: &[(i64, u32)], half: i64, t
     } else {
         stretches.push((coming(there, w.hash), 0.0, 1.0));
     }
-    // The first one is there from when the sky turned to it.
+    // The first one is there from when the sky turned to it, a mix from when its other weather has come too.
     let first = &mut stretches[0].0;
+    let is_now = is_on_the_way && out.len() == 1;
     first.from_min = match out.last() {
-        Some(c) if c.weather == first.weather => out.pop().map_or(there, |c| c.from_min),
-        Some(_) => there,
-        None => half,
+        Some(c) if c.weather == first.weather && (first.mix.is_none() || !is_now && seen - c.from_min < TOLD_APART_MIN) => out.pop().map_or(there, |c| c.from_min),
+        Some(c) if c.weather != first.weather => there,
+        _ => seen,
     };
     out.extend(stretches.into_iter().map(|(c, sum, n)| Coming { mix: c.mix.map(|m| (m.0, (sum / n * 100.0).round() as u8)), ..c }));
     out
@@ -1780,7 +1818,8 @@ pub enum Mission {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MissionWeather {
     took: bool,
-    /// The flag was on in a mission before: where it is off, there likely is none.
+    /// The flag was on in this mission: where it is off now, the mission is likely over. A later one may never
+    /// turn it on, so it is forgotten with the mission.
     flagged: bool,
     /// Since when (ms, and [`GameClock::ran`]) it is only maybe one with this weather held (the game's index,
     /// -1 none).
@@ -1803,22 +1842,27 @@ impl MissionWeather {
     /// long it hasn't the weather (any more), if the game's clock has run for `FREE_MIN` in-game minutes.
     pub const FREE_MS: u64 = 60_000;
     pub const FREE_MIN: i64 = 5;
-    /// Maybe a mission, a weather is held, and the flag hasn't told one yet: taken as left behind after
-    /// this long. After as long a clock that still doesn't run says nothing either.
-    pub const LEFT_MS: u64 = 20 * 60_000;
+    /// Maybe a mission, and nothing holds a weather, but the clock doesn't run: after this long that says nothing
+    /// any more.
+    pub const STANDS_MS: u64 = 20 * 60_000;
+    /// Maybe a mission, a weather is held, and the flag hasn't told one: taken as left behind after this long.
+    /// Many missions never turn the flag on, and hold one weather for as long as they last. They let go of it
+    /// at their end, and the controller script goes a little later, so this is only for a weather that
+    /// was forgotten.
+    pub const LEFT_MS: u64 = 60 * 60_000;
 
     /// `holder`: who holds the weather now, and `held`, which one (the game's index, -1 none); `ours`:
     /// whether the engine holds one ([`Engine::holding`]).
     /// `true`: the mission has the weather (the engine steps aside).
     pub fn update(&mut self, mission: Mission, (holder, held): (Holder, i32), ours: bool, clock: GameClock, now_ms: u64) -> bool {
-        self.flagged |= mission == Mission::Yes;
-        let over = |left| MissionWeather { flagged: self.flagged, left, ..MissionWeather::default() };
         if mission == Mission::No {
-            *self = over(None);
+            *self = MissionWeather::default();
             return false;
         }
+        self.flagged |= mission == Mission::Yes;
         let held = matches!(holder, Holder::Other | Holder::Unknown).then_some(held);
         self.left = self.left.filter(|_| self.left == held);
+        let had = self.took;
         self.took |= match holder {
             Holder::Us => false,
             Holder::Nobody => ours && (mission == Mission::Yes || clock.stands),
@@ -1828,11 +1872,13 @@ impl MissionWeather {
             self.since = None;
             return self.took;
         }
+        // Taken without the flag: not by the mission that had it on.
+        self.flagged &= had;
         let which = held.unwrap_or(-1);
         let (_, since, ran) = *self.since.insert(self.since.filter(|s| s.0 == which && s.1 <= now_ms).unwrap_or((which, now_ms, clock.ran)));
         let free = (held.is_none() || self.flagged) && now_ms - since >= Self::FREE_MS && clock.ran - ran >= Self::FREE_MIN;
-        if free || now_ms - since >= Self::LEFT_MS {
-            *self = over(held);
+        if free || now_ms - since >= if held.is_some() { Self::LEFT_MS } else { Self::STANDS_MS } {
+            *self = MissionWeather { left: held, ..MissionWeather::default() };
         }
         self.took
     }
@@ -2205,6 +2251,8 @@ pub struct Coming {
     pub mix: Option<(u32, u8)>,
     /// The spell it is from ([`Engine::spell_kind`]).
     pub spell: Option<SpellKind>,
+    /// Only what the sky is on the way from one weather of the plan to the next.
+    pub passing: bool,
 }
 
 /// Weather minutes per real minute of play: a weather "hour" is two real minutes.
@@ -2308,6 +2356,9 @@ impl Unrest {
     }
 }
 
+/// A mix is told by itself from the one of its weathers that comes first, where that is alone for at least so long: ten
+/// in-game minutes.
+const TOLD_APART_MIN: i64 = 25;
 /// How long the change to a storm takes that comes straight out of the sun in one go (real ms).
 const OUT_OF_THE_SUN_MS: (u64, u64) = (8 * 60_000, 20 * 60_000);
 /// A mix is told by its share every so many weather minutes ([`told`]): the quickest it wanders is up
@@ -2417,6 +2468,8 @@ pub struct Engine {
     /// as far as is known.
     mix_breaks: u32,
     mix_broken: bool,
+    /// The plan's change that something else has just broken off.
+    behind: Option<Due>,
     /// Something else has a timed change of the weather running (a mission's script): holding ours
     /// would end it, so a blend that is done waits for it (see [`Engine::is_done`]). It lies over all that
     /// the engine shows, so none begins under it either: at its end the sky would drop to ours at once.
@@ -2496,6 +2549,7 @@ impl Engine {
             mixes_given_up: false,
             mix_breaks: 0,
             mix_broken: false,
+            behind: None,
             others_change: false,
             theirs_left: false,
             waits_since: None,
@@ -2794,14 +2848,29 @@ impl Engine {
         let broken = !ours && (b.seen || (l.from, l.to) != b.over);
         b.seen |= ours;
         if broken {
-            // (Whatever broke it off: as slow again.)
-            self.after_mission |= b.after_mission;
-            self.drop_hold();
-            self.blends_broken += 1;
+            self.break_off();
         } else if !self.mixes_given_up {
             self.watch_steps(l);
         }
         broken
+    }
+
+    /// Something else has the sky: ours comes back from it. A change of the plan's that was under way is done by
+    /// when the plan has it, as far as that goes.
+    fn break_off(&mut self) {
+        if let Some(b) = self.blend {
+            // (Whatever broke it off: as slow again.)
+            self.after_mission |= b.after_mission;
+            self.behind = b.due.filter(|_| !b.after_mission);
+            self.blends_broken += 1;
+        }
+        self.drop_hold();
+    }
+
+    /// A script has put its own weather on, over the one that is up, and let go of it ([`crate::runtime`] has stopped
+    /// the game's way back): ours comes back from the next tick on.
+    pub fn taken_over(&mut self) {
+        self.break_off();
     }
 
     /// A game that is on the way of our blend but doesn't show the steps as given doesn't hold a sky
@@ -3190,6 +3259,7 @@ impl Engine {
 
     /// Makes `p` the weather now. Showing it is for the caller.
     fn turn_to(&mut self, p: Planned) {
+        self.behind = None;
         let of = |s: Spell| (s.kind, s.start_min);
         self.spells += (self.spell.map(of) != Some(of(p.spell))) as u32;
         self.spell = Some(p.spell);
@@ -3216,7 +3286,7 @@ impl Engine {
                 out.push(c);
             }
         };
-        let unknown = |from_min| Coming { from_min, weather: None, mix: None, spell: None };
+        let unknown = |from_min| Coming { from_min, weather: None, mix: None, spell: None, passing: false };
         let mut at = Look { busy: false, quiet: false, ..*l };
         if !e.is_up() {
             e.others_change = false;
@@ -3232,21 +3302,17 @@ impl Engine {
         e.plan(&at, minutes - gone, |m| hour_after(gone + m));
         let mut tell_all = |list: Vec<Coming>, spell| list.into_iter().for_each(|c| tell(Coming { spell, ..c }));
         // The weather now, with what is left of the change to it.
-        if let (Some(w), Some(now)) = (e.current, e.sky(at.now_ms)) {
+        if let Some(w) = e.current.filter(|_| e.is_up()) {
             let end = if e.forced.is_some() { last } else { e.current_end_min.min(last) };
-            let (mut turns, mut there) = (Vec::new(), at.clock_min);
+            let mut comes = Comes { way: Vec::new(), is_on_the_way: false, from: at.clock_min, there: at.clock_min };
             if let Some(b) = e.blend {
                 let after = |t: f32| match b.due {
-                    Some(due) => due.min_at(t).max(at.clock_min + 1),
+                    Some(due) => due.min_at(t),
                     None => at.clock_min + self.hours.clock_ms(at.clock_min, b.ms_at(t).saturating_sub(at.now_ms)).div_ceil(minute_ms) as i64,
                 };
-                turns.extend(b.route.turns().filter(|&(t, _)| t > b.t(at.now_ms)).map(|(t, h)| (after(t), h)));
-                there = after(1.0);
-                if !turns.is_empty() {
-                    turns.insert(0, (at.clock_min, shown(now)));
-                }
+                comes = Comes::by(&b.route, Some(b.t(at.now_ms)), at.clock_min, after);
             }
-            tell_all(told(w, e.partner, &turns, at.clock_min, there, end), e.spell_kind());
+            tell_all(told(w, e.partner, comes, end), e.spell_kind());
         }
         let mut before = e.current.zip(Some(e.partner));
         for p in e.planned.iter().take_while(|p| p.start_min <= last) {
@@ -3254,10 +3320,8 @@ impl Engine {
             let now = Parts::at(w, x, p.start_min);
             let from = way_out(w, now.with, p.weather, p.partner).hash;
             let (_, route, due) = e.change(now.sky(), from, p);
-            let after = |t: f32| due.min_at(t);
-            let turns: Vec<(i64, u32)> = route.turns().map(|(t, h)| (after(t), h)).collect();
-            // (Where the same weather stays the stronger one, what changes beside it does from the start.)
-            tell_all(told(p.weather, p.partner, &turns, p.start_min, after(1.0), p.end_min.min(last)), Some(p.spell.kind));
+            let comes = Comes::by(&route, None, p.start_min, |t| due.min_at(t));
+            tell_all(told(p.weather, p.partner, comes, p.end_min.min(last)), Some(p.spell.kind));
         }
         if e.forced.is_none() {
             // Further than it plans.
@@ -3344,6 +3408,7 @@ impl Engine {
 
     /// A weather or a mix is up from now on.
     fn be_on(&mut self, l: &Look, main: Weather, with: Option<(Weather, f32)>) -> Act {
+        self.behind = None;
         (self.held, self.blend, self.mixing) = (Some(main), None, None);
         self.changes += 1;
         let Some((with, share)) = with else { return Act::Hold(main) };
@@ -4179,7 +4244,7 @@ impl Engine {
             self.snap = false;
             self.after_mission = true;
             // It was the mission that broke it off.
-            self.mix_broken = false;
+            (self.mix_broken, self.behind) = (false, None);
             return if self.let_go(l) { Act::Release } else { Act::Nothing };
         }
         if self.idle == Idle::Busy {
@@ -4310,6 +4375,7 @@ impl Engine {
         // The sky is someone else's now (a menu's or a script's). A weather that can't come straight out
         // of it (a storm over a clear sky) doesn't: another leads back to it.
         if !over {
+            let behind = self.behind.take();
             self.fade_ms = match self.fade_ms {
                 0 => self.draw_fade(l.clock_min, self.current_end_min), // not known: from before a restart
                 ms => self.fade_cut(ms, l.clock_min, self.current_end_min),
@@ -4318,7 +4384,14 @@ impl Engine {
             let own = sky == k || self.partner.is_some_and(|p| p.weather.kind == sky);
             if own || develops(sky, k) && !(dry && k.is_wet()) {
                 self.partner = self.partner.filter(|p| !(dry && p.weather.kind.is_wet()));
-                return self.blend_in(l);
+                // (A change broken off on its way: what the plan has left of it, for this one time.)
+                let whole = self.fade_ms;
+                if let Some(due) = behind {
+                    self.fade_ms = self.fade_cut(due.left_ms(l.clock_min).max(1), l.clock_min, self.current_end_min);
+                }
+                let act = self.blend_in(l);
+                self.fade_ms = whole;
+                return act;
             }
             let (start_min, end_min, partner) = (l.clock_min - 1, self.current_end_min, self.partner);
             self.planned.push_front(Planned { spell, weather, partner, start_min, end_min, fade_ms: self.fade_ms });
@@ -5675,6 +5748,58 @@ mod tests {
     }
 
     #[test]
+    fn a_change_broken_off_is_done_by_when_the_plan_has_it() {
+        // As in the game: a script puts the sun on five minutes into a change of ten, or just before its end.
+        const LEN: u64 = 600_000;
+        for (at_ms, least) in [(300_000, false), (590_000, true)] {
+            let mut e = in_a_fair_spell();
+            (e.spell, e.current_end_min) = (e.spell.map(|s| Spell { end_min: 90_000, ..s }), 80_000);
+            (e.current, e.partner, e.start_min, e.fade_ms) = (Some(Kind::Clouds.into()), None, 1_000, LEN);
+            e.held = Some(Kind::Sunny.into());
+            let at = |ms: u64, sky: Sky| Look { from: sky.0, to: sky.1, blend: sky.2, ..look(1_000_000 + ms, 1_000 + (ms / 2_000) as i64, false, Holder::Us) };
+            let sun = (hash::SUNNY, hash::SUNNY, 0.0);
+            e.held = None;
+            assert!(matches!(e.tick(&at(0, sun)), Act::Step { .. }));
+            assert_eq!(e.blend.unwrap().len_ms, LEN);
+            let sky = e.sky(1_000_000 + at_ms).unwrap();
+            assert!(matches!(e.tick(&at(at_ms, sky)), Act::Step { .. }));
+            e.taken_over();
+            assert!(!e.is_up() && e.blends_broken == 1);
+            assert!(matches!(e.tick(&at(at_ms + 30_000, (hash::CLEAR, hash::CLEAR, 0.0))), Act::Step { .. }));
+            let len = e.blend.unwrap().len_ms;
+            let (lo, _) = e.tuning.blend_ms();
+            let all = if least { lo..=lo } else { LEN - at_ms - 32_000..=LEN - at_ms - 28_000 };
+            assert!(all.contains(&len), "{len}");
+        }
+    }
+
+    #[test]
+    fn a_storm_broken_off_comes_as_slow_as_planned_after_the_weather_before_it() {
+        // A script puts the sun on as a storm's change is almost there: clouds come before it again, and then the storm
+        // takes its ten minutes, not the least time.
+        const LEN: u64 = 600_000;
+        let at = |ms: u64, k: Kind| Look { from: k.hash(), to: k.hash(), blend: 0.0, ..look(1_000_000 + ms, 1_000 + (ms / 2_000) as i64, false, Holder::Us) };
+        for to in [Kind::Thunderstorm, Kind::Clouds] {
+            let mut e = in_a_fair_spell();
+            (e.spell, e.current_end_min) = (e.spell.map(|s| Spell { end_min: 90_000, ..s }), 80_000);
+            (e.current, e.partner, e.start_min, e.fade_ms, e.held) = (Some(to.into()), None, 1_000, LEN, None);
+            assert!(matches!(e.tick(&at(0, Kind::DarkOvercast)), Act::Step { .. }));
+            assert_eq!(e.blend.unwrap().len_ms, LEN);
+            let sky = e.sky(1_590_000).unwrap();
+            e.tick(&Look { from: sky.0, to: sky.1, blend: sky.2, ..at(590_000, to) });
+            e.taken_over();
+            assert!(matches!(e.tick(&at(591_000, Kind::Sunny)), Act::Step { .. }));
+            if to == Kind::Clouds {
+                // Straight out of the sun, by when it was due. The next time it is as slow as ever.
+                assert_eq!((e.blend.unwrap().to.kind, e.fade_ms), (to, LEN));
+            } else {
+                assert_ne!(e.blend.unwrap().to.kind, to);
+                assert_eq!((e.planned[0].weather.kind, e.planned[0].fade_ms), (to, LEN));
+            }
+        }
+    }
+
+    #[test]
     fn a_later_part_of_the_way_to_a_mix_isnt_taken_for_ours_before_its_time() {
         // As above, but to a mix: the game's schedule is on the two weathers of the mix, and ours still on its way to
         // the first of them.
@@ -6222,13 +6347,13 @@ mod tests {
     fn a_weather_left_behind_is_not_a_missions_for_ever() {
         const MIN: u64 = 60_000;
         let mut m = MissionWeather::default();
-        assert!((0..20).all(|t| seen(&mut m, Mission::Maybe, OTHER, false, t * MIN)));
-        assert!((20..25).all(|t| !seen(&mut m, Mission::Maybe, OTHER, false, t * MIN)));
+        assert!((0..60).all(|t| seen(&mut m, Mission::Maybe, OTHER, false, t * MIN)));
+        assert!((60..65).all(|t| !seen(&mut m, Mission::Maybe, OTHER, false, t * MIN)));
         // Another one held meanwhile is news, and so is any once ours is up again.
         let mut b = m;
-        assert!(seen(&mut b, Mission::Maybe, (Holder::Other, 8), false, 25 * MIN));
-        assert!(!seen(&mut m, Mission::Maybe, US, true, 25 * MIN));
-        assert!(seen(&mut m, Mission::Maybe, OTHER, true, 26 * MIN));
+        assert!(seen(&mut b, Mission::Maybe, (Holder::Other, 8), false, 65 * MIN));
+        assert!(!seen(&mut m, Mission::Maybe, US, true, 65 * MIN));
+        assert!(seen(&mut m, Mission::Maybe, OTHER, true, 66 * MIN));
         // Once the flag has told a mission, a minute is enough.
         let mut m = MissionWeather::default();
         assert!(seen(&mut m, Mission::Yes, OTHER, true, 0));
@@ -6237,8 +6362,33 @@ mod tests {
         // And if a mission starts then, what is held is its own.
         assert!(seen(&mut m, Mission::Yes, OTHER, false, 32 * MIN));
         assert!(!seen(&mut m, Mission::No, OTHER, false, 60 * MIN));
-        assert!(seen(&mut m, Mission::Maybe, OTHER, false, 70 * MIN));
-        assert!(!seen(&mut m, Mission::Maybe, OTHER, false, 71 * MIN));
+    }
+
+    #[test]
+    fn a_long_mission_without_the_flag_keeps_the_weather_it_holds() {
+        const S: u64 = 1_000;
+        const MIN: u64 = 60 * S;
+        // As in the game: one weather held for over 20 minutes, let go of at the end, and the controller script
+        // gone a few minutes later. The mission before it had the flag on, and that says nothing here.
+        for script_goes in [false, true] {
+            let mut m = MissionWeather::default();
+            assert!(seen(&mut m, Mission::Yes, OTHER, true, 0));
+            if script_goes {
+                assert!(!seen(&mut m, Mission::No, NOBODY, false, MIN));
+            } else {
+                assert!((1..=5).any(|t| !seen(&mut m, Mission::Maybe, NOBODY, false, t * MIN)));
+            }
+            assert!(!seen(&mut m, Mission::Maybe, US, true, 9 * MIN));
+            assert!((600..2_500).all(|s| seen(&mut m, Mission::Maybe, OTHER, true, s * S)));
+            assert!((2_500..2_560).all(|s| seen(&mut m, Mission::Maybe, NOBODY, false, s * S)));
+            assert!(!seen(&mut m, Mission::Maybe, NOBODY, false, 2_560 * S));
+        }
+        // One that had it on in a part where it left the weather alone, long before.
+        let mut m = MissionWeather::default();
+        assert!(!seen(&mut m, Mission::Yes, US, true, 0));
+        assert!((1..30).all(|t| seen(&mut m, Mission::Maybe, OTHER, true, t * MIN)));
+        // Its end is known at once where the script is gone.
+        assert!(!seen(&mut m, Mission::No, OTHER, true, 30 * MIN));
     }
 
     #[test]
@@ -6309,6 +6459,13 @@ mod tests {
             let by_halves = then(min).mix.is_some() && sky.is_some_and(|s| (s.2 - 0.5).abs() < 0.03);
             let right = by_halves || (-2..=2).any(|off| then(min + off).weather == sky.map(shown));
             assert!(right, "{what}: {sky:?} at {min}, but told {:?} in {told:?}", then(min));
+            // The other one of a mix is in the sky then too. (Its share is told as it is on average, and a mix is as one with
+            // what comes less than so long before it.)
+            if let Some((with, percent)) = then(min).mix {
+                let near = &played[m..(m + TOLD_APART_MIN as usize + 3).min(played.len())];
+                let there = near.iter().any(|s| s.is_some_and(|s| crate::fade::share_of(s, with) * 100.0 >= percent as f32 * 0.1));
+                assert!(there || near.len() < 3, "{what}: {sky:?} at {min}, but told {:?} in {told:?}", then(min));
+            }
         }
         told.len()
     }
@@ -6333,6 +6490,51 @@ mod tests {
         l.hour = hour_at(l.clock_min);
         l.holder = if e.held.is_some() { Holder::Us } else { Holder::Nobody };
         (e, l)
+    }
+
+    #[test]
+    fn a_storm_beside_the_sun_is_told_for_when_it_is_there() {
+        // As in Andrea's game on 2026-12-31: building clouds with some sun, then the sun with a thunderstorm in ten minutes'
+        // fade, that by way of the sun alone, and then clouds, which take the storm away first.
+        let mut e = in_a_fair_spell();
+        let part = |k: Kind, percent| Some(Partner { weather: k.into(), percent, swing: 0, seed: 1 });
+        let spell = Spell { end_min: 9_000, ..e.spell.unwrap() };
+        let plan = |weather: Kind, partner, start_min, end_min| Planned { spell, weather: weather.into(), partner, start_min, end_min, fade_ms: 600_000 };
+        e.spell = Some(spell);
+        (e.current, e.held, e.partner) = (Some(Kind::ScatteredClouds.into()), Some(Kind::ScatteredClouds.into()), part(Kind::Sunny, 38));
+        e.current_end_min = 2_000;
+        e.be_on(&look(0, 1_000, false, Holder::Us), Kind::ScatteredClouds.into(), Some((Kind::Sunny.into(), 0.38)));
+        e.planned = [plan(Kind::Sunny, part(Kind::Thunderstorm, 34), 2_000, 3_000), plan(Kind::Clouds, None, 3_000, 9_000)].into();
+        let told = |e: &Engine, l: &Look| -> Vec<_> {
+            let all = e.ahead(l, 4_000, 2_000, |_| 12);
+            all.iter().take_while(|c| c.from_min < 3_500).map(|c| (c.from_min, c.weather.unwrap(), c.mix.map(|m| m.0), c.passing)).collect()
+        };
+        let (sunny, storm, clouds) = (Kind::Sunny.hash(), Kind::Thunderstorm.hash(), Kind::Clouds.hash());
+        // (300 weather minutes: an eighth of them to the sun, four fifths to the storm.)
+        let all = told(&e, &look(0, 1_000, false, Holder::Us));
+        let first = (1_000, Kind::ScatteredClouds.hash(), Some(sunny), false);
+        let rest = [(2_038, sunny, None, true), (2_247, sunny, Some(storm), false), (3_039, sunny, None, true), (3_189, clouds, None, false)];
+        assert_eq!(all, [&[first][..], &rest].concat());
+        // The same in the middle of it: the sun now, and the storm still to come.
+        let mut l = Look { from: Kind::ScatteredClouds.hash(), to: sunny, blend: 0.38, ..look(2_000_000, 2_000, false, Holder::Us) };
+        e.turn_to(e.planned[0]);
+        e.planned.pop_front();
+        e.blend_in(&l);
+        (l.now_ms, l.clock_min) = (2_200_000, 2_100);
+        assert_eq!(told(&e, &l), [&[(2_100, sunny, None, true)][..], &rest[1..]].concat());
+        // Once it is half there, it is the weather now.
+        (l.now_ms, l.clock_min) = (2_500_000, 2_250);
+        assert_eq!(told(&e, &l), [&[(2_250, sunny, Some(storm), false)][..], &rest[2..]].concat());
+        // On the way out of it the storm is still there at first, and then it isn't.
+        e.be_on(&l, Kind::Sunny.into(), Some((Kind::Thunderstorm.into(), 0.34)));
+        let mut l = Look { from: sunny, to: storm, blend: 0.34, ..look(4_000_000, 3_000, false, Holder::Us) };
+        e.turn_to(e.planned[0]);
+        e.planned.pop_front();
+        e.blend_in(&l);
+        (l.now_ms, l.clock_min) = (4_040_000, 3_020);
+        assert_eq!(told(&e, &l), [&[(3_020, sunny, Some(storm), true)][..], &rest[2..]].concat());
+        (l.now_ms, l.clock_min) = (4_200_000, 3_100);
+        assert_eq!(told(&e, &l), [&[(3_100, sunny, None, true)][..], &rest[3..]].concat());
     }
 
     #[test]
@@ -6781,7 +6983,7 @@ mod tests {
         let before = format!("{e:?}");
         let told = e.ahead(&l, 3_600, 2_000, |_| 12);
         assert_eq!(format!("{e:?}"), before);
-        assert_eq!(told[0], Coming { from_min: 1_000, weather: e.current.map(|w| w.hash), mix: None, spell: e.spell_kind() });
+        assert_eq!(told[0], Coming { from_min: 1_000, weather: e.current.map(|w| w.hash), mix: None, spell: e.spell_kind(), passing: false });
         let words = |c: &Coming| (c.weather, c.mix.map(|m| m.0));
         assert!(told.windows(2).all(|w| w[0].from_min < w[1].from_min && words(&w[0]) != words(&w[1])));
         assert_eq!(told, e.ahead(&l, 3_600, 2_000, |_| 12));
@@ -7443,7 +7645,7 @@ mod tests {
         e.snap_next();
         let l = look(0, 1_000, false, Holder::Nobody);
         e.tick(&l);
-        assert_eq!(e.ahead(&l, 3_600, 2_000, |_| 3), [Coming { from_min: 1_000, weather: Some(hash::HURRICANE), mix: None, spell: None }]);
+        assert_eq!(e.ahead(&l, 3_600, 2_000, |_| 3), [Coming { from_min: 1_000, weather: Some(hash::HURRICANE), mix: None, spell: None, passing: false }]);
     }
 
     #[test]

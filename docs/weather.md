@@ -289,7 +289,8 @@ one you can see them come. The wind moves the clouds all the time, but it doesn'
   mod's weather. Loading screens, fades and character switches pause it without undoing anything.
 * **A weather left behind is taken back.** If a mission or a script leaves a weather held when it is
   over, the mod fades back to its own. That includes a weather you hold with a menu. Where it could
-  still be a mission's, it waits first ([how long](how-it-works.md#missions)).
+  still be a mission's, it waits first, up to an hour ([how long](how-it-works.md#missions)). A script that only
+  resets the weather in free roam doesn't change the sky.
 * **The phone knows.** The Weather app forecasts the mod's weather: the next five hours and tomorrow.
   Of a mix it shows the stronger one. A mission can still hold it up, or move it by setting the clock.
 * **It doesn't wait while you sleep.** It moves on with the clock, so you sleep through the rain and
@@ -312,7 +313,8 @@ at a time and six moments ahead; this one shows the plan itself.
 * **Rain**: when it stops or starts, on the game's clock and in minutes of play, a chart of the next 24
   hours, and each shower.
 * **Next 24 hours**: each weather, and what it is a mix of. A mix of two that say the same (sunny and clear, two sorts of
-  showers, thunder with and without lightning) has the name of the stronger one.
+  showers, thunder with and without lightning) has the name of the stronger one. Rain or a storm that shares the sky
+  with the sun has its own time: when it is there to see, not when the sun comes out before it.
 * **Next days**: of tomorrow the afternoon in short, the four parts of the day, and each weather from 6:00 on. That
   is sure. Under it are the six days that may still change, each as a whole: what it is mostly like, the most
   and the least degrees, and how likely rain is, and storms or a hurricane if one may come. The chances are

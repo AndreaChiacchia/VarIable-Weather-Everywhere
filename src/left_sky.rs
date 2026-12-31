@@ -29,6 +29,23 @@ const NOTHING_YET: f32 = 0.01;
 /// So often is a sky put back after one mission. Something that takes it off again and again wants it so.
 const MOST_PICKED: u32 = 5;
 
+/// The state that shows most of what a state with a type laid over it does: the weather it is mostly on, and that type.
+fn one_state(sky: Sky, over: Option<(u32, f32)>) -> Sky {
+    match over.filter(|o| o.1 > 0.0) {
+        None => (sky.0, sky.1, sky.2.min(NOT_DONE)),
+        Some((over, weight)) => (shown(sky), over, weight.min(NOT_DONE)),
+    }
+}
+
+/// The same where the type laid over it is taken off: without it, as long as that is the smaller part.
+pub fn without(sky: Sky, over: Option<(u32, f32)>) -> Sky {
+    let laid_over = over.map_or(0.0, |o| o.1);
+    // (One weather on both sides is all of the sky, however far the state is: a type laid over that shows at once.)
+    let least = if sky.0 == sky.1 { 0.0 } else { sky.2.min(1.0 - sky.2) };
+    let state = (sky.0, sky.1, sky.2.min(NOT_DONE));
+    if laid_over <= least * (1.0 - laid_over) || laid_over < NOTHING_YET { state } else { one_state(sky, over) }
+}
+
 /// What the game's weather is at a look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seen {
@@ -53,17 +70,12 @@ pub struct Seen {
 impl Seen {
     /// What the sky shows, as far as the state alone can: the weather it is mostly on, and the one laid over it.
     fn shows(&self) -> Sky {
-        match self.over.filter(|o| o.1 > 0.0) {
-            None => (self.sky.0, self.sky.1, self.sky.2.min(NOT_DONE)),
-            Some((over, weight)) => (shown(self.sky), over, weight.min(NOT_DONE)),
-        }
+        one_state(self.sky, self.over)
     }
 
-    /// The same with that way back stopped: without the type laid over it, as long as that is the smaller part.
+    /// The same with that way back stopped.
     fn stopped(&self) -> Sky {
-        let laid_over = self.over.map_or(0.0, |o| o.1);
-        let (least, state) = (self.sky.2.min(1.0 - self.sky.2), (self.sky.0, self.sky.1, self.sky.2.min(NOT_DONE)));
-        if laid_over <= least * (1.0 - laid_over) || laid_over < NOTHING_YET { state } else { self.shows() }
+        without(self.sky, self.over)
     }
 
     fn share(&self, w: u32) -> f32 {
@@ -353,6 +365,9 @@ mod tests {
         // Out of a mix, all of that stays as long as nothing is seen of what comes.
         let mix = |weight| Seen { sky: (CLEAR, RAIN, 0.4), ..going_back(1_030, weight) };
         assert_eq!([0.0, 0.2, 0.6].map(|w| mix(w).stopped()), [(CLEAR, RAIN, 0.4), (CLEAR, RAIN, 0.4), (CLEAR, HAZE, 0.6)]);
+        // One weather on both sides of a change is no mix, whatever is left of the way: what shows over it stays.
+        let one = |weight| Seen { sky: (CLEAR, CLEAR, 0.4), ..going_back(1_030, weight) };
+        assert_eq!([0.0, 0.2].map(|w| one(w).stopped()), [(CLEAR, CLEAR, 0.4), (CLEAR, HAZE, 0.2)]);
         // One that was never the mission's goes its way, and one the state can't be set to.
         assert_eq!(LeftSky::default().look(Seen { theirs: false, ..going_back(0, 0.0) }, Phase::Maybe, |_| true), Do::Nothing);
         assert_eq!(in_a_mission().look(going_back(1_030, 0.0), Phase::Maybe, |w| w != CLEAR), Do::Nothing);

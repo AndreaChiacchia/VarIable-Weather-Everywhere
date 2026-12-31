@@ -200,6 +200,10 @@ pub struct Runtime {
     timed_logged: Option<(u32, f32)>,
     /// Whether a script has let go of the weather slowly, at the last look.
     goes_back: Option<Back>,
+    /// A script's way back to the game's schedule in free roam couldn't be stopped: it is left alone until it is over.
+    lets_it_go: bool,
+    /// How many of them were stopped.
+    let_go_stops: u32,
     /// The sky a mission leaves.
     left_sky: LeftSky,
     /// The game's weather (from, to) and the index of the type it holds at the last look, and how many lines
@@ -307,6 +311,14 @@ struct Left {
 
 /// The most lines a session's log has on the sky in missions: a script may set it without end.
 const MOST_SKY_LINES: u32 = 300;
+
+/// A script that lets go of the weather in free roam puts one of its own on first. With no more of that over the sky than
+/// this, ours is put back without a jump that anybody sees.
+const HARDLY_THERE: f32 = 0.1;
+/// Such a weather that comes in over longer than this (ms) is one to be seen: only the way back from it is stopped.
+const PASSING_MS: f32 = 10_000.0;
+/// So many of them are told in the log.
+const MOST_LET_GO_LINES: u32 = 100;
 
 /// So many of those are kept, the latest ones: some days of the game's.
 const MOST_LEFT: usize = 72;
@@ -439,6 +451,8 @@ impl Runtime {
             blends_broken_logged: 0,
             timed_logged: None,
             goes_back: None,
+            lets_it_go: false,
+            let_go_stops: 0,
             left_sky: LeftSky::default(),
             sky_logged: (0, 0, -1),
             sky_lines: 0,
@@ -1409,6 +1423,7 @@ impl Runtime {
                 play: (self.hours.play_min(look.clock_min, c.from_min) / self.speed()) as i64,
                 sky: c.weather.and_then(|w| self.app_sky(w, c.mix)),
                 spell: c.spell,
+                passing: c.passing,
             });
         }
         // The mod's weather as it is planned, else the one the game shows; as warm as the game has it now.
@@ -1661,6 +1676,79 @@ impl Runtime {
         // The game goes on from there by itself, over a minute, unless the next step comes before.
         // SAFETY: (u32 from, u32 to, f32 blend, bool: stop the weather there).
         unsafe { self.n.call(id::SET_CURR_WEATHER_STATE, &[u32_arg(from), u32_arg(to), f32_arg(blend), bool_arg(false)]) };
+    }
+
+    /// A script lets go of the weather in free roam, over the mod's own, as many do to clean up behind them: they put a
+    /// weather on for a moment, and the game then goes back to its schedule from it, over a minute or two. The mod's
+    /// change went on under that unseen, and began again once it was over. So it is stopped as it begins, and the
+    /// mod's sky stays as it is.
+    fn stop_let_go(&mut self, now: u64, loading: bool, quiet: bool) {
+        let Some(back) = self.eng.goes_back() else {
+            self.lets_it_go = false;
+            return;
+        };
+        let up = |r: &Runtime| r.weather.as_ref().filter(|w| w.idle == brain::Idle::Running && w.is_up()).and_then(|w| Some((w.sky(now)?, w.held, w.blend.is_none() && w.mixing.is_none())));
+        if self.lets_it_go || loading || self.mission_busy || self.tour.is_some() || up(self).is_none() {
+            return;
+        }
+        let over = self.eng.timed_change();
+        let there = over.map_or(0.0, |o| o.1);
+        let stays = match back {
+            _ if quiet => true,
+            Back::Next(_) if self.eng.timed_takes_ms().is_some_and(|ms| ms > PASSING_MS) => return,
+            // (Seen too late to go without a jump: once it is there, the way back from it is stopped.)
+            Back::Next(_) if there > HARDLY_THERE => return,
+            Back::Next(_) => true,
+            Back::Now(_) => false,
+        };
+        // (Whether a mission has just begun, or is over: only now, as it goes through all the scripts. As long as the flag
+        // of one is on, that is enough to know. It often goes off as the script lets go, and the usual look, every
+        // half second, would be too late then.)
+        // SAFETY: on the tick (a game script thread); no arguments.
+        if self.mission == Mission::Yes && unsafe { self.n.bool(id::GET_MISSION_FLAG) } == Some(true) {
+            return;
+        }
+        self.last_mission_check = 0;
+        self.check_mission(now);
+        let Some((sky, held, alone)) = up(self).filter(|_| self.mission != Mission::Yes) else { return };
+        let (from, to, blend) = self.weather_state();
+        let left = left_sky::without((from, to, blend.clamp(0.0, 1.0)), over.map(|(w, share)| (self.names.ours((w, w, 0.0)).0, share)));
+        let settable = stays || [left.0, left.1].iter().all(|&w| self.eng.weather_index(w).is_some());
+        if !settable || !self.eng.clear() || self.eng.persisting() != Some(-1) || self.eng.timed_change().is_some() {
+            self.lets_it_go = true;
+            log!("weather: a script lets go of the weather outside a mission, and the game's way back to its own schedule couldn't be stopped");
+            return;
+        }
+        self.let_go_stops += 1;
+        if stays {
+            // The hold went with it.
+            match held {
+                Some(w) if alone => self.hold_hash(w.hash),
+                Some(w) => {
+                    self.hold_under(w.hash);
+                    self.set_sky(sky);
+                }
+                None => self.set_sky(sky),
+            }
+        } else {
+            self.set_sky(left);
+            self.weather.as_mut().expect("it is up").taken_over();
+        }
+        if self.let_go_stops <= MOST_LET_GO_LINES {
+            let of = over.map_or("?".into(), |o| brain::hash_name(o.0));
+            let (from, to, blend) = self.weather_state();
+            log!(
+                "weather: a script lets go of the weather outside a mission ({}): stopped, {}: {} -> {} ({:.0}%)",
+                match back {
+                    Back::Next(seconds) => format!("{of} is {:.0}% there, then back to the game's schedule over {seconds:.0} s", there * 100.0),
+                    Back::Now(seconds) => format!("on its way back to the game's schedule over {seconds:.0} s, {of} is {:.0}% there", there * 100.0),
+                },
+                if stays { "ours stays" } else { "ours goes on from there" },
+                self.game_name(from),
+                self.game_name(to),
+                blend * 100.0
+            );
+        }
     }
 
     /// Watches the sky while a mission has the weather, and puts it back where the game drops it as the mission
@@ -2230,6 +2318,10 @@ impl Runtime {
         let now = self.now_ms();
         self.resolve_data(now);
         self.check_mission(now);
+        // SAFETY: no arguments.
+        let loading = unsafe { self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) }.unwrap_or(false);
+        let quiet = loading || self.quiet();
+        self.stop_let_go(now, loading, quiet);
         if self.eng.persisting() == Some(-1) {
             self.released = None;
         }
@@ -2241,8 +2333,6 @@ impl Runtime {
             self.check_mission(now);
         }
         self.other_held = holder == Holder::Other;
-        // SAFETY: no arguments.
-        let loading = unsafe { self.n.bool(id::GET_IS_LOADING_SCREEN_ACTIVE) }.unwrap_or(false);
         self.loaded |= loading;
         let holding = self.weather.as_ref().is_some_and(|w| w.holding());
         self.lost_in_load = holding && holder == Holder::Nobody && (self.loaded || self.lost_in_load);
@@ -2261,7 +2351,6 @@ impl Runtime {
             );
         }
         self.rain_fix(now);
-        let quiet = loading || self.quiet();
         let (from, to, blend) = self.weather_state();
         let (game_min, moved) = self.watch_clock(now, quiet);
         if let Some(last) = self.last_clock_min {

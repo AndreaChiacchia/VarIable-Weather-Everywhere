@@ -157,6 +157,27 @@ impl Route {
         None
     }
 
+    /// The weaker weather of a mix that it starts from, with its share, and when (0 to 1 of the way) half of that is
+    /// gone. `None` where it stays or grows.
+    pub fn leaves(&self) -> Option<(u32, f32, f32)> {
+        let l = self.legs()[0];
+        let (weak, share, goes) = if l.start < 0.5 { (l.b, l.start, l.end < l.start) } else { (l.a, 1.0 - l.start, l.end > l.start) };
+        let gone = goes && l.a != l.b && share >= AT_AN_END && share_of(self.at(1.0), weak) <= share / 2.0;
+        gone.then(|| (weak, share, share / 2.0 / self.len()))
+    }
+
+    /// Where it ends on a mix: when (0 to 1 of the way) both weathers of that have come at least half as far as they will.
+    pub fn arrives(&self) -> Option<f32> {
+        let l = *self.legs().last()?;
+        if l.a == l.b || !(AT_AN_END..=1.0 - AT_AN_END).contains(&l.end) {
+            return None;
+        }
+        let whole = self.len().max(f32::EPSILON);
+        // The one that grows on the last leg: the other one was there before.
+        let (start, end) = if l.end >= l.start { (l.start, l.end) } else { (1.0 - l.start, 1.0 - l.end) };
+        Some((whole - l.len() + (end / 2.0 - start).max(0.0)) / whole)
+    }
+
     /// When (0 to 1 of the way) another weather becomes the one mostly shown, and which.
     pub fn turns(&self) -> impl Iterator<Item = (f32, u32)> {
         let whole = self.len().max(f32::EPSILON);
@@ -461,6 +482,29 @@ mod tests {
         assert!(Fade::new(A, pure(B), 1, (A, A, 0.0)).step(1.0, (A, A, 0.0)).2 < 1.0);
         let mut k = Kept::new(A, B, (B, A, 0.9));
         assert!(k.step(0.0, (B, A, 0.9)).2 < 1.0);
+    }
+
+    #[test]
+    fn when_the_weathers_of_a_mix_come_and_go() {
+        let mix = |main, with, share| Goal { main, with: Some((with, share)) };
+        let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 0.001);
+        // From A 62% + B 38% by way of B alone to B 66% + C 34%: C is half there well after B is the stronger one.
+        let r = Route::new((A, B, 0.38), B, mix(B, C, 0.34));
+        assert!(near(r.turns().next().map(|t| t.0), 0.125) && near(r.arrives(), 0.79 / 0.96) && r.leaves().is_none());
+        // From A 66% + B 34% by way of A alone to D: B goes first.
+        let r = Route::new((A, B, 0.34), A, pure(D));
+        assert!(r.leaves().is_some_and(|(w, share, t)| w == B && share == 0.34 && near(Some(t), 0.17 / 1.34)) && r.arrives().is_none());
+        // Told the other way round it is the same.
+        let r = Route::new((B, A, 0.66), A, pure(D));
+        assert!(r.leaves().is_some_and(|(w, share, t)| w == B && near(Some(share), 0.34) && near(Some(t), 0.17 / 1.34)));
+        // One that stays goes nowhere, and one weather alone has nothing to leave.
+        assert!(Route::new((A, B, 0.3), B, mix(B, A, 0.3)).leaves().is_none());
+        assert!(Route::new((A, B, 0.3), B, mix(A, B, 0.2)).leaves().is_none());
+        let r = Route::new((A, A, 0.0), A, mix(A, B, 0.4));
+        assert!(r.leaves().is_none() && near(r.arrives(), 0.5));
+        // Into a mix by the weaker one of it.
+        assert!(near(Route::new((A, A, 0.0), A, mix(B, A, 0.4)).arrives(), 0.5));
+        assert!(Route::new((A, A, 0.0), A, pure(B)).arrives().is_none());
     }
 
     #[test]

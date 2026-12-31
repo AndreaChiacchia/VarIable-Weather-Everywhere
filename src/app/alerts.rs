@@ -1411,7 +1411,7 @@ mod tests {
         let mut r = with(&[]);
         let midnight = NOW.div_euclid(DAY) * DAY + day * DAY;
         r.now = midnight + hour * HOUR;
-        let span = |from, kind| Span { from, play: 0, sky: Some(sky(kind, None, 25)), spell: None };
+        let span = |from, kind| Span { from, play: 0, sky: Some(sky(kind, None, 25)), spell: None, passing: false };
         r.spans = vec![span(r.now, Clouds), span(midnight + DAY, tomorrow)];
         r.spans.extend(days.iter().enumerate().map(|(i, d)| span(midnight + (2 + i as i64) * DAY, d.0)));
         r.sky = r.spans[0].sky.clone();
@@ -1626,7 +1626,7 @@ mod tests {
         let on = |day: i64, hour: i64| {
             let mut r = recap(Season::Summer, 5, &SUMMER, day);
             r.now = r.now.div_euclid(DAY) * DAY + hour * HOUR;
-            r.spans = vec![Span { from: r.now, play: 0, sky: Some(sky(Sunny, None, 28)), spell: None }];
+            r.spans = vec![Span { from: r.now, play: 0, sky: Some(sky(Sunny, None, 28)), spell: None, passing: false }];
             (r.sky, r.end) = (r.spans[0].sky.clone(), r.now + 2 * DAY);
             r
         };
