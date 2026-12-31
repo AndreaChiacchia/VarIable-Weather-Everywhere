@@ -327,8 +327,8 @@ fn clock_now() -> Option<i64> {
     })
 }
 
-/// The game finds the script that runs (not while a save loads), as of the last tick.
-static SCRIPT_FOUND: AtomicBool = AtomicBool::new(false);
+/// There was a player at the last tick. Without one, a save may be loading, and the game may not find the script that runs.
+static PLAYER_THERE: AtomicBool = AtomicBool::new(false);
 /// The scripts' calls that set the weather, for the log.
 static SETTERS: Mutex<Setters> = Mutex::new(Setters { told: Vec::new(), lines: 0 });
 
@@ -379,7 +379,7 @@ unsafe extern "C" fn weather_set(_user: usize, id: u64, args: *const u64, argc: 
         // SAFETY: the call's own argument cells, as many as the host says.
         let args = if args.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(args, argc.min(8) as usize) } };
         let loading = look_up(h, game::id::GET_IS_LOADING_SCREEN_ACTIVE, &[]).is_none_or(|v| v as u8 != 0);
-        let known = SCRIPT_FOUND.load(Ordering::Relaxed) && !loading;
+        let known = PLAYER_THERE.load(Ordering::Relaxed) && !loading;
         let script = known.then(|| look_up(h, game::id::GET_HASH_OF_THIS_SCRIPT_NAME, &[])).flatten().unwrap_or(0) as u32;
         let what = game::id::SET_THE_WEATHER.iter().find(|w| w.0 == id)?.1;
         let last = SETTERS.lock().unwrap_or_else(|e| e.into_inner()).tell(script, id, args.first().map_or(0, |&a| a as u32))?;
@@ -501,7 +501,7 @@ fn data_file(h: &HostApi, kind: &str) -> PathBuf {
 }
 
 unsafe extern "C" fn tick(_user: usize, _frame: u32, _dt: f64, player_ready: bool) {
-    SCRIPT_FOUND.store(player_ready, Ordering::Relaxed);
+    PLAYER_THERE.store(player_ready, Ordering::Relaxed);
     let ran = catch_unwind(|| {
         let cfg = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let (Some(h), Some(cfg)) = (host(), cfg) {

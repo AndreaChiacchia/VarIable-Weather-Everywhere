@@ -4375,10 +4375,7 @@ impl Engine {
         // The sky is someone else's now (a menu's or a script's). A weather that can't come straight out
         // of it (a storm over a clear sky) doesn't: another leads back to it.
         if !over {
-            // (A change broken off on its way: what the plan has left of it.)
-            if let Some(due) = self.behind.take() {
-                self.fade_ms = due.left_ms(l.clock_min).max(1);
-            }
+            let behind = self.behind.take();
             self.fade_ms = match self.fade_ms {
                 0 => self.draw_fade(l.clock_min, self.current_end_min), // not known: from before a restart
                 ms => self.fade_cut(ms, l.clock_min, self.current_end_min),
@@ -4387,7 +4384,14 @@ impl Engine {
             let own = sky == k || self.partner.is_some_and(|p| p.weather.kind == sky);
             if own || develops(sky, k) && !(dry && k.is_wet()) {
                 self.partner = self.partner.filter(|p| !(dry && p.weather.kind.is_wet()));
-                return self.blend_in(l);
+                // (A change broken off on its way: what the plan has left of it, for this one time.)
+                let whole = self.fade_ms;
+                if let Some(due) = behind {
+                    self.fade_ms = self.fade_cut(due.left_ms(l.clock_min).max(1), l.clock_min, self.current_end_min);
+                }
+                let act = self.blend_in(l);
+                self.fade_ms = whole;
+                return act;
             }
             let (start_min, end_min, partner) = (l.clock_min - 1, self.current_end_min, self.partner);
             self.planned.push_front(Planned { spell, weather, partner, start_min, end_min, fade_ms: self.fade_ms });
@@ -5766,6 +5770,32 @@ mod tests {
             let (lo, _) = e.tuning.blend_ms();
             let all = if least { lo..=lo } else { LEN - at_ms - 32_000..=LEN - at_ms - 28_000 };
             assert!(all.contains(&len), "{len}");
+        }
+    }
+
+    #[test]
+    fn a_storm_broken_off_comes_as_slow_as_planned_after_the_weather_before_it() {
+        // A script puts the sun on as a storm's change is almost there: clouds come before it again, and then the storm
+        // takes its ten minutes, not the least time.
+        const LEN: u64 = 600_000;
+        let at = |ms: u64, k: Kind| Look { from: k.hash(), to: k.hash(), blend: 0.0, ..look(1_000_000 + ms, 1_000 + (ms / 2_000) as i64, false, Holder::Us) };
+        for to in [Kind::Thunderstorm, Kind::Clouds] {
+            let mut e = in_a_fair_spell();
+            (e.spell, e.current_end_min) = (e.spell.map(|s| Spell { end_min: 90_000, ..s }), 80_000);
+            (e.current, e.partner, e.start_min, e.fade_ms, e.held) = (Some(to.into()), None, 1_000, LEN, None);
+            assert!(matches!(e.tick(&at(0, Kind::DarkOvercast)), Act::Step { .. }));
+            assert_eq!(e.blend.unwrap().len_ms, LEN);
+            let sky = e.sky(1_590_000).unwrap();
+            e.tick(&Look { from: sky.0, to: sky.1, blend: sky.2, ..at(590_000, to) });
+            e.taken_over();
+            assert!(matches!(e.tick(&at(591_000, Kind::Sunny)), Act::Step { .. }));
+            if to == Kind::Clouds {
+                // Straight out of the sun, by when it was due. The next time it is as slow as ever.
+                assert_eq!((e.blend.unwrap().to.kind, e.fade_ms), (to, LEN));
+            } else {
+                assert_ne!(e.blend.unwrap().to.kind, to);
+                assert_eq!((e.planned[0].weather.kind, e.planned[0].fade_ms), (to, LEN));
+            }
         }
     }
 

@@ -97,7 +97,7 @@ fn sureness(c: &mut Canvas, right: f32, y: f32, long: f32, sure: Option<f32>) {
 /// The weathers of a day from when people get up on: the one then may have come before.
 fn through_the_day(r: &Report, day: i64) -> Vec<(i64, &Sky)> {
     let up = day + UP.0;
-    r.until(day + DAY).filter(|(_, to, ..)| *to > up).map(|(from, .., sky)| (from.max(up), sky)).collect()
+    r.rows(day + DAY).into_iter().filter(|(_, to, _)| *to > up).map(|(from, _, sky)| (from.max(up), sky)).collect()
 }
 
 pub(super) fn days_page(r: &Report) -> Layout<'_> {

@@ -1691,10 +1691,6 @@ impl Runtime {
         if self.lets_it_go || loading || self.mission_busy || self.tour.is_some() || up(self).is_none() {
             return;
         }
-        // (Whether a mission has just begun.)
-        self.last_mission_check = 0;
-        self.check_mission(now);
-        let Some((sky, held, alone)) = up(self).filter(|_| self.mission != Mission::Yes) else { return };
         let over = self.eng.timed_change();
         let there = over.map_or(0.0, |o| o.1);
         let stays = match back {
@@ -1705,6 +1701,14 @@ impl Runtime {
             Back::Next(_) => true,
             Back::Now(_) => false,
         };
+        // (Whether a mission has just begun: only now, as it goes through all the scripts. In one with its flag on the
+        // usual look, every half second, tells when that is over.)
+        if self.mission == Mission::Yes {
+            return;
+        }
+        self.last_mission_check = 0;
+        self.check_mission(now);
+        let Some((sky, held, alone)) = up(self).filter(|_| self.mission != Mission::Yes) else { return };
         let (from, to, blend) = self.weather_state();
         let left = left_sky::without((from, to, blend.clamp(0.0, 1.0)), over.map(|(w, share)| (self.names.ours((w, w, 0.0)).0, share)));
         let settable = stays || [left.0, left.1].iter().all(|&w| self.eng.weather_index(w).is_some());
