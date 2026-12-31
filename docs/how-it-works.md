@@ -233,8 +233,11 @@ The game's date is at another time of the year, and loads and missions move it. 
 **How the last season was** (`src/app/recap.rs`). Every ten seconds, with the look for the alerts and also without them,
 the mod adds the weather there has been to a diary of this season and the one before it (`Diary`): the kind, if it
 rained or stormed, and the least and the most degrees, by the minutes of the season instead of the game's date. An
-older save takes back what comes after it, a mission's weather and time are left out, and a night slept through counts
-with the weather that was planned for it. After a load the game's clock is the save's at once and the plan follows some
+older save takes back what comes after it, and a night slept through counts with the weather that was planned for it. So
+does the time in a mission, and what its scripts skip on the clock: the mission's own sky is left out, and what the plan
+has for those hours is taken instead (`Engine::as_planned`, `Report::by_plan`). Where a mission sets the clock back, or
+for a while to another time, the diary goes along with the plan as after a load. After a load the game's clock is the
+save's at once and the plan follows some
 seconds later, so there is no look in between (`Report::astray`): the season would seem to be on another day, or over.
 It is in `WeatherEvolved.days`, beside the state file, written once a minute if there is anything new, and when the
 game closes. Without the file, or without a state file, it starts afresh. Nothing in the plan goes by it.

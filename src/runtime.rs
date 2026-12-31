@@ -1426,6 +1426,7 @@ impl Runtime {
                 passing: c.passing,
             });
         }
+        let instead = if whose == report::Whose::Mod { Vec::new() } else { self.planned_instead(&look, game_min) };
         // The mod's weather as it is planned, else the one the game shows; as warm as the game has it now.
         let planned = coming.first().filter(|_| whose == report::Whose::Mod).and_then(|c| Some((c.weather?, c.mix)));
         let (shown, mix) = planned.unwrap_or((look.shown(), None));
@@ -1482,6 +1483,8 @@ impl Runtime {
             end,
             later: Vec::new(),
             before: Vec::new(),
+            instead,
+            by_plan: Vec::new(),
             retuned: self.weather.as_ref().map_or(0, |w| w.retuned),
             alerts: None,
             recap: None,
@@ -1498,6 +1501,19 @@ impl Runtime {
             self.reported = Some((report.clone(), hours));
         }
         Some(report)
+    }
+
+    /// What the plan has from now on while something else has the sky, for as long as the clock may jump on.
+    #[cfg(target_os = "linux")]
+    fn planned_instead(&mut self, look: &Look, game_min: i64) -> Vec<(i64, i64, report::Sky)> {
+        let long = self.hours.minutes(report::BY_PLAN as f32 / 60.0);
+        let Some(w) = self.weather.as_ref().filter(|_| self.tour.is_none()) else { return Vec::new() };
+        let all = w.as_planned(look.clock_min, long);
+        let from = |c: &brain::Coming| self.hours.game_min(c.from_min).max(game_min);
+        let ends: Vec<i64> = all.iter().skip(1).map(from).chain([game_min + report::BY_PLAN]).collect();
+        let times: Vec<(i64, i64)> = all.iter().map(from).zip(ends).collect();
+        let skies = all.iter().zip(times).filter(|(_, (from, to))| from < to);
+        skies.filter_map(|(c, (from, to))| Some((from, to, self.app_sky(c.weather?, c.mix)?))).collect()
     }
 
     /// The game's language, for the app.

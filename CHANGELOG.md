@@ -20,6 +20,8 @@
   more often. Hurricanes mostly grow out of a tropical storm and die down into one; four in ten had none near them. A summer's
   heat haze can end in a storm as the sun does, high pressure does so less, and heat haze hardly begins at night. Today and
   tomorrow stay as told.
+- The season's summary in Weather+ has days spent in missions too, with the weather that was planned for them. They were
+  left empty. It starts with the season you are in, from when you put this version in.
 - Half as much extra lightning and thunder as before (`extra_lightning = normal`).
 - The docs and the settings file tell what a PengVIn has to be able to do for the phone's notifications and the help for
   LB and RB, and how to share the mod's log without your user name in it (#28).

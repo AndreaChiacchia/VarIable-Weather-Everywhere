@@ -98,6 +98,8 @@ mod linux {
             end: over + (DAYS - 1) * DAY,
             later: Vec::new(),
             before: Vec::new(),
+            instead: Vec::new(),
+            by_plan: Vec::new(),
             retuned: 0,
             alerts: None,
             recap: None,
