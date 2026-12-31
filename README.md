@@ -72,7 +72,7 @@ says what stands out this time. Some examples:
 |---|---|
 | High tropical activity | About two hurricanes that year, and more tropical storms |
 | Frequent lightning | More thunder and lightning, less rain |
-| Frequent fog | Twice as many misty mornings and foggy nights |
+| Frequent fog | Nearly twice as many misty mornings and foggy nights |
 | Frequent cold fronts | A winter with more rain bands, and clear, cool days after them |
 | Persistent heat haze | Hazy, heavy heat in summer, and more sandstorms |
 | Abundant sunshine / High cloud cover | A sunnier or a greyer season than usual |
@@ -120,7 +120,7 @@ are 21 kinds and you'll see about four a day. Beach weather, a top-down drive or
 get neon on wet streets, a lightning show, the calm before a storm, or sun between two showers.
 
 A few are rare. Big clouds at sunset come about once in 20 in-game days, a sunset after a sandstorm once in 125, a night of
-really dense fog once in 130 and sea fog at dawn once in 160.
+really dense fog and sea fog at dawn once in 90 each.
 
 [Here][moments] is the whole list, with what each one needs.
 

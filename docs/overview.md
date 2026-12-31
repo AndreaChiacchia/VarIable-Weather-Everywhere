@@ -84,6 +84,10 @@ and a shower under an open sky, mist and fog, a tropical storm and a hurricane. 
 for a while, and ends with that (`AFTER_HURRICANE_MIN`). A tropical storm is not the last of its storm system, so it can grow
 into one.
 
+**Mist and fog with rain.** Rain that was to be alone gets some mist or fog beside it now and then (`flow::misty_rain`): the softer
+the rain, the damper the season and the later at night, the likelier. Where rain goes over into a dry sky, mist or fog may come with
+that or before it, most after a storm (`flow::mist_after`). The sun doesn't burn off fog in rain out of a closed sky.
+
 The hour counts: mist towards dawn, fog overnight, haze at midday, thunderstorms in the afternoon. The
 [season](#seasons) moves the odds in steps 1, 2, 5 and 6. The rest is the same all year.
 
@@ -148,38 +152,40 @@ first is that of the story's chapter. From there they go on by themselves (`src/
 
 ## What the weather is like: a simulation
 
-3,600 years, which are 201,600 in-game days, with the default settings, played by the mod's own engine without the game.
+2,400 years, which are 134,400 in-game days, with the default settings, played by the mod's own engine without the game.
 A mix counts for both of its weathers, by their shares.
 
 | Share of the time | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| Sunny, clear, high pressure | 43% | 33% | 34% | 25% | 33% |
-| Clouds and haze | 22% | 26% | 25% | 19% | 24% |
-| Overcast | 17% | 16% | 14% | 19% | 17% |
-| Mist and fog | 4.5% | 3% | 1.5% | 4% | 3.5% |
-| Drizzle and showers | 6% | 11% | 9% | 13% | 10% |
-| Rain and heavy rain | 5% | 6% | 7% | 11% | 7% |
+| Sunny, clear, high pressure | 41% | 33% | 33% | 24% | 33% |
+| Clouds and haze | 22% | 26% | 25% | 19% | 23% |
+| Overcast | 16% | 16% | 14% | 19% | 16% |
+| Mist and fog | 7% | 5% | 2% | 7% | 5% |
+| Drizzle and showers | 6% | 11% | 9% | 12% | 9% |
+| Rain and heavy rain | 5% | 6% | 7% | 10% | 7% |
 | Thunder and storms | 2.5% | 4.5% | 10% | 9% | 6.5% |
 
 | Of a season's 14 days | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| With a storm or heavy rain at some time | 3 (1 to 6) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) | 6 (2 to 10) |
+| With a storm or heavy rain at some time | 3 (1 to 5) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) | 6 (2 to 10) |
 | Without any rain | 7 (4 to 10) | 4 (1 to 7) | 3 (1 to 6) | 3 (1 to 5) | 4 (1 to 8) |
-| Sunny for half of the daytime or more | 6 (4 to 9) | 4 (2 to 6) | 4 (2 to 7) | 3 (1 to 5) | 4 (2 to 7) |
+| Sunny for half of the daytime or more | 6 (4 to 8) | 4 (2 to 6) | 4 (2 to 6) | 3 (1 to 5) | 4 (2 to 7) |
 | Without sun in the daytime | 3 (1 to 5) | 4 (2 to 6) | 4 (2 to 6) | 6 (4 to 9) | 4 (2 to 7) |
 
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
 | Hours of rain a day | 3½ | 5½ | 7 | 8½ | 6 |
-| Thunder and storms with building clouds before them | 59% | 76% | 78% | 68% | 72% |
-| Heavy rain with building clouds before it | 36% | 59% | 66% | 50% | 55% |
+| Thunder and storms with building clouds before them | 63% | 74% | 79% | 67% | 73% |
+| Heavy rain with building clouds before it | 40% | 56% | 67% | 52% | 56% |
 | Storms and heavy rain straight out of the sun, in a season | 0.6 | 0.6 | 0.8 | 0.6 | 0.7 |
-| Days with fog | 6% | 5% | 2% | 8% | 5% |
+| Drizzle with mist or fog in it | 23% | 16% | 11% | 21% | 19% |
+| Rain with mist or fog in it | 13% | 8% | 6% | 11% | 10% |
+| Days with fog | 12% | 9% | 4% | 16% | 10% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 130 | 91 | 30 | 26 | 44 |
-| Hours of play from one hurricane to the next | 315 | 259 | 56 | 47 | 86 |
+| Hours of play from one tropical storm to the next | 125 | 87 | 29 | 28 | 45 |
+| Hours of play from one hurricane to the next | 277 | 240 | 55 | 52 | 88 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 9% | 10% | 39% | 46% | 26% |
+| Seasons with a hurricane | 9% | 12% | 40% | 42% | 26% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |
@@ -193,7 +199,7 @@ A mix counts for both of its weathers, by their shares.
 |---|---|---|
 | Stormy, calm | Any | In summer 9 stormy days, or 6, instead of 7 |
 | Sunny, grey | Any | In summer 41% open sky, or 31%, instead of 36% |
-| Foggy | Autumn, winter | Twice the mist and fog: 9% of an autumn, 8% of a winter |
+| Foggy | Autumn, winter | Nearly twice the mist and fog: 13% of an autumn, 11% of a winter |
 | Showery | Spring, hardly ever summer | 13% short showers instead of 7% |
 | Hazy | Summer | 7.5% heat haze instead of 3% |
 | Tropical | Summer and autumn of one year | About two hurricanes in that year. The average is 1.3, and a quiet year has 0.7 |
@@ -214,8 +220,8 @@ seasons is about 112 hours of play.
 
 All of these but one came up in one simulated run of two years, picked out of 400 because it has cold fronts, a heat
 wave, late summer days, hurricanes and seasons with different moods. More than half of all pairs of years lack one of
-the first four. The run is from before the sandstorms, the rare sorts of versions and the clouds that build before storms
-came in: today most of its storms would have a phase of those before them.
+the first four. The run is from before the sandstorms, the rare sorts of versions, the clouds that build before storms and the mist in
+the rain came in: today most of its storms would have a phase of those clouds before them.
 
 ### Two years at a glance
 

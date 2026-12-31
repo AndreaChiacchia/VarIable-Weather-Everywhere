@@ -787,8 +787,8 @@ const fn percent(k: Kind) -> [f64; 4] {
         Kind::Overcast => [130.0, 90.0, 60.0, 115.0],
         Kind::MixedHeavy => [90.0, 100.0, 100.0, 110.0],
         Kind::DarkOvercast => [110.0, 80.0, 80.0, 115.0],
-        Kind::Misty => [155.0, 100.0, 35.0, 150.0],
-        Kind::Fog => [165.0, 80.0, 25.0, 165.0],
+        Kind::Misty => [235.0, 110.0, 40.0, 180.0],
+        Kind::Fog => [250.0, 95.0, 32.0, 210.0],
         Kind::Haze => [20.0, 60.0, 250.0, 50.0],
         Kind::Drizzle => [120.0, 120.0, 50.0, 130.0],
         // (In winter spring's come: see `Air`.)
@@ -797,9 +797,9 @@ const fn percent(k: Kind) -> [f64; 4] {
         Kind::Shower => [70.0, 140.0, 120.0, 90.0],
         Kind::Rain => [130.0, 90.0, 70.0, 130.0],
         Kind::HeavyRain => [80.0, 80.0, 130.0, 120.0],
-        Kind::Thunder => [50.0, 90.0, 130.0, 80.0],
+        Kind::Thunder => [50.0, 90.0, 130.0, 84.0],
         Kind::ThunderLightning => [35.0, 80.0, 150.0, 70.0],
-        Kind::Thunderstorm => [40.0, 80.0, 150.0, 80.0],
+        Kind::Thunderstorm => [40.0, 80.0, 150.0, 87.0],
         // By the time of the year: see `tropics`.
         Kind::TropicalStorm | Kind::Hurricane => [100.0; 4],
     }
