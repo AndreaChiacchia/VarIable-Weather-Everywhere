@@ -365,9 +365,9 @@ impl Schedule {
         let mut out = format!(
             "Weather Evolved: the weather schedule\n\
              Written at {} on the game's clock, and again as you play. All times here are the game's.\n\
-             A weather's time is when it is halfway faded in. In a mix of two the stronger one comes first:\n\
-             the phone and the game know only that one. To turn this file off: schedule = 0 in\n\
-             WeatherEvolved.ini.\n\nNOW\n",
+             A weather's time is when it is halfway faded in, and a mix's when both of its weathers are. The\n\
+             stronger one comes first: the phone and the game know only that one. To turn this file off:\n\
+             schedule = 0 in WeatherEvolved.ini.\n\nNOW\n",
             time(now, now)
         );
         // (Writing to a String can't fail.)
@@ -679,9 +679,9 @@ mod tests {
             "\
 Weather Evolved: the weather schedule
 Written at 15:06 on the game's clock, and again as you play. All times here are the game's.
-A weather's time is when it is halfway faded in. In a mix of two the stronger one comes first:
-the phone and the game know only that one. To turn this file off: schedule = 0 in
-WeatherEvolved.ini.
+A weather's time is when it is halfway faded in, and a mix's when both of its weathers are. The
+stronger one comes first: the phone and the game know only that one. To turn this file off:
+schedule = 0 in WeatherEvolved.ini.
 
 NOW
   15:06              Changeable: Thunder and lightning, until 15:40 (in 4 min of play)

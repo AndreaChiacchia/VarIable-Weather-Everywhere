@@ -80,7 +80,7 @@ mod linux {
         let parts = parts.iter().filter(|p| now + p.0 < over).copied();
         let spans: Vec<Span> = parts
             .chain(LATER.map(|(min, kind, mix, t)| (over - now + min, kind, mix, t)))
-            .map(|(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)), sorts: [None; 2] }), spell: None })
+            .map(|(min, kind, mix, t)| Span { from: now + min, play: min / 12, sky: Some(Sky { kind, mix, heat: Some(Heat::Now(t)), sorts: [None; 2] }), spell: None, passing: false })
             .collect();
         let mut report = Report {
             language: Language::kept(),

@@ -734,7 +734,7 @@ pub mod tests {
             r.now = now;
             r.seasons = Some(Seasons { cycle, sun: true, own: true, hurricanes: true });
             r.spans = (0..60).map(|i| (now.div_euclid(HOUR) + i) * HOUR).map(|from| (from, Sky { heat: ByHour::new(crate::brain::joaat("am_sunny_su"), None, 0, false).map(Heat::ByHour), ..sky(weather(from), None, 0) }))
-                .map(|(from, sky)| crate::app::report::Span { from: from.max(now), play: 0, sky: Some(sky), spell: spell(now, from) }).collect();
+                .map(|(from, sky)| crate::app::report::Span { from: from.max(now), play: 0, sky: Some(sky), spell: spell(now, from), passing: false }).collect();
             r.end = now + 2 * DAY;
             last.iter().for_each(|last| r.remember(last, 0));
             diary.look(&r);
@@ -819,7 +819,7 @@ pub mod tests {
         let mut after = Report { now: start + 2 * DAY - 4 * HOUR, ..before };
         after.spans.retain(|s| s.from >= start + 2 * DAY);
         after.spans.insert(0, crate::app::report::Span { from: after.now + 5, ..after.spans[0].clone() });
-        after.spans.insert(0, crate::app::report::Span { from: after.now, play: 0, sky: None, spell: None });
+        after.spans.insert(0, crate::app::report::Span { from: after.now, play: 0, sky: None, spell: None, passing: false });
         diary.look(&after);
         assert_eq!(diary.seasons[0].fronts, [2 * DAY]);
     }

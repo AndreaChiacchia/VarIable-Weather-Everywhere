@@ -332,8 +332,10 @@ found as VIper finds it) only says that there may be one: the game has it loaded
 Then the mod steps aside for a weather that something else holds, or for its own being cleared while the
 game's clock stands still. The flag can go off before a mission is over, and the last part mostly has the
 clock stopped or slowed down. So the mod takes the weather again only once nothing has held one for a minute
-in which that clock went on by itself for five in-game minutes, or after 20 minutes. (A weather still held
-counts too, once the flag has told a mission in this session.) After 20 more seconds it begins a change from
+in which that clock went on by itself for five in-game minutes, or after 20 minutes of a clock that doesn't. (A weather
+still held counts too, once the flag has told this mission. Many missions never set the flag and hold one weather to their end.
+So without it, a held weather counts as the mission's until something lets go of it or the controller module goes, and only
+after an hour as one left behind.) After 20 more seconds it begins a change from
 the sky there is to what the plan has by the end of it, as long as any other. If that weather can't come out
 of that sky, a calmer one comes first. A loaded save clears the mod's hold. That is no mission's doing:
 the mod's weather is there again as the screen clears. Where the flag can't be read, the module counts
@@ -359,6 +361,14 @@ seconds still there, a change that isn't held and takes just as long. It clears 
 While the mission flag is on or the screen is dark it lets it run, and stops it where it is after that. The first
 fade out of the mission's sky is then one like any other.
 
+Scripts do the same in free roam to clean up behind them: sunny for two seconds, then 100 seconds back to the schedule,
+over whatever the mod has up. The mod's own steps go on under that, unseen, and once it is done the sky is on the schedule's
+weather. So there the mod clears it as soon as the mark is there, and puts back what it held
+(`Runtime::stop_let_go`). If more than a tenth of the script's weather is there already, or if it is to come in
+over more than ten seconds, only the way back from it is stopped, and the mod's change goes on from that sky. A change of
+the plan that was broken off takes what the plan has left of it, but no less than the shortest change does. For the log the mod watches
+the scripts' commands that set the weather: it notes the command, its values and the name hash of the script.
+
 If the mission isn't over after all, its next scene has
 the sky of the last one until it sets another. Where the mission's sky is gone all the same (it went behind a
 dark screen, say), the change to the plan takes 6 to 8 minutes of play, with `fades = even` 90 seconds.
@@ -370,7 +380,10 @@ mod by itself. Its next hours and tomorrow come from `GET_WEATHER_FORECAST`, whi
 own calendar. Under PengVIn the mod watches the scripts' calls of that command (the host's native
 watch) and, once the game has answered, writes its own coming weather and that weather's temperature
 over the answer. The coming weather is read off the plan, each weather from halfway through the fade
-to it, and of a mix the one that has the larger share at that minute. If the command can't be watched,
+to it, and of a mix the one that has the larger share at that minute. A change to a mix or from one goes by way of one
+weather alone. So Weather+, the alerts and the schedule file have a mix from when both of its weathers have half of their
+share, and no longer than until the weaker one has lost half of its own; between the two there is the other one alone
+(`Comes` in `src/brain.rs`). If the command can't be watched,
 the log says so and the app keeps the game's forecast.
 
 How warm a weather is depends on the hour, but the game has a command only for the temperature now. In

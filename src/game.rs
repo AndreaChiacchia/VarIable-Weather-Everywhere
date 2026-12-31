@@ -328,6 +328,17 @@ pub mod id {
         0xB8D9_2EFD_5703_A770, // _SET_CLOCK_TIME_FROM_DAY_FRACTION
     ];
     pub const GET_CURR_WEATHER_STATE: u64 = 0xCBD0_EB0D_F539_864D;
+    /// What sets, holds or lets go of the weather, and its name for the log.
+    pub const SET_THE_WEATHER: [(u64, &str); 6] = [
+        (0xB271_E5BC_174B_BA1F, "sets it for a moment and lets go"), // _SET_WEATHER_OVERRIDE_OVERTIME_PERSIST
+        (SET_WEATHER_TYPE, "sets it"),
+        (SET_CURR_WEATHER_STATE, "sets it between two"),
+        (CLEAR_WEATHER_TYPE_PERSIST, "holds it no longer"),
+        (0x06E9_466B_DBC3_1217, "resets it"),        // _RESET_WEATHER_OVERRIDES
+        (0xD887_F29B_1E4B_71CB, "ends its own steps"), // _RESET_SCRIPT_WEATHER_TRANSITION
+    ];
+    /// `() -> u32`: the name hash of the script that calls it. Not while a save loads: the game may not find the script.
+    pub const GET_HASH_OF_THIS_SCRIPT_NAME: u64 = 0xA3D9_B69F_43D3_6D80;
     pub const SET_CURR_WEATHER_STATE: u64 = 0x5E21_92A2_05C1_C357;
     pub const SET_WEATHER_TYPE: u64 = 0x01F6_A4A5_A6E8_B0E5;
     pub const CLEAR_WEATHER_TYPE_PERSIST: u64 = 0xECE1_B516_27A2_01A3;
@@ -806,6 +817,12 @@ impl Engine {
         self.timed_change()?;
         let at = self.back?;
         way_back(read::<f32>(at.total_ms)?, read::<u8>(at.holds)? != 0, read::<u8>(at.mark)? != 0, read::<f32>(at.seconds)?)
+    }
+
+    /// How long the timed change there is takes in all (real ms).
+    pub fn timed_takes_ms(&self) -> Option<f32> {
+        self.timed_change()?;
+        read::<f32>(self.back?.total_ms).filter(|ms| ms.is_finite())
     }
 
     /// Whether a script steps the state (what `SET_CURR_WEATHER_STATE` begins), and how far the schedule is moved,

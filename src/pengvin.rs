@@ -327,6 +327,73 @@ fn clock_now() -> Option<i64> {
     })
 }
 
+/// The game finds the script that runs (not while a save loads), as of the last tick.
+static SCRIPT_FOUND: AtomicBool = AtomicBool::new(false);
+/// The scripts' calls that set the weather, for the log.
+static SETTERS: Mutex<Setters> = Mutex::new(Setters { told: Vec::new(), lines: 0 });
+
+/// Which script has set the weather, how and to what, and how often that is in the log already. The mod's own calls
+/// aren't among them: the host tells only the scripts'.
+struct Setters {
+    told: Vec<((u32, u64, u32), u32)>,
+    lines: u32,
+}
+
+impl Setters {
+    /// So many lines in all, and for the same call by the same script (some set it every frame).
+    const MOST: u32 = 200;
+    const MOST_ALIKE: u32 = 10;
+
+    /// Whether this one is still to be told, and whether it is the last like it.
+    fn tell(&mut self, script: u32, id: u64, weather: u32) -> Option<bool> {
+        let key = (script, id, weather);
+        let i = self.told.iter().position(|t| t.0 == key).unwrap_or_else(|| {
+            self.told.push((key, 0));
+            self.told.len() - 1
+        });
+        let times = &mut self.told[i].1;
+        if self.lines >= Self::MOST || *times >= Self::MOST_ALIKE {
+            return None;
+        }
+        (*times, self.lines) = (*times + 1, self.lines + 1);
+        Some(*times == Self::MOST_ALIKE)
+    }
+}
+
+/// The other arguments of such a call: seconds and shares, and what is on or off.
+fn told_args(args: &[u64]) -> String {
+    let one = |&a: &u64| match f32::from_bits(a as u32) {
+        f if f.is_normal() && (0.001..100_000.0).contains(&f.abs()) => format!("{f:.2}"),
+        _ => (a as u32).to_string(),
+    };
+    args.iter().map(one).collect::<Vec<_>>().join(", ")
+}
+
+/// A script has set, held or let go of the weather: the log says which one it was.
+unsafe extern "C" fn weather_set(_user: usize, id: u64, args: *const u64, argc: u32, _results: *const u64) {
+    if hook::stopped() {
+        return;
+    }
+    let ran = catch_unwind(|| {
+        let h = host()?;
+        // SAFETY: the call's own argument cells, as many as the host says.
+        let args = if args.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(args, argc.min(8) as usize) } };
+        let loading = look_up(h, game::id::GET_IS_LOADING_SCREEN_ACTIVE, &[]).is_none_or(|v| v as u8 != 0);
+        let known = SCRIPT_FOUND.load(Ordering::Relaxed) && !loading;
+        let script = known.then(|| look_up(h, game::id::GET_HASH_OF_THIS_SCRIPT_NAME, &[])).flatten().unwrap_or(0) as u32;
+        let what = game::id::SET_THE_WEATHER.iter().find(|w| w.0 == id)?.1;
+        let last = SETTERS.lock().unwrap_or_else(|e| e.into_inner()).tell(script, id, args.first().map_or(0, |&a| a as u32))?;
+        let by = if script == 0 { "one that can't be told now".into() } else { format!("{script:#010x}") };
+        let weather = args.first().map_or(String::new(), |&w| format!(": {}", crate::brain::hash_name(w as u32)));
+        let rest = args.get(1..).filter(|rest| !rest.is_empty()).map_or(String::new(), |rest| format!(" ({})", told_args(rest)));
+        log!("weather: a script {what}{weather}{rest}, script {by}{}", if last { "; no more of these are told" } else { "" });
+        Some(())
+    });
+    if ran.is_err() {
+        hook::stop("a panic in a look at who sets the weather");
+    }
+}
+
 unsafe extern "C" fn before_clock_moves(_user: usize, _hash: u64, _args: *const u64, _argc: u32, _results: *mut u64) -> bool {
     if CLOCK_WATCHED.load(Ordering::Relaxed) && GOES_ALONG.load(Ordering::Relaxed) && !hook::stopped() {
         CLOCK_BEFORE.set(clock_now());
@@ -392,6 +459,10 @@ fn load(h: &HostApi) -> bool {
             log!("the phone's Weather app keeps the game's own forecast: this PengVIn can't watch the scripts' commands (0.3.1 or newer can)");
         }
         LOOKUPS_WATCHED.store(stand_in::LOOKUPS.iter().all(|&id| watch(h, id, Some(looked_up), None)), Ordering::Relaxed);
+        // (Only for the log: without it the mod does the same.)
+        for (id, _) in game::id::SET_THE_WEATHER {
+            watch(h, id, None, Some(weather_set));
+        }
         // (Only while it loads: the setting may be turned on later, on the phone.)
         go_along(cfg.sleep);
         if (cfg.sleep || cfg.phone_app) && !watch_clock(h) {
@@ -429,7 +500,8 @@ fn data_file(h: &HostApi, kind: &str) -> PathBuf {
     dir.join(format!("{NAME}.{kind}"))
 }
 
-unsafe extern "C" fn tick(_user: usize, _frame: u32, _dt: f64, _player_ready: bool) {
+unsafe extern "C" fn tick(_user: usize, _frame: u32, _dt: f64, player_ready: bool) {
+    SCRIPT_FOUND.store(player_ready, Ordering::Relaxed);
     let ran = catch_unwind(|| {
         let cfg = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let (Some(h), Some(cfg)) = (host(), cfg) {
@@ -506,6 +578,17 @@ pub unsafe extern "C" fn pengvin_mod_entry(api: *const HostApi, callbacks: *mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_tells_who_sets_the_weather_but_not_every_frame() {
+        let mut s = Setters { told: Vec::new(), lines: 0 };
+        let told: Vec<_> = (0..1_000).filter_map(|_| s.tell(1, 2, 3)).collect();
+        assert_eq!(told.len(), Setters::MOST_ALIKE as usize);
+        assert!(told[told.len() - 1] && !told[0]);
+        assert_eq!(s.tell(9, 2, 3), Some(false));
+        assert_eq!((0..1_000).filter_map(|w| s.tell(9, 2, w)).count(), Setters::MOST as usize - Setters::MOST_ALIKE as usize - 1);
+        assert_eq!(told_args(&[2.0f32.to_bits() as u64, 100.0f32.to_bits() as u64, 1, 0]), "2.00, 100.00, 1, 0");
+    }
 
     #[test]
     fn it_knows_that_the_mod_is_on_under_its_old_name_too() {

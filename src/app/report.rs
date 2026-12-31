@@ -48,6 +48,8 @@ pub struct Span {
     pub sky: Option<Sky>,
     /// The spell it is part of.
     pub spell: Option<SpellKind>,
+    /// Only the sky on the way from one weather to the next ([`crate::brain::Coming`]).
+    pub passing: bool,
 }
 
 /// A day that isn't sure yet, as the draft has it.
@@ -588,11 +590,26 @@ impl Report {
         self.spans.iter().zip(ends).filter(move |(s, _)| s.from < end).filter_map(|(s, to)| Some((s.from, to, s, s.sky.as_ref()?)))
     }
 
-    /// The same for a list to read: a mix stays one row when its shares cross the half.
+    /// The same for a list to read: a mix stays one row when its shares cross the half, and where the stronger weather of
+    /// it is alone for a while on the way to it or out of it, that is no row of its own unless rain or a storm comes or
+    /// goes with the other one.
     pub fn rows(&self, end: i64) -> Vec<(i64, i64, &Sky)> {
         let mut rows: Vec<(i64, i64, &Sky)> = Vec::new();
         let mut last: Option<&Sky> = None;
-        for (from, to, _, sky) in self.until(end) {
+        let mut begun: Option<i64> = None;
+        let mut spans = self.until(end).peekable();
+        while let Some((from, to, span, sky)) = spans.next() {
+            let same_wet = |other: &Sky| std::mem::discriminant(&other.wet()) == std::mem::discriminant(&sky.wet());
+            let of_it = |other: &Sky| span.passing && other.kind == sky.kind && other.is_stormy() == sky.is_stormy() && same_wet(other);
+            if let Some(row) = rows.last_mut().filter(|row| row.1 == from && of_it(row.2)) {
+                row.1 = to;
+                continue;
+            }
+            if spans.peek().is_some_and(|next| next.0 == to && of_it(next.3)) {
+                begun = begun.or(Some(from));
+                continue;
+            }
+            let from = begun.take().unwrap_or(from);
             match rows.last_mut().filter(|row| row.1 == from && last.is_some_and(|last| sky.turned(last))) {
                 Some(row) => row.1 = to,
                 None => rows.push((from, to, sky)),
@@ -879,7 +896,7 @@ pub mod tests {
             (1_489, Sunny, None, 30),
             (1_700, Clear, None, 26),
         ];
-        let spans = list.map(|(min, kind, mix, t)| Span { from: NOW + min, play: min / 10, sky: Some(sky(kind, mix, t)), spell: None });
+        let spans = list.map(|(min, kind, mix, t)| Span { from: NOW + min, play: min / 10, sky: Some(sky(kind, mix, t)), spell: None, passing: false });
         Report {
             language: Language::English,
             place: Some("Vice-Dale County".into()),
@@ -905,7 +922,7 @@ pub mod tests {
 
     /// The same with these weathers instead, each from so many in-game minutes on.
     pub fn with(list: &[(i64, Kind)]) -> Report {
-        let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)), spell: None });
+        let spans = list.iter().map(|&(min, k)| Span { from: NOW + min, play: min / 10, sky: Some(sky(k, None, 25)), spell: None, passing: false });
         let spans: Vec<Span> = spans.collect();
         Report { sky: spans.first().and_then(|s| s.sky.clone()), spans, ..stormy() }
     }
@@ -913,7 +930,7 @@ pub mod tests {
     /// Just after a mission that left one of the game's own skies for them, with these weathers behind it.
     pub fn after_a_mission(list: &[(i64, Kind)]) -> Report {
         let mut r = with(list);
-        r.spans.insert(0, Span { from: NOW, play: 0, sky: None, spell: None });
+        r.spans.insert(0, Span { from: NOW, play: 0, sky: None, spell: None, passing: false });
         Report { whose: Whose::Game, sky: None, ..r }
     }
 
@@ -929,7 +946,7 @@ pub mod tests {
         let mut r = stormy();
         let over = r.tomorrow() + DAY;
         r.spans.retain(|s| s.from < over);
-        r.spans.extend(list.iter().map(|&(min, k)| Span { from: over + min, play: min / 10, sky: Some(sky(k, None, 25 + min as i32 / 1_000)), spell: None }));
+        r.spans.extend(list.iter().map(|&(min, k)| Span { from: over + min, play: min / 10, sky: Some(sky(k, None, 25 + min as i32 / 1_000)), spell: None, passing: false }));
         r.end = over + (DAYS - 1) * DAY;
         r.draw_the_line(over, Some(&[chances; DRAFT_DAYS as usize]));
         r
@@ -1007,6 +1024,25 @@ pub mod tests {
         assert_eq!(with(&[]).headline(), "");
         assert_eq!(Report { whose: Whose::Mission, ..stormy() }.headline(), "A mission has the weather");
         assert_eq!(Report { clock24: false, ..stormy() }.headline(), "Rain stops at 6:33 PM");
+    }
+
+    #[test]
+    fn a_storm_beside_the_sun_has_its_own_row_but_clouds_dont() {
+        use Kind::*;
+        // The sun alone for an hour before the other weather of the mix comes, and for one after that has gone.
+        let rows = |other: Kind| {
+            let list = [(0, Clouds, None), (60, Sunny, None), (120, Sunny, Some((other, 40))), (300, Sunny, None), (360, Fog, None)];
+            let span = |(min, kind, mix)| Span { from: NOW + min, play: 0, sky: Some(sky(kind, mix, 25)), spell: None, passing: kind == Sunny && mix.is_none() };
+            let r = Report { spans: list.map(span).to_vec(), ..stormy() };
+            r.rows(NOW + DAY).iter().map(|row| (row.0 - NOW, row.1 - NOW, row.2.mix.is_some())).collect::<Vec<_>>()
+        };
+        assert_eq!(rows(Thunder), [(0, 60, false), (60, 120, false), (120, 300, true), (300, 360, false), (360, 2 * DAY, false)]);
+        assert_eq!(rows(Overcast), [(0, 60, false), (60, 360, true), (360, 2 * DAY, false)]);
+        // On the way from one mix to the next, it is still the first until the other one is there.
+        let list = [(0, Sunny, Some((Overcast, 40))), (60, Sunny, None), (120, Sunny, Some((Haze, 40)))];
+        let span = |(min, kind, mix): (i64, Kind, Option<(Kind, u8)>)| Span { from: NOW + min, play: 0, sky: Some(sky(kind, mix, 25)), spell: None, passing: mix.is_none() };
+        let r = Report { spans: list.map(span).to_vec(), ..stormy() };
+        assert_eq!(r.rows(NOW + DAY).iter().map(|row| (row.0 - NOW, row.2.mix.unwrap().0)).collect::<Vec<_>>(), [(0, Overcast), (120, Haze)]);
     }
 
     #[test]

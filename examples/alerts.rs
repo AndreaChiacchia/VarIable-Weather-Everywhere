@@ -77,7 +77,7 @@ fn main() {
         let coming = e.ahead(&l, hours.minutes((end - game_min) as f32 / 60.0), step_ms, |m| hours.hour(clock_min + m));
         let spans: Vec<Span> = coming
             .iter()
-            .map(|c| Span { from: hours.game_min(c.from_min).max(game_min), play: 0, sky: c.weather.and_then(|w| sky(w, c.mix)), spell: c.spell })
+            .map(|c| Span { from: hours.game_min(c.from_min).max(game_min), play: 0, sky: c.weather.and_then(|w| sky(w, c.mix)), spell: c.spell, passing: c.passing })
             .collect();
         let mut r = Report {
             language: if shown % 2 == 0 { Language::English } else { Language::Italian },
