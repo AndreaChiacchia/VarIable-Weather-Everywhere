@@ -26,19 +26,19 @@ const SHORT: usize = 24;
 
 /// How many days of 14 each season has as a rule that are sunny, cloudy, rainy and stormy, by the weather that makes
 /// most of them. From 2,400 years of `examples/seasons.rs`, with the default settings.
-const USUAL: [[f64; 4]; 4] = [[7.0, 4.2, 2.0, 0.8], [5.3, 4.1, 3.2, 1.4], [5.5, 2.7, 3.0, 2.8], [3.6, 3.7, 4.2, 2.5]];
+const USUAL: [[f64; 4]; 4] = [[7.0, 4.2, 2.0, 0.8], [5.2, 4.2, 3.2, 1.4], [5.5, 2.7, 3.0, 2.8], [3.7, 3.6, 4.2, 2.5]];
 
 /// How much of the time each season has the weathers of a mood ([`Mood::weathers`]) as a rule, in percent. From the same
 /// years.
 const fn usual_share(mood: Mood) -> [f64; 4] {
     match mood {
-        Mood::Foggy => [7.1, 4.8, 2.2, 7.0],
-        Mood::Showery => [3.0, 7.2, 6.7, 6.9],
+        Mood::Foggy => [7.1, 4.8, 2.3, 6.9],
+        Mood::Showery => [2.9, 7.1, 6.7, 6.9],
         Mood::Hazy => [0.7, 1.6, 3.5, 1.1],
-        Mood::Tropical => [0.6, 0.8, 2.7, 3.2],
-        Mood::Electric => [1.3, 2.6, 4.9, 3.8],
-        Mood::Dramatic => [11.1, 14.7, 14.5, 11.2],
-        Mood::Drizzly => [2.9, 3.6, 2.0, 5.1],
+        Mood::Tropical => [0.6, 0.8, 2.7, 3.1],
+        Mood::Electric => [1.3, 2.7, 4.9, 3.9],
+        Mood::Dramatic => [11.1, 14.8, 14.6, 11.2],
+        Mood::Drizzly => [2.8, 3.6, 2.0, 5.1],
         _ => [0.0; 4],
     }
 }

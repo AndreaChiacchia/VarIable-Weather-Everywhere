@@ -20,8 +20,8 @@
   more often. Hurricanes mostly grow out of a tropical storm and die down into one; four in ten had none near them. A summer's
   heat haze can end in a storm as the sun does, high pressure does so less, and heat haze hardly begins at night. Today and
   tomorrow stay as told.
-- More mist and fog, with rain and after it. About a fifth of all drizzle and a tenth of all rain has some in it now, seldom a
-  heavy rain or a storm (it was next to none), and it comes up off the wet ground after one storm in six that ends between evening and
+- More mist and fog, with rain and after it. About a fifth of all drizzle and a tenth of all rain has some in it now, a heavy
+  rain or a storm now and then (it was next to none), and it comes up off the wet ground after one storm in six that ends between evening and
   morning. Fog comes in rain nearly as often as mist. There is more of both on dry nights and mornings too: 7% of the time
   in autumn and in winter instead of 4.5%, 5% in spring and 2% in summer. All other weathers give a little for it, each about
   the same part. Today and tomorrow stay as told.

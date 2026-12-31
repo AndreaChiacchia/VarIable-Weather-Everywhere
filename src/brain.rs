@@ -3836,9 +3836,10 @@ impl Engine {
         if self.rng.below(1_000) >= odds {
             return drawn;
         }
-        // (The sun would burn it off at once, but not in rain.)
+        // (The sun would burn it off at once, but not in rain. By night mist comes up off the wet ground in a fair spell too.)
         let comes = self.kinds(at.air);
-        let stays = |m: Kind| comes.contains(&m) && (flow::shuts_the_sun_out(k) || !at.mix.too_late(m, spell, at.hour));
+        let late = |m: Kind| at.mix.too_late(m, spell, at.hour) && !(m == Kind::Misty && foggy_hour(at.hour));
+        let stays = |m: Kind| comes.contains(&m) && (flow::shuts_the_sun_out(k) || !late(m));
         let table = flow::mist_or_fog(leans).map(|(m, odds)| (m, if stays(m) { odds } else { 0 }));
         let Some(m) = self.rng.pick(&table) else { return drawn };
         let mist = self.draw_version(m, at);

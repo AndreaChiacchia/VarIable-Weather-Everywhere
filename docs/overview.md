@@ -162,12 +162,12 @@ A mix counts for both of its weathers, by their shares.
 | Overcast | 16% | 16% | 14% | 19% | 16% |
 | Mist and fog | 7% | 5% | 2% | 7% | 5% |
 | Drizzle and showers | 6% | 11% | 9% | 12% | 9% |
-| Rain and heavy rain | 5% | 5% | 7% | 10% | 7% |
+| Rain and heavy rain | 5% | 6% | 7% | 10% | 7% |
 | Thunder and storms | 2.5% | 4.5% | 10% | 9% | 6.5% |
 
 | Of a season's 14 days | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
-| With a storm or heavy rain at some time | 3 (1 to 5) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) | 5 (2 to 10) |
+| With a storm or heavy rain at some time | 3 (1 to 5) | 5 (2 to 8) | 8 (5 to 11) | 7 (4 to 10) | 6 (2 to 10) |
 | Without any rain | 7 (4 to 10) | 4 (1 to 7) | 3 (1 to 6) | 3 (1 to 5) | 4 (1 to 8) |
 | Sunny for half of the daytime or more | 6 (4 to 8) | 4 (2 to 6) | 4 (2 to 6) | 3 (1 to 5) | 4 (2 to 7) |
 | Without sun in the daytime | 3 (1 to 5) | 4 (2 to 6) | 4 (2 to 6) | 6 (4 to 9) | 4 (2 to 7) |
@@ -175,17 +175,17 @@ A mix counts for both of its weathers, by their shares.
 | | Winter | Spring | Summer | Autumn | Year |
 |---|---|---|---|---|---|
 | Hours of rain a day | 3½ | 5½ | 7 | 8½ | 6 |
-| Thunder and storms with building clouds before them | 61% | 74% | 80% | 67% | 73% |
-| Heavy rain with building clouds before it | 34% | 57% | 62% | 49% | 53% |
+| Thunder and storms with building clouds before them | 63% | 74% | 79% | 67% | 73% |
+| Heavy rain with building clouds before it | 40% | 56% | 67% | 52% | 56% |
 | Storms and heavy rain straight out of the sun, in a season | 0.6 | 0.6 | 0.8 | 0.6 | 0.7 |
-| Drizzle with mist or fog in it | 23% | 16% | 12% | 20% | 19% |
+| Drizzle with mist or fog in it | 23% | 16% | 11% | 21% | 19% |
 | Rain with mist or fog in it | 13% | 8% | 6% | 11% | 10% |
-| Days with fog | 12% | 9% | 4% | 15% | 10% |
+| Days with fog | 12% | 9% | 4% | 16% | 10% |
 | Days of 32 °C or more | 1% | 4% | 55% | 13% | 18% |
-| Hours of play from one tropical storm to the next | 127 | 89 | 30 | 26 | 44 |
-| Hours of play from one hurricane to the next | 296 | 237 | 56 | 51 | 88 |
+| Hours of play from one tropical storm to the next | 125 | 87 | 29 | 28 | 45 |
+| Hours of play from one hurricane to the next | 277 | 240 | 55 | 52 | 88 |
 | Hours of play from one sandstorm to the next | 700 | 92 | 39 | 225 | 95 |
-| Seasons with a hurricane | 9% | 11% | 39% | 43% | 26% |
+| Seasons with a hurricane | 9% | 12% | 40% | 42% | 26% |
 | Warmest hours of its sunny weathers | 25 to 28 °C | 28 to 29 °C | 32 to 34 °C | 29 to 32 °C | |
 
 | Now and then | How often | What it is like |

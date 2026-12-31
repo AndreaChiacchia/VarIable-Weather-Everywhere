@@ -19,7 +19,7 @@ use crate::brain::{Kind, MAX_STORMY_MIN, Rng, SpellKind};
 use crate::season::shifted;
 
 /// One more whenever the odds change, or what comes: the days that aren't sure yet are drawn anew then.
-pub const ODDS: u32 = 15;
+pub const ODDS: u32 = 16;
 
 /// A number from 0 to 99 that goes with `min` (when a spell or a stretch of rain began), for something that is
 /// one way or another for as long as that lasts: it needn't be kept in the state file.
@@ -176,8 +176,8 @@ pub fn misty_rain(k: Kind, leans: [u64; 2], after_a_storm: bool, hour: u32, mixe
         Kind::Drizzle => 330.0,
         Kind::Shower => 150.0,
         Kind::Rain => 180.0,
-        Kind::HeavyRain => 130.0,
-        Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm => 65.0,
+        Kind::HeavyRain => 170.0,
+        Kind::Thunder | Kind::ThunderLightning | Kind::Thunderstorm => 105.0,
         Kind::ShowerClear | Kind::ShowerMixed => 40.0,
         Kind::TropicalStorm => 25.0,
         Kind::Hurricane => 10.0,
